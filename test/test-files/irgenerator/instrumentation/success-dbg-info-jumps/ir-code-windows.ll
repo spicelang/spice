@@ -157,19 +157,21 @@ err.prop.then.L39:                                ; preds = %2
   %8 = call ptr @_ZN6ResultIiE6getErrEv(ptr %3), !dbg !43
   call void @_Z3errIiE6ResultIiERK5Error(ptr dead_on_unwind writable sret(%struct.Result) align 8 %0, ptr %8), !dbg !43
   call void @_Z13sErrTracePushPKcPKcjj(ptr @errtrace.hop.sig.0, ptr @errtrace.hop.file.0, i32 39, i32 17), !dbg !43
-  ret void, !dbg !45
+  call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %3), !dbg !45
+  ret void, !dbg !46
 
 err.prop.exit.L39:                                ; preds = %2
-  %9 = call ptr @_ZN6ResultIiE6unwrapEv(ptr %3), !dbg !45
-  %10 = load i32, ptr %9, align 4, !dbg !45
-  store i32 %10, ptr %value, align 4, !dbg !45
-  %11 = load i32, ptr %value, align 4, !dbg !46
-  %12 = mul i32 %11, 2, !dbg !46
-  store i32 %12, ptr %4, align 4, !dbg !46
-  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef %4), !dbg !46
-  %13 = load %struct.Result, ptr %5, align 8, !dbg !46
-  store %struct.Result %13, ptr %0, align 8, !dbg !47
-  ret void, !dbg !47
+  %9 = call ptr @_ZN6ResultIiE6unwrapEv(ptr %3), !dbg !46
+  %10 = load i32, ptr %9, align 4, !dbg !46
+  store i32 %10, ptr %value, align 4, !dbg !46
+  %11 = load i32, ptr %value, align 4, !dbg !47
+  %12 = mul i32 %11, 2, !dbg !47
+  store i32 %12, ptr %4, align 4, !dbg !47
+  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef %4), !dbg !47
+  %13 = load %struct.Result, ptr %5, align 8, !dbg !47
+  call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %3), !dbg !45
+  store %struct.Result %13, ptr %0, align 8, !dbg !48
+  ret void, !dbg !48
 }
 
 declare i1 @_ZN6ResultIiE5isErrEv(ptr)
@@ -180,33 +182,35 @@ declare void @_Z3errIiE6ResultIiERK5Error(ptr dead_on_unwind noalias writable sr
 
 declare void @_Z13sErrTracePushPKcPKcjj(ptr, ptr, i32, i32)
 
+declare void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24))
+
 declare ptr @_ZN6ResultIiE6unwrapEv(ptr)
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z10checkLimiti(i32 noundef %0) #0 !dbg !48 {
+define internal void @_Z10checkLimiti(i32 noundef %0) #0 !dbg !49 {
   %limit = alloca i32, align 4
   %message = alloca %struct.String, align 8
   %2 = alloca %struct.Error, align 8
-  store i32 %0, ptr %limit, align 4, !dbg !49
-  %3 = load i32, ptr %limit, align 4, !dbg !50
-  %4 = icmp sgt i32 %3, 10, !dbg !50
-  br i1 %4, label %if.then.L44, label %if.exit.L44, !dbg !50
+  store i32 %0, ptr %limit, align 4, !dbg !50
+  %3 = load i32, ptr %limit, align 4, !dbg !51
+  %4 = icmp sgt i32 %3, 10, !dbg !51
+  br i1 %4, label %if.then.L44, label %if.exit.L44, !dbg !51
 
 if.then.L44:                                      ; preds = %1
-  call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %message, ptr noundef @anon.string.5), !dbg !51
-  %5 = call ptr @__acrt_iob_func(i32 2), !dbg !52
-  %6 = call noundef ptr @_ZN6String6getRawEv(ptr noundef nonnull align 8 dereferenceable(24) %message), !dbg !53
-  call void @_ZN5Error4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(16) %2, ptr noundef %6), !dbg !53
-  %7 = getelementptr inbounds nuw %struct.Error, ptr %2, i32 0, i32 1, !dbg !53
-  %8 = load ptr, ptr %7, align 8, !dbg !53
-  %9 = call i32 (ptr, ptr, ...) @fprintf(ptr %5, ptr @anon.string.6, ptr %8), !dbg !53
-  call void @_Z13sErrTraceDumpv(), !dbg !53
-  call void @_ZN6String4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %message), !dbg !54
-  call void @exit(i32 1), !dbg !52
-  unreachable, !dbg !52
+  call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %message, ptr noundef @anon.string.5), !dbg !52
+  %5 = call ptr @__acrt_iob_func(i32 2), !dbg !53
+  %6 = call noundef ptr @_ZN6String6getRawEv(ptr noundef nonnull align 8 dereferenceable(24) %message), !dbg !54
+  call void @_ZN5Error4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(16) %2, ptr noundef %6), !dbg !54
+  %7 = getelementptr inbounds nuw %struct.Error, ptr %2, i32 0, i32 1, !dbg !54
+  %8 = load ptr, ptr %7, align 8, !dbg !54
+  %9 = call i32 (ptr, ptr, ...) @fprintf(ptr %5, ptr @anon.string.6, ptr %8), !dbg !54
+  call void @_Z13sErrTraceDumpv(), !dbg !54
+  call void @_ZN6String4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %message), !dbg !55
+  call void @exit(i32 1), !dbg !53
+  unreachable, !dbg !53
 
 if.exit.L44:                                      ; preds = %1
-  ret void, !dbg !55
+  ret void, !dbg !56
 }
 
 ; Function Attrs: nounwind
@@ -225,18 +229,19 @@ declare void @_Z13sErrTraceDumpv()
 declare void @exit(i32) #3
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #4 !dbg !56 {
+define noundef i32 @main() #4 !dbg !57 {
   %propagated = alloca %struct.Result, align 8
-  call void @_Z10checkLimiti(i32 noundef 4), !dbg !57
-  %1 = call noundef ptr @_Z12getColorNamei(i32 noundef 1), !dbg !58
-  %2 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, ptr noundef %1), !dbg !58
-  %3 = call noundef i32 @_Z8sumUntili(i32 noundef 4), !dbg !59
-  %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %3), !dbg !59
-  call void @_Z9propagateb(ptr dead_on_unwind writable sret(%struct.Result) align 8 %propagated, i1 noundef zeroext false), !dbg !60
-  %5 = call noundef ptr @_ZN6ResultIiE6unwrapEv(ptr noundef nonnull align 8 dereferenceable(24) %propagated), !dbg !61
-  %6 = load i32, ptr %5, align 4, !dbg !61
-  %7 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %6), !dbg !61
-  ret i32 0, !dbg !62
+  call void @_Z10checkLimiti(i32 noundef 4), !dbg !58
+  %1 = call noundef ptr @_Z12getColorNamei(i32 noundef 1), !dbg !59
+  %2 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, ptr noundef %1), !dbg !59
+  %3 = call noundef i32 @_Z8sumUntili(i32 noundef 4), !dbg !60
+  %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %3), !dbg !60
+  call void @_Z9propagateb(ptr dead_on_unwind writable sret(%struct.Result) align 8 %propagated, i1 noundef zeroext false), !dbg !61
+  %5 = call noundef ptr @_ZN6ResultIiE6unwrapEv(ptr noundef nonnull align 8 dereferenceable(24) %propagated), !dbg !62
+  %6 = load i32, ptr %5, align 4, !dbg !62
+  %7 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %6), !dbg !62
+  call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %propagated), !dbg !63
+  ret i32 0, !dbg !63
 }
 
 ; Function Attrs: nofree nounwind
@@ -298,21 +303,22 @@ attributes #5 = { nofree nounwind }
 !42 = !DILocation(line: 38, column: 26, scope: !41)
 !43 = !DILocation(line: 39, column: 27, scope: !41)
 !44 = !{!"branch_weights", i32 1, i32 1048575}
-!45 = !DILocation(line: 39, column: 17, scope: !41)
-!46 = !DILocation(line: 40, column: 28, scope: !41)
-!47 = !DILocation(line: 40, column: 5, scope: !41)
-!48 = distinct !DISubprogram(name: "checkLimit", linkageName: "_Z10checkLimiti", scope: !8, file: !8, line: 43, type: !10, scopeLine: 43, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !7)
-!49 = !DILocation(line: 43, column: 14, scope: !48)
-!50 = !DILocation(line: 44, column: 16, scope: !48)
-!51 = !DILocation(line: 45, column: 33, scope: !48)
-!52 = !DILocation(line: 46, column: 9, scope: !48)
-!53 = !DILocation(line: 46, column: 21, scope: !48)
-!54 = !DILocation(line: 47, column: 5, scope: !48)
-!55 = !DILocation(line: 48, column: 1, scope: !48)
-!56 = distinct !DISubprogram(name: "main", linkageName: "_Z4mainv", scope: !8, file: !8, line: 50, type: !10, scopeLine: 50, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !7)
-!57 = !DILocation(line: 51, column: 16, scope: !56)
-!58 = !DILocation(line: 52, column: 40, scope: !56)
-!59 = !DILocation(line: 53, column: 34, scope: !56)
-!60 = !DILocation(line: 54, column: 40, scope: !56)
-!61 = !DILocation(line: 55, column: 32, scope: !56)
-!62 = !DILocation(line: 56, column: 1, scope: !56)
+!45 = !DILocation(line: 41, column: 1, scope: !41)
+!46 = !DILocation(line: 39, column: 17, scope: !41)
+!47 = !DILocation(line: 40, column: 28, scope: !41)
+!48 = !DILocation(line: 40, column: 5, scope: !41)
+!49 = distinct !DISubprogram(name: "checkLimit", linkageName: "_Z10checkLimiti", scope: !8, file: !8, line: 43, type: !10, scopeLine: 43, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !7)
+!50 = !DILocation(line: 43, column: 14, scope: !49)
+!51 = !DILocation(line: 44, column: 16, scope: !49)
+!52 = !DILocation(line: 45, column: 33, scope: !49)
+!53 = !DILocation(line: 46, column: 9, scope: !49)
+!54 = !DILocation(line: 46, column: 21, scope: !49)
+!55 = !DILocation(line: 47, column: 5, scope: !49)
+!56 = !DILocation(line: 48, column: 1, scope: !49)
+!57 = distinct !DISubprogram(name: "main", linkageName: "_Z4mainv", scope: !8, file: !8, line: 50, type: !10, scopeLine: 50, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !7)
+!58 = !DILocation(line: 51, column: 16, scope: !57)
+!59 = !DILocation(line: 52, column: 40, scope: !57)
+!60 = !DILocation(line: 53, column: 34, scope: !57)
+!61 = !DILocation(line: 54, column: 40, scope: !57)
+!62 = !DILocation(line: 55, column: 32, scope: !57)
+!63 = !DILocation(line: 56, column: 1, scope: !57)
