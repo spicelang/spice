@@ -244,14 +244,6 @@ string variable2;
 variable2 = "Hello World!";
 ```
 
-A `string` variable without an initializer is a null pointer, like any other pointer. It does not point to an empty
-string. Compare it to `nil<string>` to check, whether it was assigned, and do not pass it to functions that expect a valid
-C string, like `printf("%s", ...)`.
-```spice
-string text;
-assert text == nil<string>;
-```
-
 ### Literals
 String literals are noted as a sequence of characters and/or [escape sequences](#escape-sequences), enclosed in double
 quotes. They must be terminated in the same line.

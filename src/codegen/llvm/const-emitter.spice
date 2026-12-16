@@ -10,6 +10,7 @@ import "@/codegen/llvm/codegen-unit";
 import "@/source/span";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/runtime-decls";
 import "@/codegen/llvm/vtable-layout";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-value";
@@ -87,14 +88,15 @@ public f<llvm::Value> emitDefaultValue(FnEmitContext& ctx, const QualType& qualT
 }
 
 /**
- * An array of more items than this, whose items do not start with all bits zero, is initialized by a loop instead of one constant with a copy of the default item
- * for each item: LLVM splits such a store into hundreds of instructions
+ * An array of more items than this is not initialized by one constant with a copy of the default item for each item: LLVM splits such a store into hundreds of
+ * instructions
  */
 const unsigned long ARRAY_DEFAULT_LOOP_THRESHOLD = 8ul;
 
 /**
- * Store the value that a variable without an initializer starts with to its address. A large array of items with a default other than zero is filled by a loop,
- * everything else is one store of the default constant
+ * Store the value that a variable without an initializer starts with to its address. A large array is filled by a `memset`, if the default item has all bits zero
+ * (numbers, pointers, enums, a struct without non-zero field defaults, ...), and by a loop, if it has not (a struct with field defaults, a string, ...). Everything
+ * else is one store of the default constant
  *
  * @param ctx The context of the function
  * @param qualType The type of the variable
@@ -106,35 +108,60 @@ public p storeDefaultValue(FnEmitContext& ctx, const QualType& qualType, llvm::V
     if node.kind == TypeKind::ARRAY && node.arraySize > ARRAY_DEFAULT_LOOP_THRESHOLD {
         const QualType itemType = QualType(node.inner, qualType.quals);
         const llvm::Value defaultItem = emitDefaultValue(ctx, itemType);
-        if !defaultItem.isNullValue() {
-            const llvm::Type arrayType = ctx.lower(qualType);
-            const llvm::Type i64Ty = llvm::getInt64Ty(*ctx.unit.context);
-            const llvm::BasicBlock bHead = ctx.createBlock(String("array.init.head"));
-            const llvm::BasicBlock bBody = ctx.createBlock(String("array.init.body"));
-            const llvm::BasicBlock bExit = ctx.createBlock(String("array.init.exit"));
-            const llvm::BasicBlock bEntry = builder.getInsertBlock();
-            ctx.insertJump(bHead);
-
-            ctx.switchToBlock(bHead);
-            llvm::Value index = builder.createPhi(i64Ty, "array.init.idx");
-            index.addIncoming(llvm::getConstInt(i64Ty, 0ul), bEntry);
-            const llvm::Value inRange = builder.createICmp(llvm::LLVMIntPredicate::ULT, index, llvm::getConstInt(i64Ty, node.arraySize), "array.init.cond");
-            ctx.insertCondJump(inRange, bBody, bExit);
-
-            ctx.switchToBlock(bBody);
-            Vector<llvm::Value> indices;
-            indices.pushBack(llvm::getConstInt(i64Ty, 0ul));
-            indices.pushBack(index);
-            storeValue(builder, defaultItem, builder.createInBoundsGEP(arrayType, address, indices, "array.init.item"));
-            const llvm::Value nextIndex = builder.createAdd(index, llvm::getConstInt(i64Ty, 1ul), "array.init.next");
-            index.addIncoming(nextIndex, builder.getInsertBlock());
-            ctx.insertJump(bHead);
-
-            ctx.switchToBlock(bExit);
-            return;
+        const llvm::Type arrayType = ctx.lower(qualType);
+        if defaultItem.isNullValue() {
+            emitZeroFill(ctx, arrayType, address);
+        } else {
+            emitDefaultLoop(ctx, arrayType, node.arraySize, defaultItem, address);
         }
+        return;
     }
     storeValue(builder, emitDefaultValue(ctx, qualType), address);
+}
+
+/**
+ * Set all bytes of the array to zero by the `llvm.memset` intrinsic
+ */
+p emitZeroFill(FnEmitContext& ctx, const llvm::Type& arrayType, llvm::Value address) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    Vector<llvm::Value> args;
+    args.pushBack(address);
+    args.pushBack(builder.getInt8(0u));
+    args.pushBack(builder.getInt64(ctx.unit.module.getTypeAllocSize(arrayType)));
+    args.pushBack(builder.getFalse());
+    const llvm::Value call = builder.createCall(decls.getMemsetIntrinsic(), args);
+    call.addCallParamAttr(0u, "align", cast<unsigned long>(ctx.unit.module.getABITypeAlign(arrayType)));
+}
+
+/**
+ * Store the default item to every item of the array in a loop
+ */
+p emitDefaultLoop(FnEmitContext& ctx, const llvm::Type& arrayType, unsigned long arraySize, const llvm::Value& defaultItem, llvm::Value address) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type i64Ty = llvm::getInt64Ty(*ctx.unit.context);
+    const llvm::BasicBlock bHead = ctx.createBlock(String("array.init.head"));
+    const llvm::BasicBlock bBody = ctx.createBlock(String("array.init.body"));
+    const llvm::BasicBlock bExit = ctx.createBlock(String("array.init.exit"));
+    const llvm::BasicBlock bEntry = builder.getInsertBlock();
+    ctx.insertJump(bHead);
+
+    ctx.switchToBlock(bHead);
+    llvm::Value index = builder.createPhi(i64Ty, "array.init.idx");
+    index.addIncoming(llvm::getConstInt(i64Ty, 0ul), bEntry);
+    const llvm::Value inRange = builder.createICmp(llvm::LLVMIntPredicate::ULT, index, llvm::getConstInt(i64Ty, arraySize), "array.init.cond");
+    ctx.insertCondJump(inRange, bBody, bExit);
+
+    ctx.switchToBlock(bBody);
+    Vector<llvm::Value> indices;
+    indices.pushBack(llvm::getConstInt(i64Ty, 0ul));
+    indices.pushBack(index);
+    storeValue(builder, defaultItem, builder.createInBoundsGEP(arrayType, address, indices, "array.init.item"));
+    const llvm::Value nextIndex = builder.createAdd(index, llvm::getConstInt(i64Ty, 1ul), "array.init.next");
+    index.addIncoming(nextIndex, builder.getInsertBlock());
+    ctx.insertJump(bHead);
+
+    ctx.switchToBlock(bExit);
 }
 
 /**
@@ -147,8 +174,15 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
         case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
             return llvm::getConstInt(unit.types.lower(qualType.id), 0ul);
         }
-        // A string without an initializer is a null pointer, like any other pointer
-        case TypeKind::PTR, TypeKind::REF, TypeKind::STRING: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
+        case TypeKind::STRING: {
+            // An empty string without a name: the unnamed globals of LLVM are numbered `@0`, `@1`, ...
+            llvm::Value emptyString = unit.module.createGlobalString(String(""), "");
+            if unit.settings.comparableOutput {
+                emptyString.setAlignment(4u);
+            }
+            return emptyString;
+        }
+        case TypeKind::PTR, TypeKind::REF: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
         case TypeKind::ARRAY: {
             const QualType itemType = QualType(node.inner, qualType.quals);
             const llvm::Value defaultItem = emitDefaultValue(unit, store, model, itemType);
