@@ -1,0 +1,15 @@
+// A local that starts with a lambda without captures holds a capturing lambda once one is assigned to it, so it must not be stored in a field either
+type Container struct {
+    f<int>() cb
+}
+
+p Container.ctor(int base) {
+    f<int>() local = f<int>() { return 1; };
+    local = f<int>() { return base; };
+    this.cb = local;
+}
+
+f<int> main() {
+    Container c = Container(10);
+    return 0;
+}

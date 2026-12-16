@@ -535,6 +535,26 @@ public p FnCheckContext.collectUninferred(unsigned int module, Vector<Uninferred
     }
 }
 
+/**
+ * A capturing lambda that is assigned to a variable of a function or procedure type without the flag for captures makes the variable one that holds captures from
+ * then on. The type of a variable that starts with a lambda without captures (`f<int>() cb = f<int>() { return 1; };`) has no flag, since the flag is ignored when
+ * function types are compared, so the escape checks and the matching of the arguments would not see the lambda that the variable holds later (#2112). The
+ * type of the variable is changed where the assignment is checked, so everything that is checked after it sees the flag
+ *
+ * @param local The variable that is assigned
+ * @param value The type of the assigned value
+ */
+public p FnCheckContext.takeCapturesOfAssignedValue(LocalId local, const QualType& value) {
+    if this.isStdFile || !hasLambdaCaptures(*this.types, value.id) {
+        return;
+    }
+    LocalInfo& info = this.getLocal(local);
+    const bool isFunction = isBase(*this.types, info.valueType, TypeKind::FUNCTION) || isBase(*this.types, info.valueType, TypeKind::PROCEDURE);
+    if isFunction && !hasLambdaCaptures(*this.types, info.valueType.id) {
+        info.valueType = QualType(getWithLambdaCaptures(*this.types, info.valueType.id, true), info.valueType.quals);
+    }
+}
+
 public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {
     assert id.index < this.locals.getSize();
     return this.locals.get(id.index);

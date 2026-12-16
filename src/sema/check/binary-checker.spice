@@ -467,6 +467,10 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if op == OpKind::ASSIGN && lhs.entry.isField() && !this.escape.checkFieldStore(node.rhs, rhs) {
         return this.unresolved();
     }
+    // A variable that holds a capturing lambda from here on has the flag for the captures in its type, so the escape checks see it (#2112)
+    if op == OpKind::ASSIGN && lhs.local != noLocalId() {
+        this.ctx.takeCapturesOfAssignedValue(lhs.local, rhs.valueType);
+    }
     this.ops.warnConstObjectWrite(id, lhs);
     // In a constructor, an assignment to a field of `this` that is not initialized yet binds or constructs it: the preamble initializes the other fields (`isDecl`). This `isDecl` is not the one of a declaration: it asks the lifecycle of the field at this moment, where it may be left by an earlier body
     bool isFieldDecl = false;

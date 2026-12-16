@@ -1,0 +1,10 @@
+// A local that starts with a lambda without captures holds a capturing lambda once one is assigned to it, so it must not be returned either
+f<f<int>()> make(int value) {
+    f<int>() cb = f<int>() { return 1; };
+    cb = f<int>() { return value; };
+    return cb;
+}
+
+f<int> main() {
+    return 0;
+}
