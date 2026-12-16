@@ -344,24 +344,26 @@ f<bool> testLocalsOfALambdaAreItsOwn() {
     return true;
 }
 
-// A function or procedure of a body around the lambda is no capture: it is found through the scopes of the functions, which the code generation
-// cannot read. The port leaves the lambda incomplete. The body around it is not incomplete because of it, so its own checks still run: the missing return here
+// A variable of a function or procedure type of a body around the lambda is captured like any other variable (#2109): the lambda reads it through a `CaptureRef`
 #[test]
-f<bool> testFunctionVariableOfTheBodyAroundLeavesTheLambdaIncomplete() {
-    CallRun run = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    f<int>() outer = f<int>() {\n        return inner();\n    };\n}\n");
-    assert run.reported("Not all control paths of this function have a return statement");
-    assert run.bodies.getCount() == 3ul && run.isComplete(0u) && !run.isComplete(1u);
-    const SirBody& outer = run.bodies.get(Id<SirBodyTag>(1u));
-    assert countNodes(run, 1u, SirKind::CAPTURE_REF) == 0u && isSirId(outer.root);
+f<bool> testFunctionVariableOfTheBodyAroundIsCaptured() {
+    CallRun run = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    f<int>() outer = f<int>() {\n        return inner();\n    };\n    return outer();\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    assert countNodes(run, 1u, SirKind::CAPTURE_REF) == 1u && countNodes(run, 2u, SirKind::CAPTURE_INIT) == 1u && captureModes(run, 2u) == "V";
+    // A procedure is captured too, also through a lambda in a lambda that calls it
+    CallRun procedure = CallRun("p test() {\n    p(int) show = p(int x) {};\n    p() outer = p() {\n        p() deeper = p() {\n            show(1);\n        };\n        deeper();\n    };\n}\n");
+    assert procedure.isClean() && procedure.bodies.getCount() == 4ul && procedure.isComplete(0u) && procedure.isComplete(1u) && procedure.isComplete(2u) && procedure.isComplete(3u);
+    assert countNodes(procedure, 1u, SirKind::CAPTURE_REF) == 1u && countNodes(procedure, 2u, SirKind::CAPTURE_INIT) == 1u && countNodes(procedure, 3u, SirKind::CAPTURE_INIT) == 1u;
     return true;
 }
 
-// A lambda expression that fails for such a reason has no body and no type: the body around it is incomplete then, and the checks that need all of it still run
+// A lambda expression that fails for a reason of the port has no body and no type: the body around it is incomplete then, and the checks that need all of it
+// still run
 #[test]
 f<bool> testFailedLambdaLeavesTheBodyAroundIncomplete() {
-    CallRun run = CallRun("p test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    dyn cb = () -> inner();\n}\n");
-    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(1u);
-    CallRun missing = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    dyn cb = () -> inner();\n}\n");
+    CallRun run = CallRun("p test(heap int* source) {\n    p() fct = p() {\n        heap int* target = source;\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u);
+    CallRun missing = CallRun("f<int> test(heap int* source) {\n    p() fct = p() {\n        heap int* target = source;\n    };\n}\n");
     assert missing.reported("Not all control paths of this function have a return statement");
     return true;
 }
