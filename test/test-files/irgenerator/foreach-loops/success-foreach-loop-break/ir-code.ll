@@ -20,11 +20,11 @@ define dso_local noundef i32 @main() #0 {
   br label %foreach.head.L5
 
 foreach.head.L5:                                  ; preds = %foreach.tail.L5, %0
-  %3 = call i1 @_ZN14NumberIteratorIsE7isValidEv(ptr %shortIterator)
+  %3 = call noundef zeroext i1 @_ZN14NumberIteratorIsE7isValidEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator)
   br i1 %3, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.body.L5:                                  ; preds = %foreach.head.L5
-  %4 = call ptr @_ZN14NumberIteratorIsE3getEv(ptr %shortIterator)
+  %4 = call noundef ptr @_ZN14NumberIteratorIsE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator)
   %5 = load i16, ptr %4, align 2
   store i16 %5, ptr %s, align 2
   %6 = load i16, ptr %s, align 2
@@ -41,11 +41,11 @@ if.then.L7:                                       ; preds = %foreach.body.L5
   br label %foreach.head.L8
 
 foreach.head.L8:                                  ; preds = %foreach.tail.L8, %if.then.L7
-  %13 = call i1 @_ZN14NumberIteratorIlE7isValidEv(ptr %1)
+  %13 = call noundef zeroext i1 @_ZN14NumberIteratorIlE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br i1 %13, label %foreach.body.L8, label %foreach.exit.L8
 
 foreach.body.L8:                                  ; preds = %foreach.head.L8
-  %14 = call ptr @_ZN14NumberIteratorIlE3getEv(ptr %1)
+  %14 = call noundef ptr @_ZN14NumberIteratorIlE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   store ptr %14, ptr %2, align 8
   %15 = load ptr, ptr %2, align 8
   %16 = load i64, ptr %15, align 8
@@ -53,7 +53,7 @@ foreach.body.L8:                                  ; preds = %foreach.head.L8
   br label %foreach.exit.L5
 
 foreach.tail.L8:                                  ; No predecessors!
-  call void @_ZN14NumberIteratorIlE4nextEv(ptr %1)
+  call void @_ZN14NumberIteratorIlE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br label %foreach.head.L8
 
 foreach.exit.L8:                                  ; preds = %foreach.head.L8
@@ -63,7 +63,7 @@ if.exit.L7:                                       ; preds = %foreach.exit.L8, %f
   br label %foreach.tail.L5
 
 foreach.tail.L5:                                  ; preds = %if.exit.L7
-  call void @_ZN14NumberIteratorIsE4nextEv(ptr %shortIterator)
+  call void @_ZN14NumberIteratorIsE4nextEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator)
   br label %foreach.head.L5
 
 foreach.exit.L5:                                  ; preds = %foreach.body.L8, %foreach.head.L5

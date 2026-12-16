@@ -621,7 +621,7 @@ p StmtEmitter.emitForeach(SirId id) {
     ctx.setLocation(getSirHeader(ctx.body.store, id).span);
     Vector<llvm::Value> iteratorArgs;
     iteratorArgs.pushBack(iteratorPtr);
-    const CallOutcome isValid = emitDirectCall(ctx, node.isValid, iteratorArgs, false);
+    const CallOutcome isValid = emitDirectCall(ctx, node.isValid, iteratorArgs, true);
     ctx.insertCondJump(isValid.inst, bBody, bExit);
 
     ctx.switchToBlock(bBody);
@@ -631,7 +631,7 @@ p StmtEmitter.emitForeach(SirId id) {
 
     ctx.switchToBlock(bTail);
     ctx.setLocation(getSirHeader(ctx.body.store, id).span);
-    emitDirectCall(ctx, node.next, iteratorArgs, false);
+    emitDirectCall(ctx, node.next, iteratorArgs, true);
     ctx.insertJump(bHead);
 
     ctx.switchToBlock(bExit);
@@ -641,7 +641,7 @@ p StmtEmitter.emitForeach(SirId id) {
 
 /**
  * The address of the iterator. An iterator that the loop is given is used as it is. An iterable is turned into its iterator by `getIterator()`, or by `iterate(array,
- * size)` for an array: these are plain calls of the std, without attributes on the arguments, and the iterable is passed by its address
+ * size)` for an array: these are plain calls of the std, and the iterable is passed by its address
  *
  * @param node The loop
  */
@@ -665,7 +665,7 @@ f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
         ExprResult size = this.exprs.emit(sir.getArg(sir.getChild(call.args, 1u)).expr);
         args.pushBack(resolveValue(ctx, size, callee.paramTypes.get(1ul)));
     }
-    const CallOutcome iterator = insertCall(ctx, declareFunction(ctx, call.callee), args, true, callee.returnType);
+    const CallOutcome iterator = emitDirectCall(ctx, call.callee, args, true);
     // A small iterator that is returned in registers gets a stack slot
     ExprResult iteratorResult;
     if iterator.resultAddr.isNull() {
@@ -700,7 +700,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
     ExprResult itemResult;
     if hasIdx {
         const FunctionInstance& getIdx = ctx.model.getInstance(node.getIdx);
-        CallOutcome pair = emitDirectCall(ctx, node.getIdx, iteratorArgs, false);
+        CallOutcome pair = emitDirectCall(ctx, node.getIdx, iteratorArgs, true);
         const llvm::Type pairType = ctx.lower(getIdx.returnType);
         llvm::Value pairAddress = pair.resultAddr;
         if pairAddress.isNull() {
@@ -713,7 +713,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         ctx.insertStore(ctx.insertLoad(idxType, pairAddress), idxAddress, idxType);
         itemResult.refPtr = builder.createStructGEP(pairType, pairAddress, 1u, "item.addr");
     } else {
-        itemResult.ptr = emitDirectCall(ctx, node.get, iteratorArgs, false).inst;
+        itemResult.ptr = emitDirectCall(ctx, node.get, iteratorArgs, true).inst;
     }
     if node.itemCtor != noFunctionInstanceId() {
         Vector<llvm::Value> ctorArgs;

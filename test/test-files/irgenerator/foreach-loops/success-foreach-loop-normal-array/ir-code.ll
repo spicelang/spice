@@ -16,15 +16,15 @@ define dso_local noundef i32 @main() #0 {
   %array = alloca [7 x i32], align 4
   %2 = alloca %struct.ArrayIterator, align 8
   %item1 = alloca i32, align 4
-  call void @_Z7iterateIiE13ArrayIteratorIiEPim(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %1, ptr @anon.array.0, i64 7)
+  call void @_Z7iterateIiE13ArrayIteratorIiEPim(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %1, ptr noundef @anon.array.0, i64 noundef 7)
   br label %foreach.head.L4
 
 foreach.head.L4:                                  ; preds = %foreach.tail.L4, %0
-  %3 = call i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr %1)
+  %3 = call noundef zeroext i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br i1 %3, label %foreach.body.L4, label %foreach.exit.L4
 
 foreach.body.L4:                                  ; preds = %foreach.head.L4
-  %4 = call ptr @_ZN13ArrayIteratorIiE3getEv(ptr %1)
+  %4 = call noundef ptr @_ZN13ArrayIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   %5 = load i32, ptr %4, align 4
   store i32 %5, ptr %item, align 4
   %6 = load i32, ptr %item, align 4
@@ -32,20 +32,20 @@ foreach.body.L4:                                  ; preds = %foreach.head.L4
   br label %foreach.tail.L4
 
 foreach.tail.L4:                                  ; preds = %foreach.body.L4
-  call void @_ZN13ArrayIteratorIiE4nextEv(ptr %1)
+  call void @_ZN13ArrayIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br label %foreach.head.L4
 
 foreach.exit.L4:                                  ; preds = %foreach.head.L4
   store [7 x i32] [i32 1, i32 5, i32 4, i32 0, i32 12, i32 12345, i32 9], ptr %array, align 4
-  call void @_Z7iterateIiE13ArrayIteratorIiEPim(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %2, ptr %array, i64 7)
+  call void @_Z7iterateIiE13ArrayIteratorIiEPim(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %2, ptr noundef %array, i64 noundef 7)
   br label %foreach.head.L8
 
 foreach.head.L8:                                  ; preds = %foreach.tail.L8, %foreach.exit.L4
-  %8 = call i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr %2)
+  %8 = call noundef zeroext i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   br i1 %8, label %foreach.body.L8, label %foreach.exit.L8
 
 foreach.body.L8:                                  ; preds = %foreach.head.L8
-  %9 = call ptr @_ZN13ArrayIteratorIiE3getEv(ptr %2)
+  %9 = call noundef ptr @_ZN13ArrayIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   %10 = load i32, ptr %9, align 4
   store i32 %10, ptr %item1, align 4
   %11 = load i32, ptr %item1, align 4
@@ -53,7 +53,7 @@ foreach.body.L8:                                  ; preds = %foreach.head.L8
   br label %foreach.tail.L8
 
 foreach.tail.L8:                                  ; preds = %foreach.body.L8
-  call void @_ZN13ArrayIteratorIiE4nextEv(ptr %2)
+  call void @_ZN13ArrayIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   br label %foreach.head.L8
 
 foreach.exit.L8:                                  ; preds = %foreach.head.L8

@@ -78,11 +78,11 @@ define internal void @_Z3runv(ptr dead_on_unwind noalias writable sret(%struct.R
   %5 = alloca i32, align 4
   %6 = alloca %struct.Result, align 8
   store [2 x i32] [i32 1, i32 2], ptr %numbers, align 4
-  call void @_Z7iterateIiE13ArrayIteratorIiEPim(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %2, ptr %numbers, i64 2)
+  call void @_Z7iterateIiE13ArrayIteratorIiEPim(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %2, ptr noundef %numbers, i64 noundef 2)
   br label %foreach.head.L15
 
 foreach.head.L15:                                 ; preds = %foreach.tail.L15, %1
-  %7 = call i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr %2)
+  %7 = call noundef zeroext i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   br i1 %7, label %foreach.body.L15, label %foreach.exit.L15
 
 foreach.body.L15:                                 ; preds = %foreach.head.L15
@@ -104,7 +104,7 @@ err.prop.exit.L15:                                ; preds = %foreach.body.L15
   %11 = load i32, ptr %10, align 4
   %12 = call noundef i32 @_ZN5Owner7consumeEi(ptr noundef nonnull align 4 dereferenceable(4) %3, i32 noundef %11)
   store i32 %12, ptr %item, align 4
-  %13 = call ptr @_ZN13ArrayIteratorIiE3getEv(ptr %2)
+  %13 = call noundef ptr @_ZN13ArrayIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   %14 = load i32, ptr %13, align 4
   store i32 %14, ptr %item, align 4
   %15 = load i32, ptr %item, align 4
@@ -114,7 +114,7 @@ err.prop.exit.L15:                                ; preds = %foreach.body.L15
   br label %foreach.tail.L15
 
 foreach.tail.L15:                                 ; preds = %err.prop.exit.L15
-  call void @_ZN13ArrayIteratorIiE4nextEv(ptr %2)
+  call void @_ZN13ArrayIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   br label %foreach.head.L15
 
 foreach.exit.L15:                                 ; preds = %foreach.head.L15
