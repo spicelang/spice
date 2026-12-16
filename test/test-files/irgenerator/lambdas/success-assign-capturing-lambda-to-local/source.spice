@@ -1,0 +1,11 @@
+f<int> main() {
+    int base = 4;
+    f<int>() cb = f<int>() { return 1; };
+    printf("%d\n", cb());
+    cb = f<int>() { return base; };
+    printf("%d\n", cb());
+    f<int>() other;
+    other = f<int>() { return base + 1; };
+    printf("%d\n", other());
+    return 0;
+}
