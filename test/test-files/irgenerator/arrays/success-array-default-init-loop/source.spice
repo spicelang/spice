@@ -1,0 +1,28 @@
+type Frame struct {
+    string name
+    unsigned long offset
+}
+
+f<int> main() {
+    // A large array of items, whose default is not zero: filled by a loop
+    Frame[40] frames;
+    string[20] names;
+    // A large array of items with an all-zero default: one store of a zeroinitializer
+    int[50] zeros;
+    // A small array: one store of the constant
+    string[3] few;
+
+    int sum = 0;
+    for unsigned int i = 0u; i < 40u; i++ {
+        assert frames[i].name != nil<string>;
+        assert frames[i].offset == 0ul;
+    }
+    for unsigned int i = 0u; i < 20u; i++ {
+        assert names[i] != nil<string>;
+    }
+    for unsigned int i = 0u; i < 50u; i++ {
+        sum += zeros[i];
+    }
+    assert few[2] != nil<string>;
+    printf("Sum: %d\n", sum);
+}
