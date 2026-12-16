@@ -20,7 +20,7 @@ function main:
     Decl(init=*, args=[0], local=#5, kind=DIRECT, ctorFn=-) : int
       Const(value=int(1)) : int
     ExprStmt(expr=*)
-      FnPtrCall(callee=*, args=[1]) : bool
+      FnPtrCall(callee=*, args=[1]) : dyn
         LocalRef(local=#3) : p[](int&)
         Arg(expr=*, passing=BY_REF, ctorFn=-) : int
           LocalRef(local=#5) : int

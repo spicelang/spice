@@ -33,8 +33,8 @@ import "@/syntax/ast/ast-node";
  * value of an expression. The callee is known before this checker runs, and it is a SIR place or value of the function type. The call has no candidates to match
  * against: the arguments are checked against the parameter types of the type, without a conversion, and the first error ends the check.
  *
- * The result of a function pointer is its return type. A procedure pointer has the type `bool`, which is a quirk that is kept (#2106),
- * and has no discarded result either.
+ * The result of a function pointer is its return type. A procedure pointer has no value: its call has the type `dyn`, like the call of a procedure by its
+ * name, and no discarded result.
  */
 public type FnPtrCallChecker struct {
     FnCheckContext* ctx
@@ -75,9 +75,9 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
     if !buildArgNodes(*this.ctx, *this.sema, *this.structs, call, params, false, args, argNodes, argIds) {
         return makeUnresolvedExpr(store);
     }
-    // A procedure pointer has the type bool
+    // The call of a procedure pointer has no value, like the call of a procedure by its name: it has the type dyn
     const bool isFunction = is(store, functionType, TypeKind::FUNCTION);
-    QualType returnType = isFunction ? signature.get(0u) : makeSimpleQualType(store, TypeKind::BOOL);
+    QualType returnType = isFunction ? signature.get(0u) : makeSimpleQualType(store, TypeKind::DYN);
     // The result is no public value, so the local variable that takes it is no public one either
     returnType.quals.set(QUAL_PUBLIC, false);
     if is(store, returnType, TypeKind::STRUCT) && !isDecided(*this.sema, store, returnType) {

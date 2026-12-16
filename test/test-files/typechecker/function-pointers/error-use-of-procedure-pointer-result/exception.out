@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:4:5:
+Wrong data type for operator: Cannot apply '=' operator on types bool and dyn
+
+4  bool b = fp();
+   ^^^^^^^^^^^^^
