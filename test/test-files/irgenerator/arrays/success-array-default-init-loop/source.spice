@@ -1,32 +1,33 @@
 type Frame struct {
+    int id = 7
+    double ratio = 1.5
     string name
-    unsigned long offset
 }
 
 f<int> main() {
-    // A large array of items, whose default is not zero: filled by a loop
+    // A large array of items, whose default is not zero (field defaults): filled by a loop
     Frame[40] frames;
+    // A large array of items with an all-zero default (a string is a null pointer): one store of a zeroinitializer
     string[20] names;
-    // A large array of items with an all-zero default: one store of a zeroinitializer
     int[50] zeros;
     // A small array: one store of the constant
-    string[3] few;
+    Frame[3] few;
 
     int sum = 0;
     for unsigned int i = 0u; i < 40u; i++ {
-        if frames[i].name == nil<string> || frames[i].offset != 0ul {
+        if frames[i].id != 7 || frames[i].ratio != 1.5 || frames[i].name != nil<string> {
             return 1;
         }
     }
     for unsigned int i = 0u; i < 20u; i++ {
-        if names[i] == nil<string> {
+        if names[i] != nil<string> {
             return 2;
         }
     }
     for unsigned int i = 0u; i < 50u; i++ {
         sum += zeros[i];
     }
-    if few[2] == nil<string> {
+    if few[2].id != 7 {
         return 3;
     }
     printf("Sum: %d\n", sum);
