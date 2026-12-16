@@ -10,15 +10,15 @@ source_filename = "source.spice"
 @printf.str.2 = private unnamed_addr constant [5 x i8] c"End.\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind uwtable
-define dso_local noundef i32 @main() local_unnamed_addr #0 {
+define noundef i32 @main() local_unnamed_addr #0 {
   %shortIterator = alloca %struct.NumberIterator, align 8
   %1 = alloca %struct.NumberIterator.0, align 8
   call void @_Z5rangeIsE14NumberIteratorIsEss(ptr dead_on_unwind nonnull writable sret(%struct.NumberIterator) align 8 %shortIterator, i16 noundef signext 3, i16 noundef signext 8) #2
-  %2 = call i1 @_ZN14NumberIteratorIsE7isValidEv(ptr nonnull %shortIterator) #2
+  %2 = call noundef zeroext i1 @_ZN14NumberIteratorIsE7isValidEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator) #2
   br i1 %2, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.body.L5:                                  ; preds = %0, %foreach.tail.L5
-  %3 = call ptr @_ZN14NumberIteratorIsE3getEv(ptr nonnull %shortIterator) #2
+  %3 = call noundef ptr @_ZN14NumberIteratorIsE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator) #2
   %4 = load i16, ptr %3, align 2
   %5 = sext i16 %4 to i32
   %6 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.0, i32 noundef %5)
@@ -28,18 +28,18 @@ foreach.body.L5:                                  ; preds = %0, %foreach.tail.L5
 
 if.then.L7:                                       ; preds = %foreach.body.L5
   call void @_Z5rangeIlE14NumberIteratorIlEll(ptr dead_on_unwind nonnull writable sret(%struct.NumberIterator.0) align 8 %1, i64 noundef 1, i64 noundef 2) #2
-  %8 = call i1 @_ZN14NumberIteratorIlE7isValidEv(ptr nonnull %1) #2
+  %8 = call noundef zeroext i1 @_ZN14NumberIteratorIlE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %1) #2
   br i1 %8, label %foreach.body.L8, label %foreach.tail.L5
 
 foreach.body.L8:                                  ; preds = %if.then.L7
-  %9 = call ptr @_ZN14NumberIteratorIlE3getEv(ptr nonnull %1) #2
+  %9 = call noundef ptr @_ZN14NumberIteratorIlE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1) #2
   %10 = load i64, ptr %9, align 8
   %11 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.1, i64 noundef %10)
   br label %foreach.tail.L5
 
 foreach.tail.L5:                                  ; preds = %foreach.body.L5, %if.then.L7, %foreach.body.L8
-  call void @_ZN14NumberIteratorIsE4nextEv(ptr nonnull %shortIterator) #2
-  %12 = call i1 @_ZN14NumberIteratorIsE7isValidEv(ptr nonnull %shortIterator) #2
+  call void @_ZN14NumberIteratorIsE4nextEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator) #2
+  %12 = call noundef zeroext i1 @_ZN14NumberIteratorIsE7isValidEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator) #2
   br i1 %12, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.exit.L5:                                  ; preds = %foreach.tail.L5, %0

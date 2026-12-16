@@ -9,7 +9,7 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [23 x i8] c"Item for index %d, %d\0A\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define dso_local noundef i32 @main() #0 {
+define noundef i32 @main() #0 {
   %intArray = alloca [7 x i32], align 4
   %1 = alloca %struct.ArrayIterator, align 8
   %index = alloca i64, align 8
@@ -22,11 +22,11 @@ define dso_local noundef i32 @main() #0 {
   br label %foreach.head.L5
 
 foreach.head.L5:                                  ; preds = %foreach.tail.L5, %0
-  %4 = call i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr %1)
+  %4 = call noundef zeroext i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br i1 %4, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.body.L5:                                  ; preds = %foreach.head.L5
-  %5 = call { i64, ptr } @_ZN13ArrayIteratorIiE6getIdxEv(ptr %1)
+  %5 = call { i64, ptr } @_ZN13ArrayIteratorIiE6getIdxEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   store { i64, ptr } %5, ptr %2, align 8
   %6 = load i64, ptr %2, align 8
   store i64 %6, ptr %index, align 8
@@ -40,7 +40,7 @@ foreach.body.L5:                                  ; preds = %foreach.head.L5
   br label %foreach.tail.L5
 
 foreach.tail.L5:                                  ; preds = %foreach.body.L5
-  call void @_ZN13ArrayIteratorIiE4nextEv(ptr %1)
+  call void @_ZN13ArrayIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br label %foreach.head.L5
 
 foreach.exit.L5:                                  ; preds = %foreach.head.L5

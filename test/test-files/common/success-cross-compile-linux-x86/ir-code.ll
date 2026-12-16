@@ -13,7 +13,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @anon.string.1 = private unnamed_addr constant [7 x i8] c"World!\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define dso_local noundef i32 @main() #0 {
+define noundef i32 @main() #0 {
   %stringVec = alloca %struct.Vector, align 8
   %1 = alloca %struct.String, align 8
   %2 = alloca %struct.String, align 8
@@ -26,15 +26,15 @@ define dso_local noundef i32 @main() #0 {
   call void @_ZN6VectorI6StringE8pushBackERK6String(ptr noundef nonnull align 8 dereferenceable(32) %stringVec, ptr noundef %1)
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %2, ptr noundef @anon.string.1)
   call void @_ZN6VectorI6StringE8pushBackERK6String(ptr noundef nonnull align 8 dereferenceable(32) %stringVec, ptr noundef %2)
-  call void @_ZN6VectorI6StringE11getIteratorEv(ptr dead_on_unwind writable sret(%struct.VectorIterator) align 8 %3, ptr %stringVec)
+  call void @_ZN6VectorI6StringE11getIteratorEv(ptr dead_on_unwind writable sret(%struct.VectorIterator) align 8 %3, ptr noundef nonnull align 8 dereferenceable(32) %stringVec)
   br label %foreach.head.L10
 
 foreach.head.L10:                                 ; preds = %foreach.tail.L10, %0
-  %5 = call i1 @_ZN14VectorIteratorI6StringE7isValidEv(ptr %3)
+  %5 = call noundef zeroext i1 @_ZN14VectorIteratorI6StringE7isValidEv(ptr noundef nonnull align 8 dereferenceable(24) %3)
   br i1 %5, label %foreach.body.L10, label %foreach.exit.L10
 
 foreach.body.L10:                                 ; preds = %foreach.head.L10
-  %6 = call ptr @_ZN14VectorIteratorI6StringE3getEv(ptr %3)
+  %6 = call noundef ptr @_ZN14VectorIteratorI6StringE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %3)
   store ptr %6, ptr %4, align 8
   %7 = load ptr, ptr %4, align 8
   call void @_ZN6String4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(24) %arg.copy, ptr %7)
@@ -43,7 +43,7 @@ foreach.body.L10:                                 ; preds = %foreach.head.L10
   br label %foreach.tail.L10
 
 foreach.tail.L10:                                 ; preds = %foreach.body.L10
-  call void @_ZN14VectorIteratorI6StringE4nextEv(ptr %3)
+  call void @_ZN14VectorIteratorI6StringE4nextEv(ptr noundef nonnull align 8 dereferenceable(24) %3)
   br label %foreach.head.L10
 
 foreach.exit.L10:                                 ; preds = %foreach.head.L10

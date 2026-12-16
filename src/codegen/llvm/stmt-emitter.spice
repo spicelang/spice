@@ -641,7 +641,7 @@ p StmtEmitter.emitForeach(SirId id) {
 
 /**
  * The address of the iterator. An iterator that the loop is given is used as it is. An iterable is turned into its iterator by `getIterator()`, or by `iterate(array,
- * size)` for an array: these are plain calls of the std, without attributes on the arguments, and the iterable is passed by its address
+ * size)` for an array: these are plain calls of the std, and the iterable is passed by its address
  *
  * @param node The loop
  */

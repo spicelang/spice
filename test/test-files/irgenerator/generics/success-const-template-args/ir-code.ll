@@ -113,15 +113,15 @@ define noundef i32 @main() #1 {
   %8 = load i32, ptr %b, align 4
   %9 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %8)
   store [2 x ptr] [ptr @anon.string.0, ptr @anon.string.1], ptr %constItems, align 8
-  call void @_Z7iterateIKPKcE13ArrayIteratorIKPKcEPKPKcm(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %1, ptr %constItems, i64 2)
+  call void @_Z7iterateIKPKcE13ArrayIteratorIKPKcEPKPKcm(ptr dead_on_unwind writable sret(%struct.ArrayIterator) align 8 %1, ptr noundef %constItems, i64 noundef 2)
   br label %foreach.head.L41
 
 foreach.head.L41:                                 ; preds = %foreach.tail.L41, %0
-  %10 = call i1 @_ZN13ArrayIteratorIKPKcE7isValidEv(ptr %1)
+  %10 = call noundef zeroext i1 @_ZN13ArrayIteratorIKPKcE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br i1 %10, label %foreach.body.L41, label %foreach.exit.L41
 
 foreach.body.L41:                                 ; preds = %foreach.head.L41
-  %11 = call ptr @_ZN13ArrayIteratorIKPKcE3getEv(ptr %1)
+  %11 = call noundef ptr @_ZN13ArrayIteratorIKPKcE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   %12 = load ptr, ptr %11, align 8
   store ptr %12, ptr %item, align 8
   %13 = load ptr, ptr %item, align 8
@@ -129,19 +129,19 @@ foreach.body.L41:                                 ; preds = %foreach.head.L41
   br label %foreach.tail.L41
 
 foreach.tail.L41:                                 ; preds = %foreach.body.L41
-  call void @_ZN13ArrayIteratorIKPKcE4nextEv(ptr %1)
+  call void @_ZN13ArrayIteratorIKPKcE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br label %foreach.head.L41
 
 foreach.exit.L41:                                 ; preds = %foreach.head.L41
-  call void @_Z7iterateIPKcE13ArrayIteratorIPKcEPPKcm(ptr dead_on_unwind writable sret(%struct.ArrayIterator.1) align 8 %2, ptr @anon.array.1, i64 2)
+  call void @_Z7iterateIPKcE13ArrayIteratorIPKcEPPKcm(ptr dead_on_unwind writable sret(%struct.ArrayIterator.1) align 8 %2, ptr noundef @anon.array.1, i64 noundef 2)
   br label %foreach.head.L44
 
 foreach.head.L44:                                 ; preds = %foreach.tail.L44, %foreach.exit.L41
-  %15 = call i1 @_ZN13ArrayIteratorIPKcE7isValidEv(ptr %2)
+  %15 = call noundef zeroext i1 @_ZN13ArrayIteratorIPKcE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   br i1 %15, label %foreach.body.L44, label %foreach.exit.L44
 
 foreach.body.L44:                                 ; preds = %foreach.head.L44
-  %16 = call ptr @_ZN13ArrayIteratorIPKcE3getEv(ptr %2)
+  %16 = call noundef ptr @_ZN13ArrayIteratorIPKcE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   %17 = load ptr, ptr %16, align 8
   store ptr %17, ptr %item1, align 8
   %18 = load ptr, ptr %item1, align 8
@@ -149,7 +149,7 @@ foreach.body.L44:                                 ; preds = %foreach.head.L44
   br label %foreach.tail.L44
 
 foreach.tail.L44:                                 ; preds = %foreach.body.L44
-  call void @_ZN13ArrayIteratorIPKcE4nextEv(ptr %2)
+  call void @_ZN13ArrayIteratorIPKcE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   br label %foreach.head.L44
 
 foreach.exit.L44:                                 ; preds = %foreach.head.L44

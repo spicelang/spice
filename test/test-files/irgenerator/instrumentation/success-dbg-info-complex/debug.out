@@ -13,7 +13,7 @@ Find the GDB manual and other documentation resources online at:
 
 For help, type "help".
 Type "apropos word" to search for commands related to "word"...
-Reading symbols from ./source...
+Reading symbols from /home/user/spice/build/test-tmp/tests/IRGeneratorTests/instrumentation_successDbgInfoComplex/source...
 Breakpoint 1: file ./test-files/irgenerator/instrumentation/success-dbg-info-complex/source.spice, line 42.
 [Thread debugging using libthread_db enabled]
 Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
@@ -27,4 +27,4 @@ pair = {first = 2, second = }
 $1 = {contents = , capacity = 5, size = 5}
 $2 = 5
 All assertions passed!
-[Inferior 1 (process 189391) exited normally]
+[Inferior 1 (process 13726) exited normally]
