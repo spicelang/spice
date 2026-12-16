@@ -1,0 +1,35 @@
+type Box struct {
+    int value
+}
+
+p Box.ctor(int value) {
+    this.value = value;
+}
+
+p Box.dtor() {
+    printf("destruct %d\n", this.value);
+}
+
+f<int> main() {
+    // The assignment through a captured reference destructs the old value of the referenced struct, like one outside of the lambda
+    Box box = Box(1);
+    Box& ref = box;
+    p() assign = p() {
+        ref = Box(2);
+    };
+    assign();
+    printf("value %d\n", box.value);
+
+    // The same holds for a lambda in a lambda
+    Box other = Box(10);
+    Box& otherRef = other;
+    p() outer = p() {
+        p() inner = p() {
+            otherRef = Box(20);
+        };
+        inner();
+    };
+    outer();
+    printf("value %d\n", other.value);
+    return 0;
+}

@@ -1,0 +1,66 @@
+Module source.spice:
+function main:
+  Block(statements=[11], exitCleanups=[4], locals=[0, 1, 2, 3, 4], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=-, args=[0], local=#1, kind=ZERO, ctorFn=-) : dyn
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : p[]()
+      Lambda(captures=[1], body=lambda 0) : p[]()
+        CaptureInit(source=*, mode=BY_REFERENCE) : int
+          LocalRef(local=#1) : int
+    ExprStmt(expr=*)
+      FnPtrCall(callee=*, args=[0]) : dyn
+        LocalRef(local=#2) : p[]()
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="number %d\n") : string
+        LocalRef(local=#1) : int
+    ExprStmt(expr=*)
+      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+        LocalRef(local=#1) : int
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="number %d\n") : string
+        LocalRef(local=#1) : int
+    Decl(init=-, args=[0], local=#3, kind=ZERO, ctorFn=-) : dyn
+    Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : p[]()
+      Lambda(captures=[1], body=lambda 1) : p[]()
+        CaptureInit(source=*, mode=BY_REFERENCE) : string
+          LocalRef(local=#3) : string
+    ExprStmt(expr=*)
+      FnPtrCall(callee=*, args=[0]) : dyn
+        LocalRef(local=#4) : p[]()
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="text %s\n") : string
+        LocalRef(local=#3) : string
+    Return(value=*, cleanups=[4], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Const(value=int(0)) : int
+      LifetimeEnd(local=#1)
+      LifetimeEnd(local=#2)
+      LifetimeEnd(local=#3)
+      LifetimeEnd(local=#4)
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+    LifetimeEnd(local=#4)
+lambda 0:
+  Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        CaptureRef(index=0) : dyn
+        Const(value=int(5)) : int
+lambda 1:
+  Block(statements=[2], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#0, kind=DIRECT, ctorFn=-) : p[]()
+      Lambda(captures=[1], body=lambda 2) : p[]()
+        CaptureInit(source=*, mode=BY_REFERENCE) : string
+          CaptureRef(index=0) : string
+    ExprStmt(expr=*)
+      FnPtrCall(callee=*, args=[0]) : dyn
+        LocalRef(local=#0) : p[]()
+    LifetimeEnd(local=#0)
+lambda 2:
+  Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : string
+        CaptureRef(index=0) : dyn
+        StringLit(stringId="inner") : string
