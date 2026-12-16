@@ -27,13 +27,14 @@ declare void @_ZN5Error4ctorEPKc(ptr, ptr) local_unnamed_addr
 ; Function Attrs: nofree nounwind
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
-declare void @_Z13sErrTraceDumpv() local_unnamed_addr
+; Function Attrs: cold
+declare void @_Z13sErrTraceDumpv() local_unnamed_addr #3
 
 ; Function Attrs: cold nofree noreturn nounwind
-declare void @exit(i32) local_unnamed_addr #3
+declare void @exit(i32) local_unnamed_addr #4
 
 ; Function Attrs: cold mustprogress noinline norecurse noreturn nounwind uwtable
-define dso_local noundef i32 @main() local_unnamed_addr #4 {
+define dso_local noundef i32 @main() local_unnamed_addr #5 {
   tail call fastcc void @_Z3foov()
   unreachable
 }
@@ -41,8 +42,9 @@ define dso_local noundef i32 @main() local_unnamed_addr #4 {
 attributes #0 = { cold norecurse noreturn nounwind uwtable }
 attributes #1 = { nounwind }
 attributes #2 = { nofree nounwind }
-attributes #3 = { cold nofree noreturn nounwind }
-attributes #4 = { cold mustprogress noinline norecurse noreturn nounwind uwtable }
+attributes #3 = { cold }
+attributes #4 = { cold nofree noreturn nounwind }
+attributes #5 = { cold mustprogress noinline norecurse noreturn nounwind uwtable }
 
 !llvm.module.flags = !{!0, !1, !2, !3}
 !llvm.ident = !{!4}

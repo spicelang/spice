@@ -222,13 +222,14 @@ declare void @_ZN5Error4ctorEPKc(ptr, ptr)
 ; Function Attrs: nofree
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
-declare void @_Z13sErrTraceDumpv()
+; Function Attrs: cold
+declare void @_Z13sErrTraceDumpv() #3
 
 ; Function Attrs: cold noreturn nounwind
-declare void @exit(i32) #3
+declare void @exit(i32) #4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #4 !dbg !57 {
+define noundef i32 @main() #5 !dbg !57 {
   %propagated = alloca %struct.Result, align 8
   call void @_Z10checkLimiti(i32 noundef 4), !dbg !58
   %1 = call noundef ptr @_Z12getColorNamei(i32 noundef 1), !dbg !59
@@ -244,14 +245,15 @@ define noundef i32 @main() #4 !dbg !57 {
 }
 
 ; Function Attrs: nofree nounwind
-declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #5
+declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #6
 
 attributes #0 = { noinline nounwind optnone uwtable }
 attributes #1 = { nounwind }
 attributes #2 = { nofree }
-attributes #3 = { cold noreturn nounwind }
-attributes #4 = { mustprogress noinline norecurse nounwind optnone uwtable }
-attributes #5 = { nofree nounwind }
+attributes #3 = { cold }
+attributes #4 = { cold noreturn nounwind }
+attributes #5 = { mustprogress noinline norecurse nounwind optnone uwtable }
+attributes #6 = { nofree nounwind }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5}
 !llvm.ident = !{!6}

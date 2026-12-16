@@ -88,6 +88,7 @@ public p sErrTracePush(string signature, string file, unsigned int line, unsigne
  * first place - callers don't need to check that separately (see Error.dumpTrace() and panic()'s own wiring,
  * both of which call this unconditionally).
  */
+#[core.compiler.cold]
 public p sErrTraceDump() {
     ErrorTraceBuffer& buffer = __err_trace_buffer();
     buffer.dump();
