@@ -43,148 +43,148 @@ define noundef i32 @main() #1 !dbg !45 {
   %counterPtr = alloca ptr, align 8
   %fat.ptr9 = alloca { ptr, ptr, i64 }, align 8
   %printViaPtr = alloca { ptr, ptr, i64 }, align 8
-    #dbg_declare(ptr %counter, !49, !DIExpression(), !60)
-  store i32 10, ptr %counter, align 4, !dbg !60
-    #dbg_declare(ptr %offset, !50, !DIExpression(), !61)
-  store i64 5, ptr %offset, align 8, !dbg !61
-  store ptr %counter, ptr %captures, align 8, !dbg !62
-  %1 = load i64, ptr %offset, align 8, !dbg !62
-  %2 = getelementptr inbounds nuw { ptr, i64 }, ptr %captures, i32 0, i32 1, !dbg !62
-  store i64 %1, ptr %2, align 8, !dbg !62
-  store ptr @_Z15lambda.L10C21.0v, ptr %fat.ptr, align 8, !dbg !62
-  %3 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 1, !dbg !62
-  store ptr %captures, ptr %3, align 8, !dbg !62
-  %4 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2, !dbg !62
-  store i64 16, ptr %4, align 8, !dbg !62
-    #dbg_declare(ptr %increment, !53, !DIExpression(), !62)
-  %5 = load { ptr, ptr, i64 }, ptr %fat.ptr, align 8, !dbg !62
-  store { ptr, ptr, i64 } %5, ptr %increment, align 8, !dbg !62
-  %6 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %increment, i32 0, i32 1, !dbg !63
-  %captures1 = load ptr, ptr %6, align 8, !dbg !63
-  %fct = load ptr, ptr %increment, align 8, !dbg !63
-  call void %fct(ptr %captures1), !dbg !63
-  %7 = load i32, ptr %counter, align 4, !dbg !64
-  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %7), !dbg !64
-  store ptr @_Z15lambda.L18C29.0i, ptr %fat.ptr2, align 8, !dbg !65
-  %9 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr2, i32 0, i32 1, !dbg !65
-  store ptr null, ptr %9, align 8, !dbg !65
-  %10 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr2, i32 0, i32 2, !dbg !65
-  store i64 0, ptr %10, align 8, !dbg !65
-    #dbg_declare(ptr %doubleFct, !54, !DIExpression(), !65)
-  %11 = load { ptr, ptr, i64 }, ptr %fat.ptr2, align 8, !dbg !65
-  store { ptr, ptr, i64 } %11, ptr %doubleFct, align 8, !dbg !65
-  %12 = load { ptr, ptr, i64 }, ptr %doubleFct, align 8, !dbg !66
-  %13 = load i32, ptr %counter, align 4, !dbg !67
-  %14 = call noundef i32 @_Z10applyTwicePFiiEi({ ptr, ptr, i64 } noundef %12, i32 noundef %13), !dbg !67
-  %15 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %14), !dbg !67
-  store ptr @_Z15lambda.L24C27.0i, ptr %fat.ptr3, align 8, !dbg !68
-  %16 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr3, i32 0, i32 1, !dbg !68
-  store ptr null, ptr %16, align 8, !dbg !68
-  %17 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr3, i32 0, i32 2, !dbg !68
-  store i64 0, ptr %17, align 8, !dbg !68
-    #dbg_declare(ptr %isEven, !55, !DIExpression(), !68)
-  %18 = load { ptr, ptr, i64 }, ptr %fat.ptr3, align 8, !dbg !68
-  store { ptr, ptr, i64 } %18, ptr %isEven, align 8, !dbg !68
-  %19 = load i32, ptr %counter, align 4, !dbg !69
-  %20 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %isEven, i32 0, i32 1, !dbg !69
-  %captures4 = load ptr, ptr %20, align 8, !dbg !69
-  %fct5 = load ptr, ptr %isEven, align 8, !dbg !69
-  %21 = call i1 %fct5(i32 %19, ptr %captures4), !dbg !69
-  %22 = zext i1 %21 to i32, !dbg !69
-  %23 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %22), !dbg !69
-  store ptr @_Z15lambda.L28C17.0v, ptr %fat.ptr6, align 8, !dbg !70
-  %24 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr6, i32 0, i32 1, !dbg !70
-  store ptr %counter, ptr %24, align 8, !dbg !70
-  %25 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr6, i32 0, i32 2, !dbg !70
-  store i64 0, ptr %25, align 8, !dbg !70
-    #dbg_declare(ptr %reset, !56, !DIExpression(), !70)
-  %26 = load { ptr, ptr, i64 }, ptr %fat.ptr6, align 8, !dbg !70
-  store { ptr, ptr, i64 } %26, ptr %reset, align 8, !dbg !70
-  %27 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %reset, i32 0, i32 1, !dbg !71
-  %captures7 = load ptr, ptr %27, align 8, !dbg !71
-  %fct8 = load ptr, ptr %reset, align 8, !dbg !71
-  call void %fct8(ptr %captures7), !dbg !71
-  %28 = load i32, ptr %counter, align 4, !dbg !72
-  %29 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %28), !dbg !72
-    #dbg_declare(ptr %counterPtr, !57, !DIExpression(), !73)
-  store ptr %counter, ptr %counterPtr, align 8, !dbg !73
-  %30 = load ptr, ptr %counterPtr, align 8, !dbg !74
-  store ptr @_Z15lambda.L36C23.0v, ptr %fat.ptr9, align 8, !dbg !74
-  %31 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr9, i32 0, i32 1, !dbg !74
-  store ptr %30, ptr %31, align 8, !dbg !74
-  %32 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr9, i32 0, i32 2, !dbg !74
-  store i64 0, ptr %32, align 8, !dbg !74
-    #dbg_declare(ptr %printViaPtr, !59, !DIExpression(), !74)
-  %33 = load { ptr, ptr, i64 }, ptr %fat.ptr9, align 8, !dbg !74
-  store { ptr, ptr, i64 } %33, ptr %printViaPtr, align 8, !dbg !74
-  %34 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %printViaPtr, i32 0, i32 1, !dbg !75
-  %captures10 = load ptr, ptr %34, align 8, !dbg !75
-  %fct11 = load ptr, ptr %printViaPtr, align 8, !dbg !75
-  call void %fct11(ptr %captures10), !dbg !75
-  ret i32 0, !dbg !76
+    #dbg_declare(ptr %counter, !49, !DIExpression(), !73)
+  store i32 10, ptr %counter, align 4, !dbg !73
+    #dbg_declare(ptr %offset, !50, !DIExpression(), !74)
+  store i64 5, ptr %offset, align 8, !dbg !74
+  store ptr %counter, ptr %captures, align 8, !dbg !75
+  %1 = load i64, ptr %offset, align 8, !dbg !75
+  %2 = getelementptr inbounds nuw { ptr, i64 }, ptr %captures, i32 0, i32 1, !dbg !75
+  store i64 %1, ptr %2, align 8, !dbg !75
+  store ptr @_Z15lambda.L10C21.0v, ptr %fat.ptr, align 8, !dbg !75
+  %3 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 1, !dbg !75
+  store ptr %captures, ptr %3, align 8, !dbg !75
+  %4 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2, !dbg !75
+  store i64 16, ptr %4, align 8, !dbg !75
+    #dbg_declare(ptr %increment, !58, !DIExpression(), !75)
+  %5 = load { ptr, ptr, i64 }, ptr %fat.ptr, align 8, !dbg !75
+  store { ptr, ptr, i64 } %5, ptr %increment, align 8, !dbg !75
+  %6 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %increment, i32 0, i32 1, !dbg !76
+  %captures1 = load ptr, ptr %6, align 8, !dbg !76
+  %fct = load ptr, ptr %increment, align 8, !dbg !76
+  call void %fct(ptr %captures1), !dbg !76
+  %7 = load i32, ptr %counter, align 4, !dbg !77
+  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %7), !dbg !77
+  store ptr @_Z15lambda.L18C29.0i, ptr %fat.ptr2, align 8, !dbg !78
+  %9 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr2, i32 0, i32 1, !dbg !78
+  store ptr null, ptr %9, align 8, !dbg !78
+  %10 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr2, i32 0, i32 2, !dbg !78
+  store i64 0, ptr %10, align 8, !dbg !78
+    #dbg_declare(ptr %doubleFct, !60, !DIExpression(), !78)
+  %11 = load { ptr, ptr, i64 }, ptr %fat.ptr2, align 8, !dbg !78
+  store { ptr, ptr, i64 } %11, ptr %doubleFct, align 8, !dbg !78
+  %12 = load { ptr, ptr, i64 }, ptr %doubleFct, align 8, !dbg !79
+  %13 = load i32, ptr %counter, align 4, !dbg !80
+  %14 = call noundef i32 @_Z10applyTwicePFiiEi({ ptr, ptr, i64 } noundef %12, i32 noundef %13), !dbg !80
+  %15 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %14), !dbg !80
+  store ptr @_Z15lambda.L24C27.0i, ptr %fat.ptr3, align 8, !dbg !81
+  %16 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr3, i32 0, i32 1, !dbg !81
+  store ptr null, ptr %16, align 8, !dbg !81
+  %17 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr3, i32 0, i32 2, !dbg !81
+  store i64 0, ptr %17, align 8, !dbg !81
+    #dbg_declare(ptr %isEven, !62, !DIExpression(), !81)
+  %18 = load { ptr, ptr, i64 }, ptr %fat.ptr3, align 8, !dbg !81
+  store { ptr, ptr, i64 } %18, ptr %isEven, align 8, !dbg !81
+  %19 = load i32, ptr %counter, align 4, !dbg !82
+  %20 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %isEven, i32 0, i32 1, !dbg !82
+  %captures4 = load ptr, ptr %20, align 8, !dbg !82
+  %fct5 = load ptr, ptr %isEven, align 8, !dbg !82
+  %21 = call i1 %fct5(i32 %19, ptr %captures4), !dbg !82
+  %22 = zext i1 %21 to i32, !dbg !82
+  %23 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %22), !dbg !82
+  store ptr @_Z15lambda.L28C17.0v, ptr %fat.ptr6, align 8, !dbg !83
+  %24 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr6, i32 0, i32 1, !dbg !83
+  store ptr %counter, ptr %24, align 8, !dbg !83
+  %25 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr6, i32 0, i32 2, !dbg !83
+  store i64 0, ptr %25, align 8, !dbg !83
+    #dbg_declare(ptr %reset, !66, !DIExpression(), !83)
+  %26 = load { ptr, ptr, i64 }, ptr %fat.ptr6, align 8, !dbg !83
+  store { ptr, ptr, i64 } %26, ptr %reset, align 8, !dbg !83
+  %27 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %reset, i32 0, i32 1, !dbg !84
+  %captures7 = load ptr, ptr %27, align 8, !dbg !84
+  %fct8 = load ptr, ptr %reset, align 8, !dbg !84
+  call void %fct8(ptr %captures7), !dbg !84
+  %28 = load i32, ptr %counter, align 4, !dbg !85
+  %29 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %28), !dbg !85
+    #dbg_declare(ptr %counterPtr, !67, !DIExpression(), !86)
+  store ptr %counter, ptr %counterPtr, align 8, !dbg !86
+  %30 = load ptr, ptr %counterPtr, align 8, !dbg !87
+  store ptr @_Z15lambda.L36C23.0v, ptr %fat.ptr9, align 8, !dbg !87
+  %31 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr9, i32 0, i32 1, !dbg !87
+  store ptr %30, ptr %31, align 8, !dbg !87
+  %32 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr9, i32 0, i32 2, !dbg !87
+  store i64 0, ptr %32, align 8, !dbg !87
+    #dbg_declare(ptr %printViaPtr, !72, !DIExpression(), !87)
+  %33 = load { ptr, ptr, i64 }, ptr %fat.ptr9, align 8, !dbg !87
+  store { ptr, ptr, i64 } %33, ptr %printViaPtr, align 8, !dbg !87
+  %34 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %printViaPtr, i32 0, i32 1, !dbg !88
+  %captures10 = load ptr, ptr %34, align 8, !dbg !88
+  %fct11 = load ptr, ptr %printViaPtr, align 8, !dbg !88
+  call void %fct11(ptr %captures10), !dbg !88
+  ret i32 0, !dbg !89
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z15lambda.L10C21.0v(ptr noundef nonnull dereferenceable(8) %0) #0 !dbg !77 {
+define internal void @_Z15lambda.L10C21.0v(ptr noundef nonnull dereferenceable(8) %0) #0 !dbg !90 {
   %captures = alloca ptr, align 8
-  store ptr %0, ptr %captures, align 8, !dbg !89
-  %2 = load ptr, ptr %captures, align 8, !dbg !89
-    #dbg_declare(ptr %captures, !87, !DIExpression(DW_OP_deref, DW_OP_plus_uconst, 0, DW_OP_deref), !89)
-  %offset = getelementptr inbounds nuw { ptr, i64 }, ptr %2, i32 0, i32 1, !dbg !89
-    #dbg_declare(ptr %captures, !88, !DIExpression(DW_OP_deref, DW_OP_plus_uconst, 8), !89)
-  %3 = load ptr, ptr %2, align 8, !dbg !90
-  %4 = load i32, ptr %3, align 4, !dbg !90
-  %5 = add i32 %4, 1, !dbg !90
-  store i32 %5, ptr %3, align 4, !dbg !90
-  %6 = load i64, ptr %offset, align 8, !dbg !91
-  %7 = trunc i64 %6 to i32, !dbg !91
-  %8 = load ptr, ptr %2, align 8, !dbg !91
-  %9 = load i32, ptr %8, align 4, !dbg !91
-  %10 = add i32 %9, %7, !dbg !91
-  store i32 %10, ptr %8, align 4, !dbg !91
-  ret void, !dbg !92
+  store ptr %0, ptr %captures, align 8, !dbg !97
+  %2 = load ptr, ptr %captures, align 8, !dbg !97
+    #dbg_declare(ptr %captures, !95, !DIExpression(DW_OP_deref, DW_OP_plus_uconst, 0, DW_OP_deref), !97)
+  %offset = getelementptr inbounds nuw { ptr, i64 }, ptr %2, i32 0, i32 1, !dbg !97
+    #dbg_declare(ptr %captures, !96, !DIExpression(DW_OP_deref, DW_OP_plus_uconst, 8), !97)
+  %3 = load ptr, ptr %2, align 8, !dbg !98
+  %4 = load i32, ptr %3, align 4, !dbg !98
+  %5 = add i32 %4, 1, !dbg !98
+  store i32 %5, ptr %3, align 4, !dbg !98
+  %6 = load i64, ptr %offset, align 8, !dbg !99
+  %7 = trunc i64 %6 to i32, !dbg !99
+  %8 = load ptr, ptr %2, align 8, !dbg !99
+  %9 = load i32, ptr %8, align 4, !dbg !99
+  %10 = add i32 %9, %7, !dbg !99
+  store i32 %10, ptr %8, align 4, !dbg !99
+  ret void, !dbg !100
 }
 
 ; Function Attrs: nofree nounwind
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal i32 @_Z15lambda.L18C29.0i(i32 %0, ptr %1) #0 !dbg !93 {
+define internal i32 @_Z15lambda.L18C29.0i(i32 %0, ptr %1) #0 !dbg !101 {
   %x = alloca i32, align 4
   %captures = alloca ptr, align 8
-    #dbg_declare(ptr %x, !99, !DIExpression(), !100)
-  store i32 %0, ptr %x, align 4, !dbg !100
-  store ptr %1, ptr %captures, align 8, !dbg !100
-  %3 = load i32, ptr %x, align 4, !dbg !101
-  %4 = mul i32 %3, 2, !dbg !101
-  ret i32 %4, !dbg !102
+    #dbg_declare(ptr %x, !106, !DIExpression(), !107)
+  store i32 %0, ptr %x, align 4, !dbg !107
+  store ptr %1, ptr %captures, align 8, !dbg !107
+  %3 = load i32, ptr %x, align 4, !dbg !108
+  %4 = mul i32 %3, 2, !dbg !108
+  ret i32 %4, !dbg !109
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal i1 @_Z15lambda.L24C27.0i(i32 %0, ptr %1) #0 !dbg !103 {
+define internal i1 @_Z15lambda.L24C27.0i(i32 %0, ptr %1) #0 !dbg !110 {
   %x = alloca i32, align 4
   %captures = alloca ptr, align 8
-    #dbg_declare(ptr %x, !110, !DIExpression(), !111)
-  store i32 %0, ptr %x, align 4, !dbg !111
-  store ptr %1, ptr %captures, align 8, !dbg !111
-  %3 = load i32, ptr %x, align 4, !dbg !112
-  %4 = srem i32 %3, 2, !dbg !112
-  %5 = icmp eq i32 %4, 0, !dbg !113
-  ret i1 %5, !dbg !113
+    #dbg_declare(ptr %x, !116, !DIExpression(), !117)
+  store i32 %0, ptr %x, align 4, !dbg !117
+  store ptr %1, ptr %captures, align 8, !dbg !117
+  %3 = load i32, ptr %x, align 4, !dbg !118
+  %4 = srem i32 %3, 2, !dbg !118
+  %5 = icmp eq i32 %4, 0, !dbg !119
+  ret i1 %5, !dbg !119
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z15lambda.L28C17.0v(ptr noundef nonnull dereferenceable(8) %0) #0 !dbg !114 {
+define internal void @_Z15lambda.L28C17.0v(ptr noundef nonnull dereferenceable(8) %0) #0 !dbg !120 {
   %captures = alloca ptr, align 8
-  store ptr %0, ptr %captures, align 8, !dbg !123
-    #dbg_declare(ptr %captures, !122, !DIExpression(DW_OP_deref), !123)
-  %2 = load ptr, ptr %captures, align 8, !dbg !124
-  store i32 0, ptr %2, align 4, !dbg !125
-  ret void, !dbg !126
+  store ptr %0, ptr %captures, align 8, !dbg !126
+    #dbg_declare(ptr %captures, !125, !DIExpression(DW_OP_deref), !126)
+  %2 = load ptr, ptr %captures, align 8, !dbg !127
+  store i32 0, ptr %2, align 4, !dbg !128
+  ret void, !dbg !129
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z15lambda.L36C23.0v(ptr noundef nonnull dereferenceable(8) %0) #0 !dbg !127 {
+define internal void @_Z15lambda.L36C23.0v(ptr noundef nonnull dereferenceable(8) %0) #0 !dbg !130 {
   %captures = alloca ptr, align 8
   store ptr %0, ptr %captures, align 8, !dbg !136
     #dbg_declare(ptr %captures, !135, !DIExpression(), !136)
@@ -250,94 +250,94 @@ attributes #2 = { nofree nounwind }
 !45 = distinct !DISubprogram(name: "main", linkageName: "_Z4mainv", scope: !3, file: !3, line: 7, type: !46, scopeLine: 7, flags: DIFlagPrototyped, spFlags: DISPFlagDefinition, unit: !2, retainedNodes: !48)
 !46 = !DISubroutineType(types: !47)
 !47 = !{!29}
-!48 = !{!49, !50, !53, !54, !55, !56, !57, !59}
+!48 = !{!49, !50, !53, !58, !59, !60, !61, !62, !63, !66, !67, !69, !72}
 !49 = !DILocalVariable(name: "counter", scope: !45, file: !3, line: 8, type: !29)
 !50 = !DILocalVariable(name: "offset", scope: !45, file: !3, line: 9, type: !51)
 !51 = !DIDerivedType(tag: DW_TAG_const_type, baseType: !52)
 !52 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
-!53 = !DILocalVariable(name: "increment", scope: !45, file: !3, line: 10, type: !30)
-!54 = !DILocalVariable(name: "doubleFct", scope: !45, file: !3, line: 18, type: !30)
-!55 = !DILocalVariable(name: "isEven", scope: !45, file: !3, line: 24, type: !30)
-!56 = !DILocalVariable(name: "reset", scope: !45, file: !3, line: 28, type: !30)
-!57 = !DILocalVariable(name: "counterPtr", scope: !45, file: !3, line: 35, type: !58)
-!58 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !29, size: 64, dwarfAddressSpace: 0)
-!59 = !DILocalVariable(name: "printViaPtr", scope: !45, file: !3, line: 36, type: !30)
-!60 = !DILocation(line: 8, column: 19, scope: !45)
-!61 = !DILocation(line: 9, column: 25, scope: !45)
-!62 = !DILocation(line: 10, column: 21, scope: !45)
-!63 = !DILocation(line: 14, column: 5, scope: !45)
-!64 = !DILocation(line: 15, column: 29, scope: !45)
-!65 = !DILocation(line: 18, column: 29, scope: !45)
-!66 = !DILocation(line: 21, column: 46, scope: !45)
-!67 = !DILocation(line: 21, column: 57, scope: !45)
-!68 = !DILocation(line: 24, column: 27, scope: !45)
-!69 = !DILocation(line: 25, column: 36, scope: !45)
-!70 = !DILocation(line: 28, column: 17, scope: !45)
-!71 = !DILocation(line: 31, column: 5, scope: !45)
-!72 = !DILocation(line: 32, column: 41, scope: !45)
-!73 = !DILocation(line: 35, column: 24, scope: !45)
-!74 = !DILocation(line: 36, column: 23, scope: !45)
-!75 = !DILocation(line: 39, column: 5, scope: !45)
-!76 = !DILocation(line: 40, column: 1, scope: !45)
-!77 = distinct !DISubprogram(name: "lambda.L10C21", linkageName: "_Z15lambda.L10C21.0v", scope: !78, file: !3, line: 10, type: !83, scopeLine: 10, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !86)
-!78 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 10, size: 128, align: 64, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !79)
-!79 = !{!80, !82}
-!80 = !DIDerivedType(tag: DW_TAG_member, name: "counter", scope: !78, file: !3, line: 10, baseType: !81)
-!81 = !DIDerivedType(tag: DW_TAG_reference_type, baseType: !29)
-!82 = !DIDerivedType(tag: DW_TAG_member, name: "offset", scope: !78, file: !3, line: 10, baseType: !51, offset: 64)
-!83 = !DISubroutineType(types: !84)
-!84 = !{!34, !85}
-!85 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !78, size: 64, dwarfAddressSpace: 0)
-!86 = !{!87, !88}
-!87 = !DILocalVariable(name: "counter", scope: !77, file: !3, line: 8, type: !29)
-!88 = !DILocalVariable(name: "offset", scope: !77, file: !3, line: 9, type: !51)
-!89 = !DILocation(line: 10, column: 21, scope: !77)
-!90 = !DILocation(line: 11, column: 9, scope: !77)
-!91 = !DILocation(line: 12, column: 9, scope: !77)
-!92 = !DILocation(line: 13, column: 5, scope: !77)
-!93 = distinct !DISubprogram(name: "lambda.L18C29", linkageName: "_Z15lambda.L18C29.0i", scope: !94, file: !3, line: 18, type: !95, scopeLine: 18, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !98)
-!94 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 18, align: 8, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !9)
-!95 = !DISubroutineType(types: !96)
-!96 = !{!29, !97, !29}
-!97 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !94, size: 64, dwarfAddressSpace: 0)
-!98 = !{!99}
-!99 = !DILocalVariable(name: "x", arg: 1, scope: !93, file: !3, line: 18, type: !29)
-!100 = !DILocation(line: 18, column: 29, scope: !93)
-!101 = !DILocation(line: 19, column: 20, scope: !93)
-!102 = !DILocation(line: 19, column: 9, scope: !93)
-!103 = distinct !DISubprogram(name: "lambda.L24C27", linkageName: "_Z15lambda.L24C27.0i", scope: !104, file: !3, line: 24, type: !105, scopeLine: 24, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !109)
-!104 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 24, align: 8, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !9)
-!105 = !DISubroutineType(types: !106)
-!106 = !{!107, !108, !29}
-!107 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)
-!108 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !104, size: 64, dwarfAddressSpace: 0)
-!109 = !{!110}
-!110 = !DILocalVariable(name: "x", arg: 1, scope: !103, file: !3, line: 24, type: !29)
-!111 = !DILocation(line: 24, column: 27, scope: !103)
-!112 = !DILocation(line: 24, column: 42, scope: !103)
-!113 = !DILocation(line: 24, column: 47, scope: !103)
-!114 = distinct !DISubprogram(name: "lambda.L28C17", linkageName: "_Z15lambda.L28C17.0v", scope: !115, file: !3, line: 28, type: !118, scopeLine: 28, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !121)
-!115 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 28, size: 64, align: 64, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !116)
-!116 = !{!117}
-!117 = !DIDerivedType(tag: DW_TAG_member, name: "counter", scope: !115, file: !3, line: 28, baseType: !81)
-!118 = !DISubroutineType(types: !119)
-!119 = !{!34, !120}
-!120 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !115, size: 64, dwarfAddressSpace: 0)
-!121 = !{!122}
-!122 = !DILocalVariable(name: "counter", scope: !114, file: !3, line: 8, type: !29)
-!123 = !DILocation(line: 28, column: 17, scope: !114)
-!124 = !DILocation(line: 29, column: 9, scope: !114)
-!125 = !DILocation(line: 29, column: 19, scope: !114)
-!126 = !DILocation(line: 30, column: 5, scope: !114)
-!127 = distinct !DISubprogram(name: "lambda.L36C23", linkageName: "_Z15lambda.L36C23.0v", scope: !128, file: !3, line: 36, type: !131, scopeLine: 36, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !134)
-!128 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 36, size: 64, align: 64, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !129)
-!129 = !{!130}
-!130 = !DIDerivedType(tag: DW_TAG_member, name: "counterPtr", scope: !128, file: !3, line: 36, baseType: !58, size: 64)
+!53 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 10, size: 128, align: 64, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !54)
+!54 = !{!55, !57}
+!55 = !DIDerivedType(tag: DW_TAG_member, name: "counter", scope: !53, file: !3, line: 10, baseType: !56)
+!56 = !DIDerivedType(tag: DW_TAG_reference_type, baseType: !29)
+!57 = !DIDerivedType(tag: DW_TAG_member, name: "offset", scope: !53, file: !3, line: 10, baseType: !51, offset: 64)
+!58 = !DILocalVariable(name: "increment", scope: !45, file: !3, line: 10, type: !30)
+!59 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 18, align: 8, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !9)
+!60 = !DILocalVariable(name: "doubleFct", scope: !45, file: !3, line: 18, type: !30)
+!61 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 24, align: 8, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !9)
+!62 = !DILocalVariable(name: "isEven", scope: !45, file: !3, line: 24, type: !30)
+!63 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 28, size: 64, align: 64, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !64)
+!64 = !{!65}
+!65 = !DIDerivedType(tag: DW_TAG_member, name: "counter", scope: !63, file: !3, line: 28, baseType: !56)
+!66 = !DILocalVariable(name: "reset", scope: !45, file: !3, line: 28, type: !30)
+!67 = !DILocalVariable(name: "counterPtr", scope: !45, file: !3, line: 35, type: !68)
+!68 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !29, size: 64, dwarfAddressSpace: 0)
+!69 = !DICompositeType(tag: DW_TAG_class_type, scope: !45, file: !3, line: 36, size: 64, align: 64, flags: DIFlagTypePassByValue | DIFlagNonTrivial, elements: !70)
+!70 = !{!71}
+!71 = !DIDerivedType(tag: DW_TAG_member, name: "counterPtr", scope: !69, file: !3, line: 36, baseType: !68, size: 64)
+!72 = !DILocalVariable(name: "printViaPtr", scope: !45, file: !3, line: 36, type: !30)
+!73 = !DILocation(line: 8, column: 19, scope: !45)
+!74 = !DILocation(line: 9, column: 25, scope: !45)
+!75 = !DILocation(line: 10, column: 21, scope: !45)
+!76 = !DILocation(line: 14, column: 5, scope: !45)
+!77 = !DILocation(line: 15, column: 29, scope: !45)
+!78 = !DILocation(line: 18, column: 29, scope: !45)
+!79 = !DILocation(line: 21, column: 46, scope: !45)
+!80 = !DILocation(line: 21, column: 57, scope: !45)
+!81 = !DILocation(line: 24, column: 27, scope: !45)
+!82 = !DILocation(line: 25, column: 36, scope: !45)
+!83 = !DILocation(line: 28, column: 17, scope: !45)
+!84 = !DILocation(line: 31, column: 5, scope: !45)
+!85 = !DILocation(line: 32, column: 41, scope: !45)
+!86 = !DILocation(line: 35, column: 24, scope: !45)
+!87 = !DILocation(line: 36, column: 23, scope: !45)
+!88 = !DILocation(line: 39, column: 5, scope: !45)
+!89 = !DILocation(line: 40, column: 1, scope: !45)
+!90 = distinct !DISubprogram(name: "lambda.L10C21", linkageName: "_Z15lambda.L10C21.0v", scope: !53, file: !3, line: 10, type: !91, scopeLine: 10, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !94)
+!91 = !DISubroutineType(types: !92)
+!92 = !{!34, !93}
+!93 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !53, size: 64, dwarfAddressSpace: 0)
+!94 = !{!95, !96}
+!95 = !DILocalVariable(name: "counter", scope: !90, file: !3, line: 8, type: !29)
+!96 = !DILocalVariable(name: "offset", scope: !90, file: !3, line: 9, type: !51)
+!97 = !DILocation(line: 10, column: 21, scope: !90)
+!98 = !DILocation(line: 11, column: 9, scope: !90)
+!99 = !DILocation(line: 12, column: 9, scope: !90)
+!100 = !DILocation(line: 13, column: 5, scope: !90)
+!101 = distinct !DISubprogram(name: "lambda.L18C29", linkageName: "_Z15lambda.L18C29.0i", scope: !59, file: !3, line: 18, type: !102, scopeLine: 18, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !105)
+!102 = !DISubroutineType(types: !103)
+!103 = !{!29, !104, !29}
+!104 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !59, size: 64, dwarfAddressSpace: 0)
+!105 = !{!106}
+!106 = !DILocalVariable(name: "x", arg: 1, scope: !101, file: !3, line: 18, type: !29)
+!107 = !DILocation(line: 18, column: 29, scope: !101)
+!108 = !DILocation(line: 19, column: 20, scope: !101)
+!109 = !DILocation(line: 19, column: 9, scope: !101)
+!110 = distinct !DISubprogram(name: "lambda.L24C27", linkageName: "_Z15lambda.L24C27.0i", scope: !61, file: !3, line: 24, type: !111, scopeLine: 24, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !115)
+!111 = !DISubroutineType(types: !112)
+!112 = !{!113, !114, !29}
+!113 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)
+!114 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !61, size: 64, dwarfAddressSpace: 0)
+!115 = !{!116}
+!116 = !DILocalVariable(name: "x", arg: 1, scope: !110, file: !3, line: 24, type: !29)
+!117 = !DILocation(line: 24, column: 27, scope: !110)
+!118 = !DILocation(line: 24, column: 42, scope: !110)
+!119 = !DILocation(line: 24, column: 47, scope: !110)
+!120 = distinct !DISubprogram(name: "lambda.L28C17", linkageName: "_Z15lambda.L28C17.0v", scope: !63, file: !3, line: 28, type: !121, scopeLine: 28, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !124)
+!121 = !DISubroutineType(types: !122)
+!122 = !{!34, !123}
+!123 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !63, size: 64, dwarfAddressSpace: 0)
+!124 = !{!125}
+!125 = !DILocalVariable(name: "counter", scope: !120, file: !3, line: 8, type: !29)
+!126 = !DILocation(line: 28, column: 17, scope: !120)
+!127 = !DILocation(line: 29, column: 9, scope: !120)
+!128 = !DILocation(line: 29, column: 19, scope: !120)
+!129 = !DILocation(line: 30, column: 5, scope: !120)
+!130 = distinct !DISubprogram(name: "lambda.L36C23", linkageName: "_Z15lambda.L36C23.0v", scope: !69, file: !3, line: 36, type: !131, scopeLine: 36, flags: DIFlagPrototyped, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !2, retainedNodes: !134)
 !131 = !DISubroutineType(types: !132)
 !132 = !{!34, !133}
-!133 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !128, size: 64, dwarfAddressSpace: 0)
+!133 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !69, size: 64, dwarfAddressSpace: 0)
 !134 = !{!135}
-!135 = !DILocalVariable(name: "counterPtr", scope: !127, file: !3, line: 35, type: !58)
-!136 = !DILocation(line: 36, column: 23, scope: !127)
-!137 = !DILocation(line: 37, column: 42, scope: !127)
-!138 = !DILocation(line: 38, column: 5, scope: !127)
+!135 = !DILocalVariable(name: "counterPtr", scope: !130, file: !3, line: 35, type: !68)
+!136 = !DILocation(line: 36, column: 23, scope: !130)
+!137 = !DILocation(line: 37, column: 42, scope: !130)
+!138 = !DILocation(line: 38, column: 5, scope: !130)

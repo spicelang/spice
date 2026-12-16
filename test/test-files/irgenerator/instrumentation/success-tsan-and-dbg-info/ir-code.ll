@@ -86,6 +86,8 @@ lor.exit.L18C8:                                   ; preds = %lor.1.L18C8, %0
   br i1 %lor_phi, label %if.then.L18, label %if.exit.L18, !dbg !75
 
 if.then.L18:                                      ; preds = %lor.exit.L18C8
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started2), !dbg !76
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started1), !dbg !76
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread2), !dbg !76
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread1), !dbg !76
   call void @__tsan_func_exit(), !dbg !77
@@ -108,12 +110,20 @@ lor.exit.L21C8:                                   ; preds = %lor.1.L21C8, %if.ex
   br i1 %lor_phi2, label %if.then.L21, label %if.exit.L21, !dbg !82
 
 if.then.L21:                                      ; preds = %lor.exit.L21C8
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined2), !dbg !83
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined1), !dbg !83
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started2), !dbg !83
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started1), !dbg !83
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread2), !dbg !83
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread1), !dbg !83
   call void @__tsan_func_exit(), !dbg !84
   ret i32 1, !dbg !84
 
 if.exit.L21:                                      ; preds = %lor.exit.L21C8
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined2), !dbg !85
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined1), !dbg !85
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started2), !dbg !85
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started1), !dbg !85
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread2), !dbg !85
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread1), !dbg !85
   call void @__tsan_func_exit(), !dbg !85
@@ -135,6 +145,8 @@ declare void @_ZN6Thread4ctorEPFvE(ptr, { ptr, ptr, i64 })
 declare void @_ZN6Thread3runEv(ptr dead_on_unwind noalias writable sret(%struct.Result) align 8, ptr)
 
 declare i1 @_ZN6ResultIbE5isErrEv(ptr)
+
+declare void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24))
 
 declare void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48))
 
@@ -551,9 +563,9 @@ attributes #5 = { nocallback nofree nosync nounwind willreturn memory(none) }
 !53 = !DILocalVariable(name: "started1", scope: !28, file: !3, line: 16, type: !54)
 !54 = !DICompositeType(tag: DW_TAG_structure_type, name: "Result<bool>", scope: !3, file: !3, line: 11, size: 192, align: 64, flags: DIFlagTypePassByReference | DIFlagNonTrivial, elements: !55, identifier: "struct.Result")
 !55 = !{!56, !58}
-!56 = !DIDerivedType(tag: DW_TAG_member, name: "data", scope: !54, file: !3, line: 12, baseType: !57, size: 8)
+!56 = !DIDerivedType(tag: DW_TAG_member, name: "data", scope: !54, file: !3, line: 13, baseType: !57, size: 8)
 !57 = !DIBasicType(name: "bool", size: 8, encoding: DW_ATE_boolean)
-!58 = !DIDerivedType(tag: DW_TAG_member, name: "error", scope: !54, file: !3, line: 13, baseType: !59, size: 128, align: 64, offset: 64)
+!58 = !DIDerivedType(tag: DW_TAG_member, name: "error", scope: !54, file: !3, line: 15, baseType: !59, size: 128, align: 64, offset: 64)
 !59 = !DICompositeType(tag: DW_TAG_structure_type, name: "Error", scope: !3, file: !3, line: 14, size: 128, align: 64, flags: DIFlagTypePassByReference | DIFlagNonTrivial, elements: !60, identifier: "struct.Error")
 !60 = !{!61, !62}
 !61 = !DIDerivedType(tag: DW_TAG_member, name: "code", scope: !59, file: !3, line: 15, baseType: !5, size: 32)
