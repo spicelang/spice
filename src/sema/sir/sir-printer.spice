@@ -47,7 +47,7 @@ p writeSirChild(StringStream& out, ISirNames* names, unsigned int index) {
 }
 
 // The type and the qualifier bits of a QualType, a name in the stable text form
-p writeSirQualType(StringStream& out, ISirNames* names, const QualType& qualType) {
+public p writeSirQualType(StringStream& out, ISirNames* names, const QualType& qualType) {
     if names != nil<ISirNames*> {
         out << names.getTypeText(qualType);
         return;
@@ -73,7 +73,7 @@ p writeSirChildren(StringStream& out, ISirNames* names, const SirStore& store, c
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirFunction(StringStream& out, ISirNames* names, FunctionInstanceId id) {
+public p writeSirFunction(StringStream& out, ISirNames* names, FunctionInstanceId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {
@@ -82,7 +82,7 @@ p writeSirFunction(StringStream& out, ISirNames* names, FunctionInstanceId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirStruct(StringStream& out, ISirNames* names, StructInstanceId id) {
+public p writeSirStruct(StringStream& out, ISirNames* names, StructInstanceId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {
@@ -91,7 +91,7 @@ p writeSirStruct(StringStream& out, ISirNames* names, StructInstanceId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirDecl(StringStream& out, ISirNames* names, DeclId id) {
+public p writeSirDecl(StringStream& out, ISirNames* names, DeclId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {
@@ -100,7 +100,7 @@ p writeSirDecl(StringStream& out, ISirNames* names, DeclId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirOpRule(StringStream& out, ISirNames* names, OpRuleId id) {
+public p writeSirOpRule(StringStream& out, ISirNames* names, OpRuleId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {
@@ -109,7 +109,7 @@ p writeSirOpRule(StringStream& out, ISirNames* names, OpRuleId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirConst(StringStream& out, ISirNames* names, ConstId id) {
+public p writeSirConst(StringStream& out, ISirNames* names, ConstId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {
@@ -118,7 +118,7 @@ p writeSirConst(StringStream& out, ISirNames* names, ConstId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirString(StringStream& out, ISirNames* names, StringId id) {
+public p writeSirString(StringStream& out, ISirNames* names, StringId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {
@@ -127,7 +127,7 @@ p writeSirString(StringStream& out, ISirNames* names, StringId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirBody(StringStream& out, ISirNames* names, SirBodyId id) {
+public p writeSirBody(StringStream& out, ISirNames* names, SirBodyId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
     } else {

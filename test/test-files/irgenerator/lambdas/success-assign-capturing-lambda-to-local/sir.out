@@ -1,57 +1,26 @@
-Module source.spice:
-function main:
-  Block(statements=[9], exitCleanups=[3], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : int
-      Const(value=int(4)) : int
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : f<int>()
-      Lambda(captures=[0], body=lambda 0) : f<int>()
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        FnPtrCall(callee=*, args=[0]) : int
-          LocalRef(local=#2) : f<int>()
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : f[]<int>()
-        LocalRef(local=#2) : f<int>()
-        Lambda(captures=[1], body=lambda 1) : f[]<int>()
-          CaptureInit(source=*, mode=BY_VALUE) : int
-            LocalRef(local=#1) : int
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        FnPtrCall(callee=*, args=[0]) : int
-          LocalRef(local=#2) : f[]<int>()
-    Decl(init=-, args=[0], local=#3, kind=ZERO, ctorFn=-) : f<int>()
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : f[]<int>()
-        LocalRef(local=#3) : f<int>()
-        Lambda(captures=[1], body=lambda 2) : f[]<int>()
-          CaptureInit(source=*, mode=BY_VALUE) : int
-            LocalRef(local=#1) : int
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        FnPtrCall(callee=*, args=[0]) : int
-          LocalRef(local=#3) : f[]<int>()
-    Return(value=*, cleanups=[3], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(0)) : int
-      LifetimeEnd(local=#1)
-      LifetimeEnd(local=#2)
-      LifetimeEnd(local=#3)
-    LifetimeEnd(local=#1)
-    LifetimeEnd(local=#2)
-    LifetimeEnd(local=#3)
-lambda 0:
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(1)) : int
-lambda 1:
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      CaptureRef(index=0) : int
-lambda 2:
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      PrimBinary(lhs=*, rhs=*, opRule=PLUS/IADD, rhsFirst=false) : int
-        CaptureRef(index=0) : int
-        Const(value=int(1)) : int
+module source.spice
+
+fn main() {
+  let %base: int = int(4)
+  let %cb: f[]<int>() = Lambda() @{body=lambda 0} : f<int>()
+  Builtin("%d\n", FnPtrCall(%cb, []) : int) @{kind=PRINTF} : int
+  %cb = Lambda(CaptureInit(%base)) @{body=lambda 1} : f[]<int>()
+  Builtin("%d\n", FnPtrCall(%cb, []) : int) @{kind=PRINTF} : int
+  let %other: f[]<int>() = zero
+  %other = Lambda(CaptureInit(%base)) @{body=lambda 2} : f[]<int>()
+  Builtin("%d\n", FnPtrCall(%other, []) : int) @{kind=PRINTF} : int
+  return int(0) exit { end %base; end %cb; end %other }
+  exit { end %base; end %cb; end %other }
+}
+
+lambda 0() {
+  return int(1)
+}
+
+lambda 1() {
+  return %capture#0
+}
+
+lambda 2() {
+  return (%capture#0 +[IADD] int(1))
+}

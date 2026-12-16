@@ -1,31 +1,12 @@
-Module source.spice:
-function main:
-  Block(statements=[7], exitCleanups=[4], locals=[0, 1, 2, 3, 4], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=-, args=[0], local=#1, kind=ZERO, ctorFn=-) : Flag<int>
-    Decl(init=-, args=[0], local=#2, kind=ZERO, ctorFn=-) : Flag<double>
-    ExprStmt(expr=*)
-      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d %d\n") : string
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#1) : Flag<int>
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#2) : Flag<double>
-    Decl(init=-, args=[0], local=#3, kind=ZERO, ctorFn=-) : Wide<int>
-    Decl(init=-, args=[0], local=#4, kind=ZERO, ctorFn=-) : Wide<double>
-    ExprStmt(expr=*)
-      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d %d\n") : string
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#3) : Wide<int>
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#4) : Wide<double>
-    Return(value=*, cleanups=[4], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(0)) : int
-      LifetimeEnd(local=#1)
-      LifetimeEnd(local=#2)
-      LifetimeEnd(local=#3)
-      LifetimeEnd(local=#4)
-    LifetimeEnd(local=#1)
-    LifetimeEnd(local=#2)
-    LifetimeEnd(local=#3)
-    LifetimeEnd(local=#4)
+module source.spice
+
+fn main() {
+  let %a: Flag<int> = zero
+  let %b: Flag<double> = zero
+  Builtin("%d %d\n", UnionFieldAccess(%a) @{fieldIndex=#0, tagCheck} : bool, UnionFieldAccess(%b) @{fieldIndex=#0, tagCheck} : bool) @{kind=PRINTF} : int
+  let %c: Wide<int> = zero
+  let %d: Wide<double> = zero
+  Builtin("%d %d\n", UnionFieldAccess(%c) @{fieldIndex=#0, tagCheck} : bool, UnionFieldAccess(%d) @{fieldIndex=#0, tagCheck} : bool) @{kind=PRINTF} : int
+  return int(0) exit { end %a; end %b; end %c; end %d }
+  exit { end %a; end %b; end %c; end %d }
+}

@@ -1,49 +1,30 @@
-Module source.spice:
-function p Test.ctor():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="Ctor!\n") : string
-function p Test.ctor(const Test&):
-  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="Copy ctor!\n") : string
-function p Test.dtor():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="Dtor!\n") : string
-function f<Test> choose(bool,const Test&):
-  Block(statements=[1], exitCleanups=[0], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=true, copyCtor=p Test.ctor(const Test&)) : Test
-        LocalRef(local=#1) : bool
-        CtorCall(targetPlace=-, args=[0], ctorFn=p Test.ctor(), traceOrigin=false) : Test
-        LocalRef(local=#2) : const Test&
-function main:
-  Block(statements=[3], exitCleanups=[2], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=-, args=[0], local=#1, kind=DEFAULT, ctorFn=p Test.ctor()) : Test
-    Block(statements=[1], exitCleanups=[2], locals=[2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Test
-        Call(receiver=-, args=[2], callee=f<Test> choose(bool,const Test&), calleeDecl=choose, sretTemp=-, traceOrigin=false) : Test
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=true) : bool
-          Arg(expr=*, passing=BY_REF, ctorFn=-) : Test
-            LocalRef(local=#1) : Test
-      Drop(place=*, dtorFn=p Test.dtor())
-        LocalRef(local=#2) : Test
-      LifetimeEnd(local=#2)
-    Block(statements=[1], exitCleanups=[2], locals=[3], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : Test
-        Call(receiver=-, args=[2], callee=f<Test> choose(bool,const Test&), calleeDecl=choose, sretTemp=-, traceOrigin=false) : Test
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=false) : bool
-          Arg(expr=*, passing=BY_REF, ctorFn=-) : Test
-            LocalRef(local=#1) : Test
-      Drop(place=*, dtorFn=p Test.dtor())
-        LocalRef(local=#3) : Test
-      LifetimeEnd(local=#3)
-    Drop(place=*, dtorFn=p Test.dtor())
-      LocalRef(local=#1) : Test
-    LifetimeEnd(local=#1)
+module source.spice
+
+fn p Test.ctor() {
+  Builtin("Ctor!\n") @{kind=PRINTF} : int
+}
+
+fn p Test.ctor(%_: const Test&) {
+  Builtin("Copy ctor!\n") @{kind=PRINTF} : int
+}
+
+fn p Test.dtor() {
+  Builtin("Dtor!\n") @{kind=PRINTF} : int
+}
+
+fn f<Test> choose(%cond: bool, %ref: const Test&) {
+  return Ternary(%cond, Test.ctor(), %ref) @{mode=BRANCH, falseCopies, copyCtor=Test.ctor(const Test&)} : Test
+}
+
+fn main() {
+  let %t: Test = default Test.ctor()
+  {
+    let %viaTemp: Test = choose(bool,const Test&)(true, ref %t)
+    exit { drop %viaTemp via Test.dtor(); end %viaTemp }
+  }
+  {
+    let %viaRef: Test = choose(bool,const Test&)(false, ref %t)
+    exit { drop %viaRef via Test.dtor(); end %viaRef }
+  }
+  exit { drop %t via Test.dtor(); end %t }
+}

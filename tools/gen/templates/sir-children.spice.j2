@@ -40,6 +40,47 @@ p collect{{ n.name }}Missing(const SirStore& store, SirId id, Vector<String>& ou
 {% endif %}
 {% endfor %}
 /**
+ * How a node holds a child: a single child, an optional child (unset if it is missing) or a list of children
+ */
+public type SirSlotKind enum {
+    CHILD,
+    OPTIONAL_CHILD,
+    LIST
+}
+
+/**
+ * A child member of a node with its structure, which `collectSirChildren` flattens: a single child (`child`) or the children of a list (`range`)
+ */
+public type SirSlot struct {
+    public SirSlotKind kind
+    public SirId child
+    public SirRange range
+    public string name
+}
+
+public p SirSlot.ctor(SirSlotKind kind, SirId child, const SirRange& range, string name) {
+    this.kind = kind;
+    this.child = child;
+    this.range = range;
+    this.name = name;
+}
+
+{% for n in nodes %}
+{% if n.pushes %}
+p collect{{ n.name }}Slots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const {{ n.struct }}& node = store.get{{ n.name }}(id);
+{% for m in n.pushes %}
+{% if m.form == "child" %}
+    out.pushBack(SirSlot(SirSlotKind::{{ "OPTIONAL_CHILD" if m.optional else "CHILD" }}, node.{{ m.name }}, SirRange(), "{{ m.name }}"));
+{% else %}
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.{{ m.name }}, "{{ m.name }}"));
+{% endif %}
+{% endfor %}
+}
+
+{% endif %}
+{% endfor %}
+/**
  * Header of a node
  *
  * @param store Store of the node
@@ -85,6 +126,24 @@ public p collectSirMissingChildren(const SirStore& store, SirId id, Vector<Strin
 {% for n in nodes %}
 {% if n.required %}
         case SirKind::{{ n.kind }}: { collect{{ n.name }}Missing(store, id, out); }
+{% endif %}
+{% endfor %}
+        default: {}
+    }
+}
+
+/**
+ * Append the child members of a node in the order of their declaration in the SIR definition, with their structure (a single child, a missing optional child, a list)
+ *
+ * @param store Store of the node
+ * @param id Id of the node
+ * @param out Vector to append the slots to
+ */
+public p collectSirSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    switch store.getKind(id) {
+{% for n in nodes %}
+{% if n.pushes %}
+        case SirKind::{{ n.kind }}: { collect{{ n.name }}Slots(store, id, out); }
 {% endif %}
 {% endfor %}
         default: {}

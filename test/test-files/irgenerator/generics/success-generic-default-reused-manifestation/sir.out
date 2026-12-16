@@ -1,81 +1,71 @@
-Module source.spice:
-function f<bool> read<int*********>():
-  Block(statements=[2], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=-, args=[0], local=#1, kind=ZERO, ctorFn=-) : Grow<int*********>
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
-      UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-        LocalRef(local=#1) : Grow<int*********>
-      LifetimeEnd(local=#1)
-    LifetimeEnd(local=#1)
-function f<bool> relay14<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> read<int*********>(), calleeDecl=read, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay13<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay14<int*********>(), calleeDecl=relay14, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay12<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay13<int*********>(), calleeDecl=relay13, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay11<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay12<int*********>(), calleeDecl=relay12, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay10<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay11<int*********>(), calleeDecl=relay11, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay9<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay10<int*********>(), calleeDecl=relay10, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay8<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay9<int*********>(), calleeDecl=relay9, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay7<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay8<int*********>(), calleeDecl=relay8, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay6<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay7<int*********>(), calleeDecl=relay7, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay5<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay6<int*********>(), calleeDecl=relay6, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay4<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay5<int*********>(), calleeDecl=relay5, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay3<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay4<int*********>(), calleeDecl=relay4, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay2<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay3<int*********>(), calleeDecl=relay3, sretTemp=-, traceOrigin=false) : bool
-function f<bool> relay1<int*********>():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Call(receiver=-, args=[0], callee=f<bool> relay2<int*********>(), calleeDecl=relay2, sretTemp=-, traceOrigin=false) : bool
-function main:
-  Block(statements=[4], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=-, args=[0], local=#1, kind=ZERO, ctorFn=-) : Grow<int>
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#1) : Grow<int>
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        Call(receiver=-, args=[0], callee=f<bool> relay1<int*********>(), calleeDecl=relay1, sretTemp=-, traceOrigin=false) : bool
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(0)) : int
-      LifetimeEnd(local=#1)
-    LifetimeEnd(local=#1)
+module source.spice
+
+fn f<bool> read<int*********>() {
+  let %value: Grow<int*********> = zero
+  return UnionFieldAccess(%value) @{fieldIndex=#0, tagCheck} : bool exit { end %value }
+  exit { end %value }
+}
+
+fn f<bool> relay14<int*********>() {
+  return read<int*********>()
+}
+
+fn f<bool> relay13<int*********>() {
+  return relay14<int*********>()
+}
+
+fn f<bool> relay12<int*********>() {
+  return relay13<int*********>()
+}
+
+fn f<bool> relay11<int*********>() {
+  return relay12<int*********>()
+}
+
+fn f<bool> relay10<int*********>() {
+  return relay11<int*********>()
+}
+
+fn f<bool> relay9<int*********>() {
+  return relay10<int*********>()
+}
+
+fn f<bool> relay8<int*********>() {
+  return relay9<int*********>()
+}
+
+fn f<bool> relay7<int*********>() {
+  return relay8<int*********>()
+}
+
+fn f<bool> relay6<int*********>() {
+  return relay7<int*********>()
+}
+
+fn f<bool> relay5<int*********>() {
+  return relay6<int*********>()
+}
+
+fn f<bool> relay4<int*********>() {
+  return relay5<int*********>()
+}
+
+fn f<bool> relay3<int*********>() {
+  return relay4<int*********>()
+}
+
+fn f<bool> relay2<int*********>() {
+  return relay3<int*********>()
+}
+
+fn f<bool> relay1<int*********>() {
+  return relay2<int*********>()
+}
+
+fn main() {
+  let %first: Grow<int> = zero
+  Builtin("%d\n", UnionFieldAccess(%first) @{fieldIndex=#0, tagCheck} : bool) @{kind=PRINTF} : int
+  Builtin("%d\n", relay1<int*********>()) @{kind=PRINTF} : int
+  return int(0) exit { end %first }
+  exit { end %first }
+}

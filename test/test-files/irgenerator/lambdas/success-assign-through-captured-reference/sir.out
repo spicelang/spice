@@ -1,104 +1,39 @@
-Module source.spice:
-function p Box.ctor(int):
-  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[0]) : int
-        LocalRef(local=#0) : Box*
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
-        FieldAccess(base=*, fieldPath=[0]) : int
-          LocalRef(local=#0) : Box*
-        LocalRef(local=#1) : int
-function p Box.dtor():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="destruct %d\n") : string
-        FieldAccess(base=*, fieldPath=[0]) : int
-          LocalRef(local=#0) : Box*
-function main:
-  Block(statements=[11], exitCleanups=[8], locals=[0, 1, 2, 3, 4, 5, 6], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Box
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(1)) : int
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Box&
-      LocalRef(local=#1) : Box
-    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : p[]()
-      Lambda(captures=[1], body=lambda 0) : p[]()
-        CaptureInit(source=*, mode=BY_REFERENCE) : Box&
-          LocalRef(local=#2) : Box&
-    ExprStmt(expr=*)
-      FnPtrCall(callee=*, args=[0]) : dyn
-        LocalRef(local=#3) : p[]()
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="value %d\n") : string
-        FieldAccess(base=*, fieldPath=[0]) : int
-          LocalRef(local=#1) : Box
-    Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : Box
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(10)) : int
-    Decl(init=*, args=[0], local=#5, kind=DIRECT, ctorFn=-) : Box&
-      LocalRef(local=#4) : Box
-    Decl(init=*, args=[0], local=#6, kind=DIRECT, ctorFn=-) : p[]()
-      Lambda(captures=[1], body=lambda 1) : p[]()
-        CaptureInit(source=*, mode=BY_REFERENCE) : Box&
-          LocalRef(local=#5) : Box&
-    ExprStmt(expr=*)
-      FnPtrCall(callee=*, args=[0]) : dyn
-        LocalRef(local=#6) : p[]()
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="value %d\n") : string
-        FieldAccess(base=*, fieldPath=[0]) : int
-          LocalRef(local=#4) : Box
-    Return(value=*, cleanups=[8], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(0)) : int
-      Drop(place=*, dtorFn=p Box.dtor())
-        LocalRef(local=#4) : Box
-      Drop(place=*, dtorFn=p Box.dtor())
-        LocalRef(local=#1) : Box
-      LifetimeEnd(local=#1)
-      LifetimeEnd(local=#2)
-      LifetimeEnd(local=#3)
-      LifetimeEnd(local=#4)
-      LifetimeEnd(local=#5)
-      LifetimeEnd(local=#6)
-    Drop(place=*, dtorFn=p Box.dtor())
-      LocalRef(local=#4) : Box
-    Drop(place=*, dtorFn=p Box.dtor())
-      LocalRef(local=#1) : Box
-    LifetimeEnd(local=#1)
-    LifetimeEnd(local=#2)
-    LifetimeEnd(local=#3)
-    LifetimeEnd(local=#4)
-    LifetimeEnd(local=#5)
-    LifetimeEnd(local=#6)
-lambda 0:
-  Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=p Box.dtor()) : Box
-        CaptureRef(index=0) : Box&
-        CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(2)) : int
-lambda 1:
-  Block(statements=[2], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#0, kind=DIRECT, ctorFn=-) : p[]()
-      Lambda(captures=[1], body=lambda 2) : p[]()
-        CaptureInit(source=*, mode=BY_REFERENCE) : Box&
-          CaptureRef(index=0) : Box&
-    ExprStmt(expr=*)
-      FnPtrCall(callee=*, args=[0]) : dyn
-        LocalRef(local=#0) : p[]()
-    LifetimeEnd(local=#0)
-lambda 2:
-  Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=p Box.dtor()) : Box
-        CaptureRef(index=0) : Box&
-        CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(20)) : int
+module source.spice
+
+fn p Box.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p Box.dtor() {
+  Builtin("destruct %d\n", %this.#0) @{kind=PRINTF} : int
+}
+
+fn main() {
+  let %box: Box = Box.ctor(int)(int(1))
+  let %ref: Box& = %box
+  let %assign: p[]() = Lambda(CaptureInit(%ref) @{mode=BY_REFERENCE}) @{body=lambda 0} : p[]()
+  FnPtrCall(%assign, []) : dyn
+  Builtin("value %d\n", %box.#0) @{kind=PRINTF} : int
+  let %other: Box = Box.ctor(int)(int(10))
+  let %otherRef: Box& = %other
+  let %outer: p[]() = Lambda(CaptureInit(%otherRef) @{mode=BY_REFERENCE}) @{body=lambda 1} : p[]()
+  FnPtrCall(%outer, []) : dyn
+  Builtin("value %d\n", %other.#0) @{kind=PRINTF} : int
+  return int(0) exit { drop %other via Box.dtor(); drop %box via Box.dtor(); end %box; end %ref; end %assign; end %other; end %otherRef; end %outer }
+  exit { drop %other via Box.dtor(); drop %box via Box.dtor(); end %box; end %ref; end %assign; end %other; end %otherRef; end %outer }
+}
+
+lambda 0() {
+  %capture#0 = Box.ctor(int)(int(2)) @{kind=STEAL_TEMPORARY, dtorFn=Box.dtor()}
+}
+
+lambda 1() {
+  let %inner: p[]() = Lambda(CaptureInit(%capture#0) @{mode=BY_REFERENCE}) @{body=lambda 2} : p[]()
+  FnPtrCall(%inner, []) : dyn
+  exit { end %inner }
+}
+
+lambda 2() {
+  %capture#0 = Box.ctor(int)(int(20)) @{kind=STEAL_TEMPORARY, dtorFn=Box.dtor()}
+}

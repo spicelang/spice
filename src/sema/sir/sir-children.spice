@@ -580,6 +580,312 @@ p collectHeapTransferMissing(const SirStore& store, SirId id, Vector<String>& ou
 }
 
 /**
+ * How a node holds a child: a single child, an optional child (unset if it is missing) or a list of children
+ */
+public type SirSlotKind enum {
+    CHILD,
+    OPTIONAL_CHILD,
+    LIST
+}
+
+/**
+ * A child member of a node with its structure, which `collectSirChildren` flattens: a single child (`child`) or the children of a list (`range`)
+ */
+public type SirSlot struct {
+    public SirSlotKind kind
+    public SirId child
+    public SirRange range
+    public string name
+}
+
+public p SirSlot.ctor(SirSlotKind kind, SirId child, const SirRange& range, string name) {
+    this.kind = kind;
+    this.child = child;
+    this.range = range;
+    this.name = name;
+}
+
+p collectFieldAccessSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const FieldAccessNode& node = store.getFieldAccess(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.base, SirRange(), "base"));
+}
+
+p collectUnionFieldAccessSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const UnionFieldAccessNode& node = store.getUnionFieldAccess(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.base, SirRange(), "base"));
+}
+
+p collectDerefSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const DerefNode& node = store.getDeref(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.ptr, SirRange(), "ptr"));
+}
+
+p collectAddrOfSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const AddrOfNode& node = store.getAddrOf(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.place, SirRange(), "place"));
+}
+
+p collectIndexSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const IndexNode& node = store.getIndex(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.base, SirRange(), "base"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.index, SirRange(), "index"));
+}
+
+p collectArrayLitSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ArrayLitNode& node = store.getArrayLit(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.elements, "elements"));
+}
+
+p collectFieldInitSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const FieldInitNode& node = store.getFieldInit(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+}
+
+p collectStructLitSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const StructLitNode& node = store.getStructLit(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.fieldInits, "fieldInits"));
+}
+
+p collectPrimBinarySlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const PrimBinaryNode& node = store.getPrimBinary(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.lhs, SirRange(), "lhs"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.rhs, SirRange(), "rhs"));
+}
+
+p collectPrimUnarySlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const PrimUnaryNode& node = store.getPrimUnary(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.operand, SirRange(), "operand"));
+}
+
+p collectIncDecSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const IncDecNode& node = store.getIncDec(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.place, SirRange(), "place"));
+}
+
+p collectLogicalAndSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const LogicalAndNode& node = store.getLogicalAnd(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.lhs, SirRange(), "lhs"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.rhs, SirRange(), "rhs"));
+}
+
+p collectLogicalOrSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const LogicalOrNode& node = store.getLogicalOr(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.lhs, SirRange(), "lhs"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.rhs, SirRange(), "rhs"));
+}
+
+p collectTernarySlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const TernaryNode& node = store.getTernary(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.cond, SirRange(), "cond"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.thenExpr, SirRange(), "thenExpr"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.elseExpr, SirRange(), "elseExpr"));
+}
+
+p collectCastSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const CastNode& node = store.getCast(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+}
+
+p collectAssignSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const AssignNode& node = store.getAssign(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.lhs, SirRange(), "lhs"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.rhs, SirRange(), "rhs"));
+}
+
+p collectDeclSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const DeclNode& node = store.getDecl(id);
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.init, SirRange(), "init"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.args, "args"));
+}
+
+p collectArgSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ArgNode& node = store.getArg(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+}
+
+p collectCallSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const CallNode& node = store.getCall(id);
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.receiver, SirRange(), "receiver"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.args, "args"));
+}
+
+p collectFnPtrCallSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const FnPtrCallNode& node = store.getFnPtrCall(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.callee, SirRange(), "callee"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.args, "args"));
+}
+
+p collectCtorCallSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const CtorCallNode& node = store.getCtorCall(id);
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.targetPlace, SirRange(), "targetPlace"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.args, "args"));
+}
+
+p collectNewCallSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const NewCallNode& node = store.getNewCall(id);
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.placement, SirRange(), "placement"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.args, "args"));
+}
+
+p collectOpOverloadCallSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const OpOverloadCallNode& node = store.getOpOverloadCall(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.operands, "operands"));
+}
+
+p collectBuiltinSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const BuiltinNode& node = store.getBuiltin(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.args, "args"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectInlineAsmSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const InlineAsmNode& node = store.getInlineAsm(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.operands, "operands"));
+}
+
+p collectErrPropagateSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ErrPropagateNode& node = store.getErrPropagate(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectCaptureInitSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const CaptureInitNode& node = store.getCaptureInit(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.source, SirRange(), "source"));
+}
+
+p collectLambdaSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const LambdaNode& node = store.getLambda(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.captures, "captures"));
+}
+
+p collectDropSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const DropNode& node = store.getDrop(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.place, SirRange(), "place"));
+}
+
+p collectFreeSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const FreeNode& node = store.getFree(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.heapPlace, SirRange(), "heapPlace"));
+}
+
+p collectExprScopeSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ExprScopeNode& node = store.getExprScope(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectBlockSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const BlockNode& node = store.getBlock(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.statements, "statements"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.exitCleanups, "exitCleanups"));
+}
+
+p collectExprStmtSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ExprStmtNode& node = store.getExprStmt(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+}
+
+p collectIfSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const IfNode& node = store.getIf(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.cond, SirRange(), "cond"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.thenBody, SirRange(), "thenBody"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.elseBody, SirRange(), "elseBody"));
+}
+
+p collectWhileSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const WhileNode& node = store.getWhile(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.cond, SirRange(), "cond"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.body, SirRange(), "body"));
+}
+
+p collectDoWhileSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const DoWhileNode& node = store.getDoWhile(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.body, SirRange(), "body"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.cond, SirRange(), "cond"));
+}
+
+p collectForSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ForNode& node = store.getFor(id);
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.init, SirRange(), "init"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.cond, SirRange(), "cond"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.step, SirRange(), "step"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.body, SirRange(), "body"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.headCleanups, "headCleanups"));
+}
+
+p collectForeachSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ForeachNode& node = store.getForeach(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.iteratorInit, SirRange(), "iteratorInit"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.idxDecl, SirRange(), "idxDecl"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.itemInit, SirRange(), "itemInit"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.body, SirRange(), "body"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.headCleanups, "headCleanups"));
+}
+
+p collectCaseSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const CaseNode& node = store.getCase(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.values, "values"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.body, SirRange(), "body"));
+}
+
+p collectSwitchSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const SwitchNode& node = store.getSwitch(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.expr, SirRange(), "expr"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cases, "cases"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.defaultBody, SirRange(), "defaultBody"));
+}
+
+p collectBreakSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const BreakNode& node = store.getBreak(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectContinueSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ContinueNode& node = store.getContinue(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectFallthroughSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const FallthroughNode& node = store.getFallthrough(id);
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectReturnSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ReturnNode& node = store.getReturn(id);
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.value, SirRange(), "value"));
+    out.pushBack(SirSlot(SirSlotKind::LIST, noSirId(), node.cleanups, "cleanups"));
+}
+
+p collectAssertSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const AssertNode& node = store.getAssert(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.cond, SirRange(), "cond"));
+}
+
+p collectVtableStoreSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const VtableStoreNode& node = store.getVtableStore(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.target, SirRange(), "target"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.source, SirRange(), "source"));
+}
+
+p collectZeroInitSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const ZeroInitNode& node = store.getZeroInit(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.place, SirRange(), "place"));
+}
+
+p collectDefaultValueInitSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const DefaultValueInitNode& node = store.getDefaultValueInit(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.place, SirRange(), "place"));
+    out.pushBack(SirSlot(SirSlotKind::OPTIONAL_CHILD, node.value, SirRange(), "value"));
+}
+
+p collectHeapTransferSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const HeapTransferNode& node = store.getHeapTransfer(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.dst, SirRange(), "dst"));
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.src, SirRange(), "src"));
+}
+
+/**
  * Header of a node
  *
  * @param store Store of the node
@@ -754,6 +1060,68 @@ public p collectSirMissingChildren(const SirStore& store, SirId id, Vector<Strin
         case SirKind::ZERO_INIT: { collectZeroInitMissing(store, id, out); }
         case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitMissing(store, id, out); }
         case SirKind::HEAP_TRANSFER: { collectHeapTransferMissing(store, id, out); }
+        default: {}
+    }
+}
+
+/**
+ * Append the child members of a node in the order of their declaration in the SIR definition, with their structure (a single child, a missing optional child, a list)
+ *
+ * @param store Store of the node
+ * @param id Id of the node
+ * @param out Vector to append the slots to
+ */
+public p collectSirSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    switch store.getKind(id) {
+        case SirKind::FIELD_ACCESS: { collectFieldAccessSlots(store, id, out); }
+        case SirKind::UNION_FIELD_ACCESS: { collectUnionFieldAccessSlots(store, id, out); }
+        case SirKind::DEREF: { collectDerefSlots(store, id, out); }
+        case SirKind::ADDR_OF: { collectAddrOfSlots(store, id, out); }
+        case SirKind::INDEX: { collectIndexSlots(store, id, out); }
+        case SirKind::ARRAY_LIT: { collectArrayLitSlots(store, id, out); }
+        case SirKind::FIELD_INIT: { collectFieldInitSlots(store, id, out); }
+        case SirKind::STRUCT_LIT: { collectStructLitSlots(store, id, out); }
+        case SirKind::PRIM_BINARY: { collectPrimBinarySlots(store, id, out); }
+        case SirKind::PRIM_UNARY: { collectPrimUnarySlots(store, id, out); }
+        case SirKind::INC_DEC: { collectIncDecSlots(store, id, out); }
+        case SirKind::LOGICAL_AND: { collectLogicalAndSlots(store, id, out); }
+        case SirKind::LOGICAL_OR: { collectLogicalOrSlots(store, id, out); }
+        case SirKind::TERNARY: { collectTernarySlots(store, id, out); }
+        case SirKind::CAST: { collectCastSlots(store, id, out); }
+        case SirKind::ASSIGN: { collectAssignSlots(store, id, out); }
+        case SirKind::DECL: { collectDeclSlots(store, id, out); }
+        case SirKind::ARG: { collectArgSlots(store, id, out); }
+        case SirKind::CALL: { collectCallSlots(store, id, out); }
+        case SirKind::FN_PTR_CALL: { collectFnPtrCallSlots(store, id, out); }
+        case SirKind::CTOR_CALL: { collectCtorCallSlots(store, id, out); }
+        case SirKind::NEW_CALL: { collectNewCallSlots(store, id, out); }
+        case SirKind::OP_OVERLOAD_CALL: { collectOpOverloadCallSlots(store, id, out); }
+        case SirKind::BUILTIN: { collectBuiltinSlots(store, id, out); }
+        case SirKind::INLINE_ASM: { collectInlineAsmSlots(store, id, out); }
+        case SirKind::ERR_PROPAGATE: { collectErrPropagateSlots(store, id, out); }
+        case SirKind::CAPTURE_INIT: { collectCaptureInitSlots(store, id, out); }
+        case SirKind::LAMBDA: { collectLambdaSlots(store, id, out); }
+        case SirKind::DROP: { collectDropSlots(store, id, out); }
+        case SirKind::FREE: { collectFreeSlots(store, id, out); }
+        case SirKind::EXPR_SCOPE: { collectExprScopeSlots(store, id, out); }
+        case SirKind::BLOCK: { collectBlockSlots(store, id, out); }
+        case SirKind::EXPR_STMT: { collectExprStmtSlots(store, id, out); }
+        case SirKind::IF: { collectIfSlots(store, id, out); }
+        case SirKind::WHILE: { collectWhileSlots(store, id, out); }
+        case SirKind::DO_WHILE: { collectDoWhileSlots(store, id, out); }
+        case SirKind::FOR: { collectForSlots(store, id, out); }
+        case SirKind::FOREACH: { collectForeachSlots(store, id, out); }
+        case SirKind::CASE: { collectCaseSlots(store, id, out); }
+        case SirKind::SWITCH: { collectSwitchSlots(store, id, out); }
+        case SirKind::BREAK: { collectBreakSlots(store, id, out); }
+        case SirKind::CONTINUE: { collectContinueSlots(store, id, out); }
+        case SirKind::FALLTHROUGH: { collectFallthroughSlots(store, id, out); }
+        case SirKind::RETURN: { collectReturnSlots(store, id, out); }
+        case SirKind::ASSERT: { collectAssertSlots(store, id, out); }
+        case SirKind::VTABLE_STORE: { collectVtableStoreSlots(store, id, out); }
+        case SirKind::ZERO_INIT: { collectZeroInitSlots(store, id, out); }
+        case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitSlots(store, id, out); }
+        case SirKind::HEAP_TRANSFER: { collectHeapTransferSlots(store, id, out); }
         default: {}
     }
 }

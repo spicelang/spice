@@ -1,0 +1,105 @@
+{% include "_file-start.j2" %}
+// Starts an attribute of the text form of a node: ` @{` before the first and `, ` before the others, then the name. It writes nothing if `skip` lists the name
+f<bool> startSirAttr(StringStream& out, bool& any, const String& skip, string name) {
+    if skip.contains((String(" ") + name + " ").getRaw()) {
+        return false;
+    }
+    out << (any ? ", " : " @{") << name;
+    any = true;
+    return true;
+}
+
+{% for n in nodes %}
+{% set attrs = n.members | selectattr("form", "in", ["field", "ids"]) | list %}
+{% if attrs %}
+{% set uses = namespace(names=false) %}
+{% for m in attrs %}
+{% if m.print.startswith("name") or m.type in ["LocalId", "FieldIndex"] or m.print in ["qualtype"] or (m.print == "ids" and m.type == "LocalId") %}
+{% set uses.names = true %}
+{% endif %}
+{% endfor %}
+p write{{ n.name }}Attrs(StringStream& out, ISirNames* {{ "names" if uses.names else "_names" }}, const SirStore& store, SirId id, const String& skip, bool& any) {
+    const {{ n.struct }}& node = store.get{{ n.name }}(id);
+{% for m in attrs %}
+{% if m.print == "span" %}
+    // The position of `{{ m.name }}` is not part of the text form
+{% elif m.print == "bool" %}
+    if node.{{ m.name }} && startSirAttr(out, any, skip, "{{ m.name }}") {}
+{% elif m.print == "number" %}
+    if node.{{ m.name }} != {{ m.init }} && startSirAttr(out, any, skip, "{{ m.name }}") {
+        out << "=" << toString(cast<long>(node.{{ m.name }}));
+    }
+{% elif m.print == "qualtype" %}
+    if isTypeId(node.{{ m.name }}.id) && startSirAttr(out, any, skip, "{{ m.name }}") {
+        out << "=";
+        writeSirQualType(out, names, node.{{ m.name }});
+    }
+{% elif m.print == "child" %}
+    if isSirId(node.{{ m.name }}) && startSirAttr(out, any, skip, "{{ m.name }}") {
+        out << "=" << getSirKindName(store.getKind(node.{{ m.name }}));
+    }
+{% elif m.print.startswith("name") %}
+    if node.{{ m.name }}.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "{{ m.name }}") {
+        out << "=";
+        writeSir{{ m.print[4:] }}(out, names, node.{{ m.name }});
+    }
+{% elif m.print == "index" %}
+    if node.{{ m.name }}.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "{{ m.name }}") {
+{% if m.type == "LocalId" %}
+        out << "=" << names.getLocalName(node.{{ m.name }});
+{% elif m.type == "TempId" %}
+        out << "=%tmp#" << toString(cast<long>(node.{{ m.name }}.index));
+{% else %}
+        out << "=#" << toString(cast<long>(node.{{ m.name }}.index));
+{% endif %}
+    }
+{% elif m.print == "ids" %}
+    if node.{{ m.name }}.count > 0u && startSirAttr(out, any, skip, "{{ m.name }}") {
+        out << "=[";
+        for unsigned int i = 0u; i < node.{{ m.name }}.count; i++ {
+            if i > 0u {
+                out << ", ";
+            }
+{% if m.type == "LocalId" %}
+            out << names.getLocalName(store.getLocalId(node.{{ m.name }}, i));
+{% else %}
+            out << "#" << toString(cast<long>(store.getIdIndex(node.{{ m.name }}, i)));
+{% endif %}
+        }
+        out << "]";
+    }
+{% else %}
+    if {{ "" if m.always else "node." ~ m.name ~ " != " ~ m.init ~ " && " }}startSirAttr(out, any, skip, "{{ m.name }}") {
+        out << "=" << get{{ m.type }}Name(node.{{ m.name }});
+    }
+{% endif %}
+{% endfor %}
+}
+
+{% endif %}
+{% endfor %}
+/**
+ * Write the attributes of a node for the tree form of the dump: its fields that are no children and differ from their default, as ` @{name, name=value}`. A flag is
+ * written by its name, an id into a table of the compilation by its name, a local by its name in the body and a position in the source is left out. Nothing is
+ * written if there is no such field. The tree form writes the fields that it shows in another way itself and names them in `skip`
+ *
+ * @param out Stream to write to
+ * @param names The names of the ids
+ * @param store Store of the node
+ * @param id Id of the node
+ * @param skip The names of the fields to leave out, each with a space before and after it, e.g. ` local kind `
+ */
+public p printSirAttrsTo(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip) {
+    bool any = false;
+    switch store.getKind(id) {
+{% for n in nodes %}
+{% if n.members | selectattr("form", "in", ["field", "ids"]) | list %}
+        case SirKind::{{ n.kind }}: { write{{ n.name }}Attrs(out, names, store, id, skip, any); }
+{% endif %}
+{% endfor %}
+        default: {}
+    }
+    if any {
+        out << "}";
+    }
+}

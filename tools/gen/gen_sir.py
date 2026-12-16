@@ -6,9 +6,10 @@ Reads src/sema/sir/sir.def (the format is described in its header) and writes, b
   sir-enums-test.spice  a test of the kind count and names
   sir-store.spice       SirStore: one IdVec per kind, the node table, the child and id arrays, add<Kind> and get<Kind>
   sir-store-test.spice  a test that adds and reads back a node of every kind
-  sir-children.spice    getSirHeader and collectSirChildren, a switch over the kinds
+  sir-children.spice    getSirHeader, collectSirChildren and collectSirSlots (the children with their structure), a switch over the kinds
   sir-replace.spice     replaceSirChild, which replaces a child of a node (the lowering wraps an expression in an expression scope)
-  sir-printer.spice     printSirNode, the one-line text form of a node, for the dump and the tests
+  sir-printer.spice     printSirNode, the one-line text form of a node, for the tests
+  sir-attrs.spice       printSirAttrsTo, the attributes of a node in the tree form of the dump: the fields that are no children and differ from their default
 """
 import re
 import sys
@@ -39,6 +40,8 @@ ID_TYPES = {"SirId", "LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "
 RESOLVED_IDS = [("FunctionInstanceId", "Function", "getFunctionName"), ("StructInstanceId", "Struct", "getStructName"),
                 ("DeclId", "Decl", "getDeclName"), ("OpRuleId", "OpRule", "getOpRuleName"), ("ConstId", "Const", "getConstText"),
                 ("StringId", "String", "getStringText"), ("SirBodyId", "Body", "getBodyName")]
+# The enums whose first member is a real choice and no neutral default: the attributes of the tree form write them always, the others only if they differ from the first member
+ALWAYS_PRINTED_ENUMS = {"ConvKind", "BuiltinKind"}
 ID_LISTS = {"LocalId": "Id<LocalTag>", "FieldIndex": "Id<FieldTag>"}  # the types of an `ids` member and their constructor
 
 
@@ -209,7 +212,8 @@ def member_view(d: Definition, m: Member) -> dict:
         else:
             print_as = "enum"
     kinds = m.type.replace("|", " or ") if m.form in ("child", "list") else ""
-    return {"form": m.form, "name": m.name, "type": m.type, "optional": m.optional, "kinds": kinds, "init": init, "print": print_as}
+    return {"form": m.form, "name": m.name, "type": m.type, "optional": m.optional, "kinds": kinds, "init": init, "print": print_as,
+            "always": m.type in ALWAYS_PRINTED_ENUMS}
 
 
 def node_view(d: Definition, n: Node) -> dict:
@@ -278,6 +282,12 @@ def emit_printer(d: Definition) -> str:
     return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, resolved=resolved, **views(d))
 
 
+def emit_attrs(d: Definition) -> str:
+    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-names"), '"@/sema/model/body-ids"', '"@/sema/model/decl-id"', '"@/sema/model/instances"',
+               own("sir-enums")] + all_node_files() + [own("sir-store"), own("sir-printer")]
+    return render("sir-attrs.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
+
+
 def generate(root: Path) -> dict[str, str]:
     d = parse((root / DEF_PATH).read_text(encoding="utf-8"))
     files = {OUT_DIR + "sir-enums.spice": emit_enums(d), OUT_DIR + "sir-enums-test.spice": emit_enums_test(d)}
@@ -288,4 +298,5 @@ def generate(root: Path) -> dict[str, str]:
     files[OUT_DIR + "sir-children.spice"] = emit_children(d)
     files[OUT_DIR + "sir-replace.spice"] = emit_replace(d)
     files[OUT_DIR + "sir-printer.spice"] = emit_printer(d)
+    files[OUT_DIR + "sir-attrs.spice"] = emit_attrs(d)
     return files

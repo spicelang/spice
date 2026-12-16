@@ -21,6 +21,7 @@ import "@/sema/model/instances";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rules";
 import "@/sema/model/signatures";
+import "@/sema/dump/sir-text";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
@@ -34,16 +35,18 @@ import "@/sema/types/type-store";
 
 // The dump of the SIR of the checked and lowered bodies (`--dump-sir`). This is a white-box dump. For each
 // module of the program, the std excluded and dependencies first, it lists the bodies of its functions in the order of the declarations: the instances of a
-// function in the order of their creation, the main function and the implicit members of the structs. A body is the tree of its nodes, one node per line with the
-// stable text form of the printer, indented by the depth and followed by the type of the node. The bodies of the lambdas that a body creates come behind it.
+// function in the order of their creation, the main function and the implicit members of the structs. A body is written in the tree form of `SirTextWriter`, which
+// reads like source code: the statements are lines, the blocks are in braces and the locals are written by their name. The bodies of the lambdas that a body creates
+// come behind it.
 //
-//   Module source.spice:
-//   function f<int> add(int,int):
-//     Block(statements=[2], ...)
-//       Decl(init=*, local=#1, ...) : int
+//   module source.spice
 //
-// The stable text form writes the entities of the compilation by their names, a child as `*` and leaves out the positions in the source, so the dump only changes if
-// the SIR does. The reference tests compare it.
+//   fn f<int> add(%a: int, %b: int) {
+//     return (%a +[IADD] %b)
+//   }
+//
+// The entities of the compilation are written by their names and the positions in the source are left out, so the dump only changes if the SIR does. The reference
+// tests compare it.
 
 /**
  * The name of the file of the dump of a compilation in the output dir: the base name of the main file and the name of the dump
@@ -63,6 +66,7 @@ public type SirDumper struct : ISirNames {
     const OpRuleTable* ops // The rules of the operators, the dump writes their operators. Without it, it writes their ids
     TypePrinter printer
     Vector<SirBodyId> lambdas // The bodies of the lambdas that the node tree met, in the order of the nodes
+    Vector<String> localNames // The names of the locals of the body that is dumped, by `LocalId`
 }
 
 public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies) {
@@ -109,7 +113,7 @@ public f<String> SirDumper.dump(ModuleGraph& graph, ModuleId root) {
  */
 public f<String> SirDumper.dumpModule(ModuleId module, const String& fileName) {
     StringStream output;
-    output << "Module " << fileName << ":\n";
+    output << "module " << fileName << "\n";
     for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
         const DeclHeader& header = this.sema.decls.get(decl);
@@ -120,7 +124,7 @@ public f<String> SirDumper.dumpModule(ModuleId module, const String& fileName) {
         if function.isMain {
             const SirBodyId mainBody = this.bodies.getMainOf(module.index);
             if isSirBodyId(mainBody) {
-                this.dumpBody(output, String("function main"), mainBody);
+                this.dumpBody(output, String("fn main"), mainBody);
             }
             continue;
         }
@@ -131,7 +135,7 @@ public f<String> SirDumper.dumpModule(ModuleId module, const String& fileName) {
             if !isSirBodyId(instance.body) {
                 continue;
             }
-            this.dumpBody(output, String("function ") + getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance), instance.body);
+            this.dumpBody(output, String("fn ") + this.getFunctionHeader(header.name, instance), instance.body);
         }
     }
     return output.str();
@@ -140,53 +144,78 @@ public f<String> SirDumper.dumpModule(ModuleId module, const String& fileName) {
 // A body and then the bodies of the lambdas that it creates, which can have lambdas of their own
 p SirDumper.dumpBody(StringStream& output, const String& title, SirBodyId id) {
     this.lambdas.clear();
-    output << title << ":\n";
-    this.dumpTree(output, id);
+    output << "\n";
+    this.dumpTree(output, title, id);
     unsigned long next = 0ul;
     while next < this.lambdas.getSize() {
         const SirBodyId lambda = this.lambdas.get(next);
         next++;
-        output << "lambda " << toString(cast<long>(next - 1ul)) << ":\n";
-        this.dumpTree(output, lambda);
+        output << "\n";
+        this.dumpTree(output, String("lambda ") + toString(cast<long>(next - 1ul)), lambda);
     }
 }
 
-p SirDumper.dumpTree(StringStream& output, SirBodyId id) {
+// `<title>(%param: T, ...) {`, the statements of the body and `}`
+p SirDumper.dumpTree(StringStream& output, const String& title, SirBodyId id) {
     const SirBody& body = this.bodies.getConst(id);
+    this.prepareLocals(body);
+    output << title << "(";
+    bool first = true;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        const LocalRecord& local = body.locals.get(i);
+        if !local.isParam || local.isResult || this.localNames.get(i) == "%this" {
+            continue;
+        }
+        output << (first ? "" : ", ") << this.localNames.get(i) << ": " << this.getTypeText(local.valueType);
+        first = false;
+    }
+    output << ") {\n";
     if !isSirId(body.root) {
-        output << "  (no body: the check failed)\n";
+        output << "  // no body: the check failed\n}\n";
         return;
     }
-    this.dumpNode(output, body.store, body.root, 1u);
+    ISirNames* names = this;
+    SirTextWriter writer = SirTextWriter(names, &body, &this.lambdas);
+    writer.writeRoot(output, 1u);
+    output << "}\n";
 }
 
-p SirDumper.dumpNode(StringStream& output, const SirStore& store, SirId id, unsigned int depth) {
-    for unsigned int i = 0u; i < depth; i++ {
-        output << "  ";
+// The names of the locals: `%name`, and `%name.2` for the second local of that name in the body, the anonymous ones are `%#<id>`
+p SirDumper.prepareLocals(const SirBody& body) {
+    this.localNames.clear();
+    Vector<String> bases;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        const LocalRecord& local = body.locals.get(i);
+        String base = local.name != noSymbol() ? String(this.interner.get(local.name)) : String("#") + toString(cast<long>(i));
+        long count = 1l;
+        for unsigned long j = 0ul; j < bases.getSize(); j++ {
+            if bases.get(j) == base {
+                count++;
+            }
+        }
+        bases.pushBack(base);
+        this.localNames.pushBack(count > 1l ? String("%") + base + "." + toString(count) : String("%") + base);
     }
-    if store.getKind(id) == SirKind::LAMBDA {
-        this.lambdas.pushBack(store.getLambda(id).body);
-    }
-    ISirNames* names = this;
-    printSirNodeTo(output, names, store, id);
-    const SirHeader* header = getSirHeader(store, id);
-    if isTypeId(header.valueType.id) {
-        output << " : " << this.printer.getName(header.valueType, true, true, true);
-    }
-    output << "\n";
-    Vector<SirId> children;
-    collectSirChildren(store, id, children);
-    for unsigned long i = 0ul; i < children.getSize(); i++ {
-        this.dumpNode(output, store, children.get(i), depth + 1u);
-    }
+}
+
+// The header of a function: the signature with the return type, without the parameters, which the dump writes with their names
+f<String> SirDumper.getFunctionHeader(Symbol name, const FunctionInstance& instance) {
+    const Vector<bool> noOptionalParams;
+    const Vector<QualType> noParams;
+    const String text = getFunctionSignature(this.printer, this.sema.types, *this.interner, name, instance.thisType, instance.returnType, noParams, noOptionalParams,
+        instance.templateTypes);
+    return text.getSubstring(0, cast<long>(text.getLength()) - 2l);
 }
 
 // The names of the stable text form
 
+// The signature of the instance without its return type: `Test.ctor(const Test&)`
 public f<String> SirDumper.getFunctionName(FunctionInstanceId id) {
     const FunctionInstance& instance = this.sema.instances.functions.get(id);
     const DeclHeader& header = this.sema.decls.get(instance.decl);
-    return getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance);
+    const Vector<bool> noOptionalParams;
+    return getFunctionSignature(this.printer, this.sema.types, *this.interner, header.name, instance.thisType, instance.returnType, instance.paramTypes,
+        noOptionalParams, instance.templateTypes, false);
 }
 
 public f<String> SirDumper.getStructName(StructInstanceId id) {
@@ -262,4 +291,11 @@ public f<String> SirDumper.getBodyName(SirBodyId id) {
         }
     }
     return String("?");
+}
+
+public f<String> SirDumper.getLocalName(LocalId id) {
+    if id.index >= this.localNames.getSize() {
+        return String("%?");
+    }
+    return this.localNames.get(id.index);
 }
