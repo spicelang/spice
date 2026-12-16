@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:8:
+Temporary bound to non-const reference: Temporary values can only be bound to const reference parameters
+
+7  fp(5);
+      ^

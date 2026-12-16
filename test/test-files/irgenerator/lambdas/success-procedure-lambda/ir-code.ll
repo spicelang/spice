@@ -30,7 +30,7 @@ define dso_local noundef i32 @main() #0 {
   %captures = load ptr, ptr %6, align 8
   %fct = load ptr, ptr %callbackWithoutArgs, align 8
   call void %fct(ptr %captures)
-  store ptr @_Z14lambda.L7C44.0R6Stringd, ptr %fat.ptr1, align 8
+  store ptr @_Z14lambda.L7C50.0RK6Stringd, ptr %fat.ptr1, align 8
   %7 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr1, i32 0, i32 1
   store ptr null, ptr %7, align 8
   %8 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr1, i32 0, i32 2
@@ -71,7 +71,7 @@ define internal void @_Z14lambda.L2C31.0v(ptr %0) #1 {
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z14lambda.L7C44.0R6Stringd(ptr %0, double %1, ptr %2) #1 {
+define internal void @_Z14lambda.L7C50.0RK6Stringd(ptr %0, double %1, ptr %2) #1 {
   %str = alloca ptr, align 8
   %d = alloca double, align 8
   %captures = alloca ptr, align 8

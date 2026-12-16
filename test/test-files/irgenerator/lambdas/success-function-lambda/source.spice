@@ -4,7 +4,7 @@ f<int> main() {
     };
     printf("%s", callbackWithoutArgs());
 
-    f<bool>(String&, double) callbackWithArgs1 = f<bool>(String& str, double d) {
+    f<bool>(const String&, double) callbackWithArgs1 = f<bool>(const String& str, double d) {
         printf("Callback called with args: %s, %f\n", str, d);
         return str.getRaw() == "Hello" && d == 3.14;
     };

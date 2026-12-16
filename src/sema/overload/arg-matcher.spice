@@ -95,7 +95,7 @@ public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualTyp
 /**
  * The kind of the rejection that an argument that cannot be bound gets
  */
-f<BindingRejection> getRejectionOfArg(const TypeStore& store, const QualType& candidateType, const QualType& requestedType) {
+public f<BindingRejection> getRejectionOfArg(const TypeStore& store, const QualType& candidateType, const QualType& requestedType) {
     if isRValueRef(store, candidateType) {
         return BindingRejection::LVALUE_TO_RVALUE_REF;
     }

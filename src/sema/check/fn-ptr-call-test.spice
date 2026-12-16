@@ -41,7 +41,7 @@ f<bool> testArgumentTypeHasToMatch() {
     return true;
 }
 
-// Only a rvalue reference parameter checks the binding of the argument
+// An lvalue does not bind to an rvalue reference parameter
 #[test]
 f<bool> testLvalueToRvalueReferenceParameter() {
     CallRun run = CallRun("p consume(int&& value) {}\n\np test() {\n    p(int&&) fct = consume;\n    int a = 1;\n    fct(a);\n}\n");
@@ -51,11 +51,25 @@ f<bool> testLvalueToRvalueReferenceParameter() {
     return true;
 }
 
-// The port reproduces it (#2106)
+// A temporary only binds to a const or rvalue reference parameter (#2107)
 #[test]
-f<bool> testTemporaryToNonConstReferenceParameterIsAccepted() {
+f<bool> testTemporaryToNonConstReferenceParameter() {
     CallRun run = CallRun("p change(int& value) {}\n\np test() {\n    p(int&) fct = change;\n    fct(1);\n}\n");
-    assert run.isClean() && run.isComplete(1u);
+    assert run.reported("Temporary values can only be bound to const reference parameters");
+    CallRun function = CallRun("f<int> change(int& value) {\n    return value;\n}\n\np test() {\n    f<int>(int&) fct = change;\n    int a = fct(1);\n}\n");
+    assert function.reported("Temporary values can only be bound to const reference parameters");
+    CallRun constRef = CallRun("p show(const int& value) {}\n\np test() {\n    p(const int&) fct = show;\n    fct(1);\n}\n");
+    assert constRef.isClean();
+    CallRun lvalue = CallRun("p change(int& value) {}\n\np test() {\n    p(int&) fct = change;\n    int a = 1;\n    fct(a);\n}\n");
+    assert lvalue.isClean();
+    return true;
+}
+
+// A moved value does not bind to a non-const lvalue reference parameter
+#[test]
+f<bool> testMovedValueToNonConstReferenceParameter() {
+    CallRun run = CallRun("p change(int& value) {}\n\np test() {\n    p(int&) fct = change;\n    int a = 1;\n    fct(move(a));\n}\n");
+    assert run.reported("RValues can only be bound to const or RValue reference parameters");
     return true;
 }
 
