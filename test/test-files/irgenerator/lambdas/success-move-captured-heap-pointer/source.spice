@@ -1,0 +1,21 @@
+f<int> main() {
+    // The lambda takes the memory of the captured heap pointer over. The pointer around the lambda does not free it anymore, so there is no double free
+    heap int* source = __new<int>(42);
+    p() take = p() {
+        heap int* target = source;
+        printf("target %d\n", *target);
+    };
+    take();
+
+    // The same holds for a lambda in a lambda
+    heap int* other = __new<int>(7);
+    p() outer = p() {
+        p() inner = p() {
+            heap int* target = other;
+            printf("target %d\n", *target);
+        };
+        inner();
+    };
+    outer();
+    return 0;
+}

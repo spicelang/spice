@@ -196,7 +196,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     // An overloaded `operator=` replaces the assignment of a target that holds a value
-    if !isDecl && !isReturn && outcome.hasTarget && this.ctx.lifetime.isEntryInitialized(outcome.target.entry) {
+    if !isDecl && !isReturn && outcome.hasTarget && this.ctx.isEntryInitialized(outcome.target.entry) {
         Vector<TypedExpr> operands;
         operands.pushBack(outcome.target);
         operands.pushBack(value);

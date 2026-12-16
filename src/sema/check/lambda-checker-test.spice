@@ -300,11 +300,35 @@ f<bool> testAssignToACapturedStructDestructsTheOldValue() {
     return true;
 }
 
-// Handing the memory of a captured heap pointer over to another one moves from the variable around the lambda, whose state the body of the lambda does not track
+// Handing the memory of a captured heap pointer over moves from the variable around the lambda, whose state the body of the lambda does not track, so the lambda
+// is complete, also if it is met through another lambda
 #[test]
-f<bool> testMovingFromACapturedHeapPointerLeavesTheLambdaIncomplete() {
+f<bool> testMovingFromACapturedHeapPointerCompletesTheLambda() {
     CallRun run = CallRun("p test(heap int* source) {\n    p() fct = p() {\n        heap int* target = source;\n    };\n}\n");
-    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u);
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    CallRun nested = CallRun("p test(heap int* source) {\n    p() outer = p() {\n        p() inner = p() {\n            heap int* target = source;\n        };\n    };\n}\n");
+    assert nested.isClean() && nested.bodies.getCount() == 3ul && nested.isComplete(0u) && nested.isComplete(1u) && nested.isComplete(2u);
+    return true;
+}
+
+// The assignment through a reference to a captured struct destructs the old value of the referenced struct, like one in a plain function
+#[test]
+f<bool> testAssignThroughACapturedReferenceDestructsTheOldValue() {
+    const string source = "type Box struct {\n    int value\n}\n\np Box.dtor() {}\n\n";
+    CallRun run = CallRun(String(source) + "p test() {\n    Box box = Box{ 1 };\n    Box& ref = box;\n    p() fct = p() {\n        ref = Box{ 2 };\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(1u) && assignCallsDtor(run, 1u);
+    CallRun nested = CallRun(String(source) + "p test() {\n    Box box = Box{ 1 };\n    Box& ref = box;\n    p() outer = p() {\n        p() inner = p() {\n            ref = Box{ 2 };\n        };\n    };\n}\n");
+    assert nested.isClean() && nested.bodies.getCount() == 4ul && nested.isComplete(1u) && nested.isComplete(2u) && assignCallsDtor(nested, 1u);
+    return true;
+}
+
+// The assignment to a captured `dyn` variable gives the variable its type: the lambda is complete, and the body around it reads the variable with that type
+#[test]
+f<bool> testAssignToACapturedDynVariableCompletesTheLambda() {
+    CallRun run = CallRun("p test() {\n    dyn number;\n    p() fct = p() {\n        number = 5;\n    };\n    int copy = number;\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    CallRun nested = CallRun("p test() {\n    dyn number;\n    p() outer = p() {\n        p() inner = p() {\n            number = 5;\n        };\n    };\n    int copy = number;\n}\n");
+    assert nested.isClean() && nested.bodies.getCount() == 3ul && nested.isComplete(0u) && nested.isComplete(1u) && nested.isComplete(2u);
     return true;
 }
 
@@ -371,9 +395,9 @@ f<bool> testFunctionVariableOfTheBodyAroundIsCaptured() {
 // still run
 #[test]
 f<bool> testFailedLambdaLeavesTheBodyAroundIncomplete() {
-    CallRun run = CallRun("p test(heap int* source) {\n    p() fct = p() {\n        heap int* target = source;\n    };\n}\n");
+    CallRun run = CallRun("p test() {\n    p() fct = p() {\n        __err_trace_buffer();\n    };\n}\n");
     assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u);
-    CallRun missing = CallRun("f<int> test(heap int* source) {\n    p() fct = p() {\n        heap int* target = source;\n    };\n}\n");
+    CallRun missing = CallRun("f<int> test() {\n    p() fct = p() {\n        __err_trace_buffer();\n    };\n}\n");
     assert missing.reported("Not all control paths of this function have a return statement");
     return true;
 }

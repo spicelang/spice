@@ -680,20 +680,81 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
 
 /**
  * The body of a lambda tracks no lifecycle state for its captures. A capture has the state that its variable has in the body around the lambda, where the lambda
- * is met: legacy shares the symbol table entry of that body. A write in the lambda does not change it
+ * is met: legacy shares the symbol table entry of that body. A write in the lambda changes it there (`markCaptureWritten`), a move out of the capture too
+ * (`markCaptureMoved`)
  *
  * @param index The position of the capture
  * @return Whether the variable of the capture has a value in the body around the lambda
  */
 public f<bool> FnCheckContext.isCaptureInitialized(unsigned int index) {
-    if this.parent == nil<FnCheckContext*> {
+    FnCheckContext* owner = nil<FnCheckContext*>;
+    LocalId local;
+    if !this.findCaptureOwner(index, owner, local) {
         return false;
     }
-    const LambdaCapture& capture = this.captures.get(index);
-    if capture.sourceKind == CaptureSourceKind::LOCAL {
-        return this.parent.lifetime.isInitialized(capture.local);
+    return owner.lifetime.isInitialized(local);
+}
+
+/**
+ * Follow a capture through the lambdas that it came through, up to the body that declares its variable
+ *
+ * @param index The position of the capture
+ * @param owner Receives the body that has the variable: the first one, from this body outwards, that the capture is not taken from a capture of
+ * @param local Receives the variable of that body
+ * @return Whether the variable was found. The capture of a lambda without a body around it has none
+ */
+f<bool> FnCheckContext.findCaptureOwner(unsigned int index, FnCheckContext*& owner, LocalId& local) {
+    FnCheckContext* scope = this;
+    unsigned int current = index;
+    while scope.parent != nil<FnCheckContext*> {
+        const LambdaCapture& capture = scope.captures.get(current);
+        if capture.sourceKind == CaptureSourceKind::LOCAL {
+            owner = scope.parent;
+            local = capture.local;
+            return true;
+        }
+        current = capture.outerIndex;
+        scope = scope.parent;
     }
-    return this.parent.isCaptureInitialized(capture.outerIndex);
+    return false;
+}
+
+/**
+ * A move out of a captured heap pointer hands its memory over like a move out of a variable of the body around the lambda does: that variable does not free the
+ * memory in its scope anymore
+ *
+ * @param index The position of the capture
+ */
+public p FnCheckContext.markCaptureMoved(unsigned int index) {
+    FnCheckContext* owner = nil<FnCheckContext*>;
+    LocalId local;
+    if this.findCaptureOwner(index, owner, local) {
+        owner.lifetime.markMoved(local);
+    }
+}
+
+/**
+ * A write to a captured variable gives the variable a value in the body around the lambda, where its scope destructs it
+ *
+ * @param index The position of the capture
+ */
+public p FnCheckContext.markCaptureWritten(unsigned int index) {
+    FnCheckContext* owner = nil<FnCheckContext*>;
+    LocalId local;
+    if this.findCaptureOwner(index, owner, local) {
+        owner.lifetime.initialize(local);
+    }
+}
+
+/**
+ * @param entry The entry of a place of this body, a capture included
+ * @return Whether the place has a value
+ */
+public f<bool> FnCheckContext.isEntryInitialized(const PlaceEntry& entry) {
+    if entry.isCapture() {
+        return this.isCaptureInitialized(entry.captureIndex);
+    }
+    return this.lifetime.isEntryInitialized(entry);
 }
 
 // The mode of a capture is decided by its type: a struct, interface or union is captured by reference, the other types by value, until a write comes
@@ -727,6 +788,9 @@ public p FnCheckContext.markWritten(const PlaceEntry& place, bool isPointee) {
             index = capture.outerIndex;
             scope = scope.parent;
         }
+    }
+    if place.isCapture() {
+        this.markCaptureWritten(place.captureIndex);
     }
     this.lifetime.initializeEntry(place);
 }

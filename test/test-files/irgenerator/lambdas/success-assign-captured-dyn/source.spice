@@ -1,0 +1,23 @@
+f<int> main() {
+    // The first assignment in the lambda gives the variable its type, in the body around the lambda too
+    dyn number;
+    p() assign = p() {
+        number = 5;
+    };
+    assign();
+    printf("number %d\n", number);
+    number++;
+    printf("number %d\n", number);
+
+    // The same holds for a lambda in a lambda
+    dyn text;
+    p() outer = p() {
+        p() inner = p() {
+            text = "inner";
+        };
+        inner();
+    };
+    outer();
+    printf("text %s\n", text);
+    return 0;
+}
