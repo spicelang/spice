@@ -47,11 +47,10 @@ f<bool> testDeclarationsAndDefaultValues() {
     statements.pushBack(builder.decl(ptrVar, InitKind::ZERO, noSirId()));
     builder.setRoot(statements);
     const String ir = emitIR(builder, mainSpec());
-    assert ir.contains("@0 = private unnamed_addr constant [1 x i8] zeroinitializer, align 4\n");
     assert ir.contains(
         "  %doubleVar = alloca double, align 8\n  %intVar = alloca i32, align 4\n  %stringVar = alloca ptr, align 8\n  %boolVar = alloca i1, align 1\n  %intPtrVar = alloca ptr, align 8\n");
     assert ir.contains(
-        "  store double 0.000000e+00, ptr %doubleVar, align 8\n  store i32 0, ptr %intVar, align 4\n  store ptr @0, ptr %stringVar, align 8\n  store i1 false, ptr %boolVar, align 1\n  store ptr null, ptr %intPtrVar, align 8\n  ret i32 0\n");
+        "  store double 0.000000e+00, ptr %doubleVar, align 8\n  store i32 0, ptr %intVar, align 4\n  store ptr null, ptr %stringVar, align 8\n  store i1 false, ptr %boolVar, align 1\n  store ptr null, ptr %intPtrVar, align 8\n  ret i32 0\n");
     return true;
 }
 
