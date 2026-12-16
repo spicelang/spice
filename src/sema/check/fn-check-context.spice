@@ -706,32 +706,25 @@ f<unsigned int> FnCheckContext.addCapture(LambdaCapture& capture) {
 }
 
 /**
- * The place that an assignment, `++` or `--` wrote is initialized from now on, and a capture of its name is written: it is captured by reference. A field has no
- * name here, so it never writes a capture
+ * The place that an assignment, `++` or `--` wrote is initialized from now on, and a capture that it writes is captured by reference, in the lambda that has it and
+ * in every lambda around it that the capture came through, up to the lambda that takes the variable from the body around it: the write has to reach the variable,
+ * not the copy of an outer lambda (#2110). The capture is the one of the place, not one of the name: a variable of the lambda itself can have the name of a
+ * capture. A field has no name here, so it never writes a capture. The write to the pointee of a pointer does not write the pointer
  *
  * @param place The entry of the place
+ * @param isPointee Whether the place is the pointee of a pointer that the entry stands for
  */
-public p FnCheckContext.markWritten(const PlaceEntry& place) {
-    Symbol name = noSymbol();
-    if place.isLocal() {
-        name = this.getLocal(place.local).name;
-    } else if place.isCapture() {
-        name = this.captures.get(place.captureIndex).name;
-    }
-    if name != noSymbol() {
+public p FnCheckContext.markWritten(const PlaceEntry& place, bool isPointee) {
+    if place.isCapture() && !isPointee {
         FnCheckContext* scope = this;
+        unsigned int index = place.captureIndex;
         while scope != nil<FnCheckContext*> {
-            bool found = false;
-            for unsigned long i = 0ul; i < scope.captures.getSize(); i++ {
-                if scope.captures.get(i).name == name {
-                    scope.captures.get(i).mode = CaptureMode::BY_REFERENCE;
-                    found = true;
-                    break;
-                }
-            }
-            if found {
+            LambdaCapture& capture = scope.captures.get(index);
+            capture.mode = CaptureMode::BY_REFERENCE;
+            if capture.sourceKind != CaptureSourceKind::CAPTURE {
                 break;
             }
+            index = capture.outerIndex;
             scope = scope.parent;
         }
     }

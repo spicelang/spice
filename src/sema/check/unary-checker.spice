@@ -181,7 +181,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
 
 // The operand of `++` and `--` was written, so it is initialized from now on
 p UnaryChecker.markWritten(const TypedExpr& operand) {
-    this.ctx.markWritten(operand.entry);
+    this.ctx.markWritten(operand.entry, operand.isPointee);
 }
 
 /**
@@ -219,6 +219,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             outExpr.valueType = contained;
             // The entry of the pointer: the state of a place that is reached through it is the one of the variable
             outExpr.entry = operand.entry;
+            outExpr.isPointee = true;
             outExpr.constAccess = this.ctx.isConstObjectPart(operand); // `*this` of a const method is its object, the pointee of any other pointer is not
             return outExpr;
         }
@@ -402,6 +403,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     outExpr.valueType = itemType;
     // The entry of the array or pointer: writing an element initializes the variable
     outExpr.entry = operand.entry;
+    outExpr.isPointee = operandKind != TypeKind::ARRAY; // The elements of an array are a part of the variable, the pointee of a pointer is not
     outExpr.isSubscriptItem = true;
     outExpr.constAccess = operandKind == TypeKind::ARRAY && this.ctx.isConstObjectPart(operand); // The elements of an array that is held by value, not the pointee of a pointer
     return outExpr;

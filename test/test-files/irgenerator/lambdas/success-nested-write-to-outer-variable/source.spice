@@ -1,0 +1,45 @@
+f<int> main() {
+    // A write in a nested lambda reaches the variable of the function
+    int x = 0;
+    p() outer = p() {
+        p() inner = p() { x = 5; };
+        inner();
+    };
+    outer();
+    printf("x = %d\n", x);
+
+    // Also through three levels, with a compound assignment and an increment
+    int counter = 1;
+    p() first = p() {
+        p() second = p() {
+            p() third = p() {
+                counter += 10;
+                counter++;
+            };
+            third();
+        };
+        second();
+    };
+    first();
+    printf("counter = %d\n", counter);
+
+    // A read in a nested lambda sees the value of the creation
+    int base = 7;
+    p() reader = p() {
+        p() nested = p() { printf("base = %d\n", base); };
+        nested();
+    };
+    base = 8;
+    reader();
+
+    // A write through a pointer reaches the pointee, the pointer is captured by value
+    int target = 1;
+    int* ptr = &target;
+    p() through = p() {
+        p() nested = p() { *ptr = 9; };
+        nested();
+    };
+    through();
+    printf("target = %d\n", target);
+    return 0;
+}

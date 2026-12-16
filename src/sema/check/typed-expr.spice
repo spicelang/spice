@@ -40,6 +40,8 @@ public type TypedExpr struct {
     public bool constAccess
     // The place is a field with a manual lifetime (`#[core.compiler.manualLifetime]`): an assignment to it does not destruct the old value (issue #1812)
     public bool manualField
+    // The place is the pointee of a pointer (`*ptr`, `ptr[i]`): its entry is the one of the pointer, but a write to the place does not write the pointer variable itself (issue #2110)
+    public bool isPointee
 }
 
 public p TypedExpr.ctor() {
@@ -56,6 +58,7 @@ public p TypedExpr.ctor() {
     this.temp = noTempId();
     this.constAccess = false;
     this.manualField = false;
+    this.isPointee = false;
 }
 
 /**
