@@ -41,6 +41,11 @@ public type SirTextWriter struct {
     unsigned int depth // The depth of the line that is written, for the closing brace of a block
 }
 
+/**
+ * @param names The names of the entities and of the locals of the body
+ * @param body The body to write, which must outlive the writer
+ * @param lambdas Receives the bodies of the lambdas that the nodes create, in the order of the nodes
+ */
 public p SirTextWriter.ctor(ISirNames* names, const SirBody* body, Vector<SirBodyId>* lambdas) {
     this.names = names;
     this.body = body;
@@ -215,6 +220,25 @@ f<bool> SirTextWriter.hasOperator(OpRuleId rule) {
     return slash > 0l && getOperatorSymbol(text.getSubstring(0, slash)).getLength() > 0ul;
 }
 
+// The operand of a postfix form (`base.field`, `base[i]`, `recv.f()`, `place++`): an expression that binds weaker than the postfix is grouped, `(*%grid)[%i]`
+p SirTextWriter.writeBase(StringStream& out, SirId id) {
+    bool group = false;
+    switch this.store.getKind(id) {
+        case SirKind::DEREF: { group = true; }
+        case SirKind::ADDR_OF: { group = true; }
+        case SirKind::INC_DEC: { group = true; }
+        case SirKind::ASSIGN: { group = true; }
+        default: {}
+    }
+    if group {
+        out << "(";
+    }
+    this.writeExpr(out, id);
+    if group {
+        out << ")";
+    }
+}
+
 p SirTextWriter.writeList(StringStream& out, const SirRange& range) {
     for unsigned int i = 0u; i < range.count; i++ {
         if i > 0u {
@@ -238,11 +262,14 @@ p SirTextWriter.writeArgs(StringStream& out, const SirRange& args) {
 p SirTextWriter.writeCall(StringStream& out, SirId id) {
     const CallNode& node = this.store.getCall(id);
     if isSirId(node.receiver) {
-        this.writeExpr(out, node.receiver);
+        this.writeBase(out, node.receiver);
         out << ".";
     }
     if node.callee.index != UINT_MAX_VALUE {
         out << this.names.getFunctionName(node.callee);
+    } else if node.calleeDecl.index != UINT_MAX_VALUE {
+        // An external function has a declaration, but no instance
+        out << this.names.getDeclName(node.calleeDecl);
     } else {
         out << "?";
     }
@@ -253,7 +280,7 @@ p SirTextWriter.writeCall(StringStream& out, SirId id) {
 p SirTextWriter.writeCtorCall(StringStream& out, SirId id) {
     const CtorCallNode& node = this.store.getCtorCall(id);
     if isSirId(node.targetPlace) {
-        this.writeExpr(out, node.targetPlace);
+        this.writeBase(out, node.targetPlace);
         out << ".";
     }
     this.writeFunction(out, node.ctorFn);
@@ -369,7 +396,7 @@ p SirTextWriter.writeExpr(StringStream& out, SirId id) {
         }
         case SirKind::FIELD_ACCESS: {
             const FieldAccessNode& node = this.store.getFieldAccess(id);
-            this.writeExpr(out, node.base);
+            this.writeBase(out, node.base);
             for unsigned int i = 0u; i < node.fieldPath.count; i++ {
                 out << ".#" << toString(cast<long>(this.store.getIdIndex(node.fieldPath, i)));
             }
@@ -377,7 +404,7 @@ p SirTextWriter.writeExpr(StringStream& out, SirId id) {
         }
         case SirKind::INDEX: {
             const IndexNode& node = this.store.getIndex(id);
-            this.writeExpr(out, node.base);
+            this.writeBase(out, node.base);
             out << "[";
             this.writeExpr(out, node.index);
             out << "]";
@@ -419,9 +446,9 @@ p SirTextWriter.writeExpr(StringStream& out, SirId id) {
             }
             if node.prefix {
                 this.writeOperator(out, node.opRule);
-                this.writeExpr(out, node.place);
+                this.writeBase(out, node.place);
             } else {
-                this.writeExpr(out, node.place);
+                this.writeBase(out, node.place);
                 this.writeOperator(out, node.opRule);
             }
             this.writeAttrs(out, id, String(" opRule prefix "));

@@ -83,7 +83,7 @@ $SPICE build -O2 -s --target-arch aarch64 --target-os linux --abort-after-dump $
 
 ## Reading the SIR dump
 
-`--dump-sir` writes `<name>-sir.out` in the tree form of `src/sema/dump/sir-text.spice`, which reads like source code. The reference file is `sir.out`.
+`--dump-sir` prints the SIR in the tree form of `src/sema/dump/sir-text.spice`, which reads like source code. With `--dump-to-files` it writes `<name>-sir.out` to the output dir instead, and the reference file is `sir.out`.
 
 ```
 fn f<Test> choose(%cond: bool, %ref: const Test&) {
@@ -105,7 +105,7 @@ fn main() {
 - `exit { ... }` lists the cleanups of the scope or the jump that it follows, which run when it is left.
 - A binary operator is `(lhs op[lowering] rhs)`, with `rhsFirst` in the brackets if the right operand is evaluated first.
 - Every node without a form of its own is the generic `Kind(children) @{attribute, name=value}`: a missing optional child is `_` and
-  an attribute is a field that differs from its default. A new field in `sir.def` shows up there after `python tools/gen/generate.py`.
+  an attribute is a field that differs from its default, except for `ConvKind` and `BuiltinKind`, which are always written. A position in the source (e.g. the `traceOrigin` span of `ErrPropagate`) is never written. A new field in `sir.def` shows up there after `python tools/gen/generate.py`.
 
 ## Relation to reference tests
 

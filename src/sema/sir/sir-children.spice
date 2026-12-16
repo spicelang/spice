@@ -598,6 +598,12 @@ public type SirSlot struct {
     public string name
 }
 
+/**
+ * @param kind How the node holds the child
+ * @param child The child of a single child, `noSirId()` for a missing optional child or a list
+ * @param range The children of a list
+ * @param name The name of the member in the SIR definition
+ */
 public p SirSlot.ctor(SirSlotKind kind, SirId child, const SirRange& range, string name) {
     this.kind = kind;
     this.child = child;

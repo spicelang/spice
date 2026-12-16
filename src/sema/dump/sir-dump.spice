@@ -293,6 +293,9 @@ public f<String> SirDumper.getBodyName(SirBodyId id) {
     return String("?");
 }
 
+/**
+ * @return The name of the local of the body that is dumped, `%?` if there is none
+ */
 public f<String> SirDumper.getLocalName(LocalId id) {
     if id.index >= this.localNames.getSize() {
         return String("%?");

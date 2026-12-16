@@ -52,3 +52,13 @@ f<bool> testDumpWritesTheControlFlowLikeSource() {
     assert text.contains("  if (%i ==[ICMP_EQ, rhsFirst] int(3)) {\n    return int(1)\n  } else {\n    return int(2)\n  }\n");
     return true;
 }
+
+#[test]
+f<bool> testDumpGroupsADereferenceThatIsIndexed() {
+    CallRun run = CallRun("f<int> main() {\n    int[2] values = [1, 2];\n    int[2]* grid = &values;\n    return (*grid)[1];\n}\n");
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    const String text = dumper.dumpModule(run.module, String("source.spice"));
+    assert text.contains("(*%grid)[");
+    assert !text.contains("*%grid[");
+    return true;
+}

@@ -26,7 +26,9 @@ p writeSirChild(StringStream& out, ISirNames* names, unsigned int index) {
     }
 }
 
-// The type and the qualifier bits of a QualType, a name in the stable text form
+/**
+ * Write the type and the qualifier bits of a QualType, a name in the stable text form
+ */
 public p writeSirQualType(StringStream& out, ISirNames* names, const QualType& qualType) {
     if names != nil<ISirNames*> {
         out << names.getTypeText(qualType);
@@ -53,7 +55,9 @@ p writeSirChildren(StringStream& out, ISirNames* names, const SirStore& store, c
 }
 
 {% for r in resolved %}
-// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+/**
+ * Write an id into a table of the compilation: `#<id>`, and the name in the stable text form
+ */
 public p writeSir{{ r[1] }}(StringStream& out, ISirNames* names, {{ r[0] }} id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
