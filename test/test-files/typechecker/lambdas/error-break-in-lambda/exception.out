@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:3:24:
+Invalid number of break calls: We can only break 0 time(s) here
+
+3  p() cb = p() { break; };
+                  ^^^^^

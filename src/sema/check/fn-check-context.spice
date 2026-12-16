@@ -63,8 +63,9 @@ public p LocalInfo.ctor() {
  * The first scope is the one of the function, procedure or lambda. Its locals are `this` (of a method), `result`, the parameters and what the body declares in it,
  * in this order. The scope of the struct.
  *
- * A lambda is a body of its own with a context of its own, whose `parent` is the context of the body around it. The queries of the loop nesting depth, the case
- * branch and the unsafe block go on in the parent. The queries of `result`, `this` and the constructor and destructor body stop at the lambda, as they do.
+ * A lambda is a body of its own with a context of its own, whose `parent` is the context of the body around it. The query of the unsafe block goes on in the
+ * parent. The queries of the loop nesting depth, the case branch, `result`, `this` and the constructor and destructor body stop at the lambda: the body of a lambda
+ * cannot jump into a loop or a case branch around it (issue #2108).
  */
 public type FnCheckContext struct {
     public TypeStore* types
@@ -565,7 +566,7 @@ public f<LocalId> FnCheckContext.lookupResultVar() {
 
 /**
  * @return The number of loops around the current scope: the bodies of while, do-while, for and foreach loops. The function scope counts none. The loops around
- * the lambda count too, if this is the body of a lambda
+ * the lambda do not count, if this is the body of a lambda
  */
 public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
     unsigned int depth = 0u;
@@ -575,14 +576,11 @@ public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
             depth++;
         }
     }
-    if this.parent != nil<FnCheckContext*> {
-        depth += this.parent.getLoopNestingDepth();
-    }
     return depth;
 }
 
 /**
- * @return Whether a case branch is among the scopes around the current one, also around the lambda if this is the body of one
+ * @return Whether a case branch is among the scopes around the current one, up to the body of the function or lambda
  */
 public f<bool> FnCheckContext.isInCaseBranch() {
     for unsigned long i = 1ul; i < this.frameKinds.getSize(); i++ {
@@ -590,7 +588,7 @@ public f<bool> FnCheckContext.isInCaseBranch() {
             return true;
         }
     }
-    return this.parent != nil<FnCheckContext*> && this.parent.isInCaseBranch();
+    return false;
 }
 
 /**

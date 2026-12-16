@@ -676,6 +676,27 @@ f<bool> testScopeQueries() {
 }
 
 #[test]
+f<bool> testScopeQueriesStopAtLambda() {
+    // The body of a lambda cannot jump into a loop or a case branch around it (issue #2108), but it stays in the unsafe block around it
+    StmtRun run = StmtRun("p test() {\n}\n", false);
+    run.ctx.enterScope(ScopeKind::WHILE_BODY);
+    run.ctx.enterScope(ScopeKind::CASE_BODY);
+    run.ctx.enterScope(ScopeKind::UNSAFE_BODY);
+    ICallTargets* targetsPtr = &run.targets;
+    IExprChecker* exprsPtr = &run.fake;
+    IDiagnosticSink* sinkPtr = &run.sink;
+    FnCheckContext lambda = FnCheckContext(&run.types, &run.ast, &run.sir, &run.consts, sinkPtr, run.file, exprsPtr, targetsPtr);
+    lambda.parent = &run.ctx;
+    lambda.enterScope(ScopeKind::FUNC_PROC_BODY);
+    assert lambda.getLoopNestingDepth() == 0u && !lambda.isInCaseBranch() && lambda.doesAllowUnsafeOperations();
+    lambda.enterScope(ScopeKind::FOR_BODY);
+    assert lambda.getLoopNestingDepth() == 1u;
+    lambda.enterScope(ScopeKind::CASE_BODY);
+    assert lambda.isInCaseBranch();
+    return true;
+}
+
+#[test]
 f<bool> testFailedReturnStaysInTheFlow() {
     // So the statements behind are not checked, and there is no missing return error on top of the error of the return
     StmtRun run = StmtRun("f<int> test() {\n    return unresolved;\n    int a = true;\n}\n", true);

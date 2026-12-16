@@ -1,0 +1,11 @@
+f<int> main() {
+    int x = 1;
+    switch x {
+        case 1: {
+            p() cb = p() { fallthrough; };
+            cb();
+        }
+        case 2: {}
+    }
+    return 0;
+}

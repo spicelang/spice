@@ -1,0 +1,7 @@
+f<int> main() {
+    for int i = 0; i < 3; i++ {
+        p() cb = p() { continue; };
+        cb();
+    }
+    return 0;
+}
