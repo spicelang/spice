@@ -14,15 +14,20 @@ f<int> main() {
 
     int sum = 0;
     for unsigned int i = 0u; i < 40u; i++ {
-        assert frames[i].name != nil<string>;
-        assert frames[i].offset == 0ul;
+        if frames[i].name == nil<string> || frames[i].offset != 0ul {
+            return 1;
+        }
     }
     for unsigned int i = 0u; i < 20u; i++ {
-        assert names[i] != nil<string>;
+        if names[i] == nil<string> {
+            return 2;
+        }
     }
     for unsigned int i = 0u; i < 50u; i++ {
         sum += zeros[i];
     }
-    assert few[2] != nil<string>;
+    if few[2] == nil<string> {
+        return 3;
+    }
     printf("Sum: %d\n", sum);
 }
