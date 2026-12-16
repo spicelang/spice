@@ -151,43 +151,6 @@ heap byte* buffer = allocResult.unwrapAndMove(); // the caller owns the block fr
 Unwrapping a heap payload without `unwrapAndMove` yields a borrowed pointer that stays owned by the result. Storing such a
 pointer somewhere that outlives the result, or freeing it manually, results in a double free.
 
-## The `Optional` data type
-The `Optional<T>` type is a generic wrapper around a value that can be empty. It is a better alternative to `nil` for values
-that may be absent. It lives in the standard library and has to be imported with `import "std/data/optional";`.
-
-### Constructors
-The `Optional<T>` type offers the following constructors:
-
-- `void Optional()`: Initialize an empty Optional object
-- `void Optional(const T&)`: Initialize an Optional object with a value
-- `void Optional(const Optional<T>&)`: Copy an Optional object. The value is only copied if the other object holds one
-
-### Methods
-The `Optional<T>` type offers the following methods:
-
-- `T& get()`: Returns the value of the Optional object. If it is empty, the program will panic
-- `T& orElse(T&)`: Returns the value of the Optional object, or the given default value, if it is empty
-- `T& orElseGet(f<T&>())`: Returns the value of the Optional object, or the result of the given function, if it is empty
-- `void set(const T&)`: Sets the value of the Optional object. A value that it held before is destructed
-- `void clear()`: Empties the Optional object and destructs the value, if there is one
-- `bool isPresent()`: Checks if the Optional object holds a value
-
-### Operators
-The `Optional<T>` type offers the following operators:
-
-- `lhs == rhs`: Two Optional objects are equal, if both are empty or both hold equal values
-- `lhs != rhs`: The negation of `==`
-
-### Ownership
-
-An `Optional<T>` owns the value it wraps, as long as it is present. An empty Optional never constructs the value, so it
-neither destructs nor copies it. The destructor and `clear` destruct a struct value and free a heap value, and `set` replaces
-the previous value. Copying an Optional with a heap value transfers the value to the copy and leaves the pointer in the source
-nil.
-
-References returned by `get`, `orElse` and `orElseGet` point into the Optional object. They become invalid when the Optional
-object is cleared, set to another value or goes out of scope.
-
 ## The `Error` data type
 The `Error` builtin type is used to represent an error. It can be used e.g. in combination with the `Result<T>` type.
 

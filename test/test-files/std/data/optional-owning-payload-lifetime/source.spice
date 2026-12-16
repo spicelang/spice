@@ -4,38 +4,23 @@ import "std/data/optional";
 
 int LIVE = 0;
 
-/**
- * Owns a heap block and has no constructor without arguments
- */
+// Owns a heap block and has no constructor without arguments
 public type Buffer struct {
     heap byte* bytes
 }
 
-/**
- * Allocates a block of the given size
- *
- * @param size Size of the block in bytes
- */
 public p Buffer.ctor(unsigned long size) {
     Result<heap byte*> allocResult = sAlloc(size);
     this.bytes = allocResult.unwrapAndMove();
     LIVE++;
 }
 
-/**
- * Allocates a block of its own, so that every copy owns one
- *
- * @param other Buffer to copy from
- */
 public p Buffer.ctor(const Buffer& other) {
     Result<heap byte*> allocResult = sAlloc(16ul);
     this.bytes = allocResult.unwrapAndMove();
     LIVE++;
 }
 
-/**
- * Frees the block
- */
 public p Buffer.dtor() {
     sDealloc(this.bytes);
     LIVE--;
