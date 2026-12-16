@@ -130,7 +130,7 @@ The `Result<T>` builtin type offers the following operators:
 The `Result<T>` builtin type offers the following static functions:
 
 - `Result<T> ok(const T&)`: Returns a Result object with a value
-- `Result<T> err<T>(const Error&)`: Returns a Result object with an error
+- `Result<T> err<T>(const Error&)`: Returns a Result object with an error. The error must not have the code `Ok`, the call panics otherwise
 - `Result<T> err<T>(int, string)`: Returns a Result object with an error, constructed with an error code and an error message
 - `Result<T> err<T>(string)`: Returns a Result object with an error, constructed with an error message
 

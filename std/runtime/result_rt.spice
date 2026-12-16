@@ -33,6 +33,8 @@ public p Result.ctor(const T& data) {
  * @param error Error to wrap
  */
 public p Result.ctor(const Error& error) {
+    // A result without payload must carry an error, otherwise the dtor and copy ctor would touch the unconstructed payload
+    if error.isOk() { panic(Error("Cannot construct a failed result from an error with code Ok")); }
     this.error = error;
 }
 

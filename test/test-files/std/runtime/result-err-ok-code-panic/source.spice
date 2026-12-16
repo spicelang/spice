@@ -1,0 +1,7 @@
+// A failed result holds no payload, so wrapping an error with code Ok is rejected instead of leaving a result that
+// would destruct and copy an unconstructed payload
+
+f<int> main() {
+    Result<String> failed = err<String>(Error());
+    printf("unreachable\n");
+}

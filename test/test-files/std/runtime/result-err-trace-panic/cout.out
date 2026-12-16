@@ -1,5 +1,5 @@
-Program panicked at ../../../../../std/runtime/result_rt.spice:85:29: it failed
-85  this.error.isOk() { panic(this.error); }
+Program panicked at ../../../../../std/runtime/result_rt.spice:87:29: it failed
+87  this.error.isOk() { panic(this.error); }
                         ^^^^^^^^^^^^^^^^^
 Recorded error trace:
   #0  f<Result<int>> readIt(bool) at ./source.spice:6:16
