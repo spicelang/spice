@@ -608,14 +608,13 @@ public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
  */
 public type OuterLookup enum {
     NOT_FOUND, // No body around the lambda has a variable of the name
-    NOT_CAPTURED, // There is one, but it is a function or procedure (5f.4 leaves the use of it incomplete)
     CAPTURED // The lambda has a capture of the name now
 }
 
 /**
  * Search the name in the bodies around the lambda, after the locals of the lambda itself, and capture the variable that is found. A lambda that sits in a lambda
  * makes the one around it capture the variable too, from the body that has it: that is the order of the lookup, which records the capture in the symbol
- * table of every lambda body that it passes. A variable of a function or procedure type is no capture. Neither is the `result` variable of the function around
+ * table of every lambda body that it passes. Neither is the `result` variable of the function around
  * the lambda: the search for it stops at the lambda, by its name
  *
  * @param name A name that this body does not know as a local
@@ -655,9 +654,6 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
         capture.valueType = this.parent.captures.get(outerIndex).valueType;
         capture.isThis = this.parent.captures.get(outerIndex).isThis;
     }
-    if this.isCaptureSkipped(capture.valueType) {
-        return OuterLookup::NOT_CAPTURED;
-    }
     index = this.addCapture(capture);
     return OuterLookup::CAPTURED;
 }
@@ -678,11 +674,6 @@ public f<bool> FnCheckContext.isCaptureInitialized(unsigned int index) {
         return this.parent.lifetime.isInitialized(capture.local);
     }
     return this.parent.isCaptureInitialized(capture.outerIndex);
-}
-
-// Functions and procedures are not captured: their value is looked up through the scopes of the bodies around, which the code generation cannot read from the lambda
-f<bool> FnCheckContext.isCaptureSkipped(const QualType& valueType) {
-    return is(*this.types, valueType, TypeKind::FUNCTION) || is(*this.types, valueType, TypeKind::PROCEDURE);
 }
 
 // The mode of a capture is decided by its type: a struct, interface or union is captured by reference, the other types by value, until a write comes

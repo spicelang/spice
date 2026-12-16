@@ -1,0 +1,31 @@
+f<int> main() {
+    // function with args and return value
+    f<int>(int) twice = f<int>(int x) { return x * 2; };
+    f<int>() useTwice = f<int>() { return twice(21); };
+    printf("%d\n", useTwice());
+
+    // procedure with captures itself, captured by another lambda
+    int base = 10;
+    p(int) show = p(int x) { printf("show %d\n", base + x); };
+    p() outer = p() { show(5); };
+    outer();
+
+    // lambda in lambda captures from the grandparent
+    p() deep = p() {
+        p() deeper = p() { show(1); };
+        deeper();
+    };
+    deep();
+
+    // function-typed variable passed on as an argument inside the lambda
+    p(p(int)) apply = p(p(int) cb) { cb(7); };
+    p() viaArg = p() { apply(show); };
+    viaArg();
+
+    // writing a captured function-typed variable
+    p() cur = p() { printf("first\n"); };
+    p() swap = p() { cur = p() { printf("second\n"); }; };
+    swap();
+    cur();
+    return 0;
+}

@@ -62,11 +62,8 @@ public f<CallKind> getCallKind(FnCheckContext* ctx, SemaContext* sema, FieldLook
         ctx.markLocalUsed(target.local);
         target.valueType = ctx.getLocal(target.local).valueType;
     } else {
-        // A variable of a body that the lambda sits in is captured by the lookup, whatever the call turns out to be. A function or procedure is no capture (5f.4)
+        // A variable of a body that the lambda sits in is captured by the lookup, whatever the call turns out to be.
         const OuterLookup outer = ctx.captureOuter(first, target.captureIndex);
-        if outer == OuterLookup::NOT_CAPTURED {
-            return CallKind::LATER_PACKAGE;
-        }
         if outer == OuterLookup::CAPTURED {
             found = true;
             target.isCapture = true;
