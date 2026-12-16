@@ -9,6 +9,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/modules/graph/module-graph";
 import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/ambiguity-report";
 import "@/sema/check/builtin-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-new";
@@ -1078,23 +1079,12 @@ p CallChecker.markUsed(const OverloadResult& answer) {
 }
 
 p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const OverloadResult& answer) {
-    String message = String("The function/procedure '") + this.text(request.name) + "' is ambiguous. All of the following match the requested criteria:";
-    for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
-        message += String("\n  ") + this.getSignature(answer.matches.get(i));
-    }
-    this.ctx.hardError(SemanticErrorType::FUNCTION_AMBIGUITY, call, message);
+    reportAmbiguousCall(*this.ctx, *this.sema, *this.matcher, *this.printer, *this.interner, call, request.name, answer);
 }
 
 // The signature of a matched function
 f<String> CallChecker.getSignature(const OverloadMatch& match) {
-    const Symbol name = this.sema.decls.get(match.decl).name;
-    if isFunctionInstanceId(match.instance) {
-        return getFunctionInstanceSignature(*this.printer, *this.ctx.types, *this.interner, name, this.sema.instances.functions.get(match.instance));
-    }
-    const TypeNode& declType = this.ctx.types.get(this.sema.resolved.getDeclType(match.decl).id);
-    const QualType returnType = this.isExtFunction(match.decl) ? declType.paramTypes.get(0ul) : QualType();
-    return getFunctionSignature(*this.printer, *this.ctx.types, *this.interner, name, QualType(), returnType, this.matcher.getParamTypes(match),
-        Vector<bool>(), Vector<QualType>());
+    return getMatchSignature(*this.sema, *this.matcher, *this.printer, *this.interner, match);
 }
 
 // Whether the declaration is a function: an external function has a return type or not

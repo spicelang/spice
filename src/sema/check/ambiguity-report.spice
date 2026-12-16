@@ -1,0 +1,58 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/model/signatures";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The signature of a matched function, as the diagnostics of the calls print it
+ *
+ * @param sema The semantic model of the compilation
+ * @param matcher The matcher that found the function
+ * @param printer The printer of the types
+ * @param interner The names
+ * @param match The function that was matched
+ */
+public f<String> getMatchSignature(SemaContext& sema, FunctionMatcher& matcher, TypePrinter& printer, const Interner& interner, const OverloadMatch& match) {
+    const TypeStore& store = sema.types;
+    const Symbol name = sema.decls.get(match.decl).name;
+    if isFunctionInstanceId(match.instance) {
+        return getFunctionInstanceSignature(printer, store, interner, name, sema.instances.functions.get(match.instance));
+    }
+    // An external function is a function if it has a return type, which is the first parameter type of its declaration
+    const bool isExtFunction = sema.decls.get(match.decl).kind == DeclKind::EXT && isNodeId(sema.decls.getExt(match.decl).returnTypeExpr);
+    const TypeNode& declType = store.get(sema.resolved.getDeclType(match.decl).id);
+    const QualType returnType = isExtFunction ? declType.paramTypes.get(0ul) : QualType();
+    return getFunctionSignature(printer, store, interner, name, QualType(), returnType, matcher.getParamTypes(match), Vector<bool>(), Vector<QualType>());
+}
+
+/**
+ * Report that a call is ambiguous: the error lists the signatures of all functions that match, for a call and a foreach loop alike
+ *
+ * @param ctx The context of the body that is checked
+ * @param sema The semantic model of the compilation
+ * @param matcher The matcher that found the functions
+ * @param printer The printer of the types
+ * @param interner The names
+ * @param node The node of the error
+ * @param name The name of the function that is called
+ * @param answer The answer of the matcher, which is ambiguous
+ */
+public p reportAmbiguousCall(FnCheckContext& ctx, SemaContext& sema, FunctionMatcher& matcher, TypePrinter& printer, const Interner& interner, NodeId node, Symbol name,
+    const OverloadResult& answer) {
+    String message = String("The function/procedure '") + String(interner.get(name)) + "' is ambiguous. All of the following match the requested criteria:";
+    for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
+        message += String("\n  ") + getMatchSignature(sema, matcher, printer, interner, answer.matches.get(i));
+    }
+    ctx.hardError(SemanticErrorType::FUNCTION_AMBIGUITY, node, message);
+}

@@ -7,6 +7,7 @@ import "std/data/vector";
 import "@/base/interner";
 import "@/diag/codes";
 import "@/modules/graph/module-graph";
+import "@/sema/check/ambiguity-report";
 import "@/sema/check/call-args";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
@@ -66,6 +67,7 @@ public type IteratorChecker struct {
     FunctionMatcher* matcher
     TypePrinter* printer
     StructAssign* structs
+    Interner* interner
     ModuleId module
     Symbol arrayIteratorName
     Symbol iterateName
@@ -83,6 +85,7 @@ public p IteratorChecker.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMa
     this.matcher = matcher;
     this.printer = printer;
     this.structs = structs;
+    this.interner = interner;
     this.module = module;
     this.arrayIteratorName = interner.intern(ARRAY_ITERATOR_NAME);
     this.iterateName = interner.intern(ITERATE_NAME);
@@ -116,7 +119,7 @@ f<bool> IteratorChecker.implementsInterface(const QualType& structType, unsigned
 
 /**
  * Find a function the way `matchFunction` does for a call with a node: a candidate that only failed on the binding of an argument is a hard error, and every
- * candidate that matched is marked as used. An ambiguity leaves the body incomplete (its message prints the signatures, which the checker of the calls does)
+ * candidate that matched is marked as used. An ambiguity is the error of any call, with the signatures of the candidates
  */
 f<IteratorMatch> IteratorChecker.match(NodeId node, const OverloadRequest& request, OverloadMatch& out) {
     const OverloadResult answer = this.matcher.match(request);
@@ -127,7 +130,7 @@ f<IteratorMatch> IteratorChecker.match(NodeId node, const OverloadRequest& reque
         return IteratorMatch::NOT_FOUND;
     }
     if answer.isAmbiguous() {
-        this.ctx.markUnsupported();
+        reportAmbiguousCall(*this.ctx, *this.sema, *this.matcher, *this.printer, *this.interner, node, request.name, answer);
         return IteratorMatch::AMBIGUOUS;
     }
     for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
@@ -353,8 +356,13 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
         parts.getIdx = fct.instance;
         // The item is the last template type of the pair that `getIdx` returns
         const QualType pairType = this.returnTypeOf(fct);
+        if is(store, pairType, TypeKind::DYN) {
+            this.ctx.softError(SemanticErrorType::INVALID_ITERATOR, id, String("The function 'getIdx' of the iterator has to return a value, but it is a procedure"));
+            return false;
+        }
         if !is(store, pairType, TypeKind::STRUCT) || store.get(pairType.id).templateTypes.isEmpty() {
-            this.ctx.markUnsupported();
+            this.ctx.softError(SemanticErrorType::INVALID_ITERATOR, id,
+                String("The function 'getIdx' of the iterator has to return a pair of the index and the item, but it returns ") + this.printer.getName(pairType, false, true));
             return false;
         }
         parts.itemType = store.get(pairType.id).templateTypes.back();
