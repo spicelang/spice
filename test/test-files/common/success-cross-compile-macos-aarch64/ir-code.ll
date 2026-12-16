@@ -13,7 +13,7 @@ target triple = "arm64-apple-macosx"
 @anon.string.1 = private unnamed_addr constant [7 x i8] c"World!\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #0 {
+define dso_local noundef i32 @main() #0 {
   %stringVec = alloca %struct.Vector, align 8
   %1 = alloca %struct.String, align 8
   %2 = alloca %struct.String, align 8

@@ -10,7 +10,7 @@ source_filename = "source.spice"
 @printf.str.1 = private unnamed_addr constant [10 x i8] c"Item: %d\0A\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #0 {
+define dso_local noundef i32 @main() #0 {
   %1 = alloca %struct.ArrayIterator, align 8
   %item = alloca i32, align 4
   %array = alloca [7 x i32], align 4

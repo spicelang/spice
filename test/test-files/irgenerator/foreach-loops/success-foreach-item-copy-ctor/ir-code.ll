@@ -128,7 +128,7 @@ define internal void @_ZN19ExampleIterableType11getIteratorEv(ptr dead_on_unwind
 }
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #2 {
+define dso_local noundef i32 @main() #2 {
   %eit = alloca %struct.ExampleIterableType, align 8
   %i = alloca i32, align 4
   %1 = alloca %struct.ExampleTypeIterator, align 8
