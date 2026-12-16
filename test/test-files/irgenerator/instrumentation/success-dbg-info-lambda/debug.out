@@ -13,7 +13,7 @@ Find the GDB manual and other documentation resources online at:
 
 For help, type "help".
 Type "apropos word" to search for commands related to "word"...
-Reading symbols from ./test-tmp/instrumentation_successDbgInfoLambda/source...
+Reading symbols from /home/user/spice/build/test-tmp/tests/IRGeneratorTests/instrumentation_successDbgInfoLambda/source...
 Breakpoint 1: file ./test-files/irgenerator/instrumentation/success-dbg-info-lambda/source.spice, line 4.
 Breakpoint 2: file ./test-files/irgenerator/instrumentation/success-dbg-info-lambda/source.spice, line 12.
 Breakpoint 3: file ./test-files/irgenerator/instrumentation/success-dbg-info-lambda/source.spice, line 19.
@@ -63,4 +63,4 @@ Doubled twice: 64
 Is even: 1
 Counter after reset: 0
 Counter via ptr: 0
-[Inferior 1 (process 1129419) exited normally]
+[Inferior 1 (process 16241) exited normally]

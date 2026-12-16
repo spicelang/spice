@@ -27,8 +27,7 @@ The compiler gets a general mechanism and hard-codes no std type: **a struct fie
 comparable to a member of a C++ union, which `std::optional` is built on. The implicit members and the preambles neither
 construct, copy nor destruct such a field. The struct manages it itself.
 
-`Result` and `Optional` adopt the mechanism after cutover (phase 9), once a stage0 compiler supports it (see
-[Adoption](#adoption)). Until then the issue stays open. The mechanism and its tests live in `src/`. The legacy compiler, which was replaced at the cutover, never had them.
+`Result` and `Optional` adopt the mechanism (see [Adoption](#adoption)), which closes the issue. The mechanism and its tests live in `src/`. The legacy compiler, which was replaced at the cutover, never had them.
 
 ## Syntax
 
@@ -173,12 +172,14 @@ public p Result.dtor() {
 }
 ```
 
-This is the shape, not the final code: the exact `isErr` test and the move semantics of `unwrapAndMove` are part of the
-std change. The stage0 compiler cannot parse the attribute on a field, so the std keeps its current definition until a
-stage0 compiler that supports it is the pinned one. That is after cutover, when stage0 is a release of the new compiler
-(phase 9), and the issue is closed with that change. Until then, the four reproducers of #1812
-(a failed result, its copy, an empty optional and the release-build heap case) are covered by test cases with a
-user-defined `Slot<T>` and `Buffer`.
+**Done in the std** (issue #1812, after the bump of stage0 to 0.31.0). The final code differs from the shape above in a few places:
+
+- A payload that the struct has not constructed yet is built in place with `__placement_new<T>(&this.data, ...)` and not assigned, because the assignment
+  runs a user-defined `operator=` of the payload type (like the one of `Vector`), which destructs the old value that is not there.
+- A `heap` payload is freed by the destructor (the generated destructor did that for a plain field) and transferred by the copy constructor
+  (`sMove` of the source, as the implicit copy constructor of a struct with a `heap` field does), so that exactly one holder frees it.
+- `Optional.clear()` destructs the payload, and `Optional.set()` clears first, because an assignment to a manual field never destructs the old value.
+- There is no move constructor: a move falls back to the declared copy constructor.
 
 ## Tests of 5j.5
 
@@ -190,12 +191,12 @@ user-defined `Slot<T>` and `Buffer`.
   also in a debug build.
 - Case `typechecker/structs/success-manual-field-lifetime`: a `Slot` with a manual `Tracked` payload that has no
   constructor without arguments, a declared copy constructor and destructor. It compiles and runs, and its `cout.out` is its output.
-- The four reproducers of #1812 with `Result` and `Optional` themselves wait for the adoption in the std (see above).
+- The four reproducers of #1812 with `Result` and `Optional` themselves: `std/runtime/result-owning-payload-lifetime` and `std/data/optional-owning-payload-lifetime`, and `typechecker/structs/success-optional-without-default-ctor-payload` (the former `error-field-not-constructed-optional`).
 - The SIR dump of the corpus was unchanged when the mechanism landed (checked with the differential harness, which was removed at the cutover).
 
-## Interim check until the std adopts the attribute
+## Check for constructors that leave a generic payload unconstructed
 
-Until `Result` and `Optional` can use the attribute (the pinned stage0 cannot parse it), the compiler rejects the problem at its source (issue #1812): a
+The compiler rejects the problem at its source (issue #1812): a
 constructor has to construct every field whose declared type is a template parameter of the struct, if that type has a destructor or a copy constructor that is not
 trivial and no constructor that can be called without arguments (`Struct field not constructed`). The constructor constructs the field with an assignment to it or
 with a call of one of its constructors. The check ignores constructors that delegate to another constructor and constructors that call a method of the struct or pass

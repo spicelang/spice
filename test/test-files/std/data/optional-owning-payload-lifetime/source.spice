@@ -1,0 +1,77 @@
+import "std/data/optional";
+
+// An optional only owns its payload while it is present. An empty optional neither destructs nor copies the payload that it never constructed (#1812)
+
+int LIVE = 0;
+
+// Owns a heap block and has no constructor without arguments
+public type Buffer struct {
+    heap byte* bytes
+}
+
+public p Buffer.ctor(unsigned long size) {
+    Result<heap byte*> allocResult = sAlloc(size);
+    this.bytes = allocResult.unwrapAndMove();
+    LIVE++;
+}
+
+public p Buffer.ctor(const Buffer& other) {
+    Result<heap byte*> allocResult = sAlloc(16ul);
+    this.bytes = allocResult.unwrapAndMove();
+    LIVE++;
+}
+
+public p Buffer.dtor() {
+    sDealloc(this.bytes);
+    LIVE--;
+}
+
+// Leaves non-zero garbage on the stack, so that the uninitialized payloads below would not be nil by accident
+p dirtyStack() {
+    unsigned long[16] noise = [0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful];
+    printf("noise: %lu\n", noise[0]);
+}
+
+p emptyOptional() {
+    Optional<Buffer> empty;
+    printf("empty: present %d, live %d\n", empty.isPresent(), LIVE);
+}
+
+p copyEmptyOptional() {
+    Optional<Buffer> empty;
+    Optional<Buffer> copy = empty;
+    printf("copy of empty: present %d, live %d\n", copy.isPresent(), LIVE);
+}
+
+p presentOptional() {
+    Optional<Buffer> present = Optional<Buffer>(Buffer(16ul));
+    printf("present: present %d\n", present.isPresent());
+    Optional<Buffer> copy = present;
+    printf("copy of present: present %d\n", copy.isPresent());
+    present.clear();
+    printf("cleared: present %d\n", present.isPresent());
+    present.set(Buffer(16ul));
+    present.set(Buffer(16ul));
+    printf("set twice: present %d\n", present.isPresent());
+}
+
+// Copying an optional transfers a heap payload, so that exactly one optional frees it
+p copiedHeapOptional() {
+    Result<heap byte*> allocResult = sAlloc(16ul);
+    Optional<heap byte*> source = Optional<heap byte*>(allocResult.unwrapAndMove());
+    Optional<heap byte*> copy = source;
+    printf("copy of heap: source nil %d, copy nil %d\n", source.get() == nil<heap byte*>, copy.get() == nil<heap byte*>);
+}
+
+f<int> main() {
+    dirtyStack();
+    emptyOptional();
+    printf("live after empty: %d\n", LIVE);
+    dirtyStack();
+    copyEmptyOptional();
+    printf("live after copy of empty: %d\n", LIVE);
+    dirtyStack();
+    presentOptional();
+    printf("live after present: %d\n", LIVE);
+    copiedHeapOptional();
+}

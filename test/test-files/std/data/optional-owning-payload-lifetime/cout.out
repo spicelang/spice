@@ -1,0 +1,13 @@
+noise: 3735928559
+empty: present 0, live 0
+live after empty: 0
+noise: 3735928559
+copy of empty: present 0, live 0
+live after copy of empty: 0
+noise: 3735928559
+present: present 1
+copy of present: present 1
+cleared: present 0
+set twice: present 1
+live after present: 0
+copy of heap: source nil 1, copy nil 0

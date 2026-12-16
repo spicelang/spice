@@ -9,6 +9,8 @@ type T dyn;
  * on the caller side e.g. using the panic builtin.
  */
 public type Result<T> struct {
+    // The payload is only alive while the result holds no error. The result constructs, copies and destructs it by hand
+    #[core.compiler.manualLifetime]
     T data
     Error error
 }
@@ -19,7 +21,10 @@ public type Result<T> struct {
  * @param data Data value to wrap
  */
 public p Result.ctor(const T& data) {
-    this.data = data;
+    // The payload is not constructed yet, so it has to be built in place and not assigned (an assignment may run an operator= on it)
+    unsafe {
+        __placement_new<T>(&this.data, data);
+    }
 }
 
 /**
@@ -29,6 +34,44 @@ public p Result.ctor(const T& data) {
  */
 public p Result.ctor(const Error& error) {
     this.error = error;
+}
+
+/**
+ * Copy-construct a result. The payload is only copied if the other result holds one
+ *
+ * @param other Result to copy from
+ */
+public p Result.ctor(const Result<T>& other) {
+    this.error = other.error;
+    if this.error.isOk() {
+        if __is_heap<T>() {
+            // A heap payload is transferred and not copied, so that the payload has a single owner
+            unsafe {
+                const T& source = other.data;
+                this.data = sMove(cast<heap byte*&>(source));
+            }
+        } else {
+            unsafe {
+                __placement_new<T>(&this.data, other.data);
+            }
+        }
+    }
+}
+
+/**
+ * Destruct the result. The payload is only destructed if the result holds no error
+ */
+public p Result.dtor() {
+    if this.error.isOk() {
+        if __is_heap<T>() {
+            unsafe {
+                T& payload = this.data;
+                sDealloc(cast<heap byte*&>(payload));
+            }
+        } else {
+            sDestruct(this.data);
+        }
+    }
 }
 
 /**

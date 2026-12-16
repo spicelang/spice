@@ -136,8 +136,9 @@ The `Result<T>` builtin type offers the following static functions:
 
 ### Ownership
 
-A `Result<T>` owns the value it wraps. The compiler-generated destructor destructs a struct payload and frees a heap
-payload, so a `Result<heap byte*>` releases its block when it goes out of scope.
+A `Result<T>` owns the value it wraps, as long as it holds no error. Its destructor destructs a struct payload and frees a
+heap payload, so a `Result<heap byte*>` releases its block when it goes out of scope. A failed result never constructs the
+payload, so it neither destructs nor copies it. Copying a result with a heap payload transfers the payload to the copy.
 
 To keep a heap payload alive beyond the result, take it out of the result with `unwrapAndMove`. This nils the payload
 inside the result, which leaves its destructor with nothing to free and makes the caller the single owner of the block:

@@ -43,17 +43,21 @@ function f<Result<int>> run():
             Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
               Const(value=int(3)) : int
           Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int&
-            ErrPropagate(expr=*, cleanups=[3], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            ErrPropagate(expr=*, cleanups=[4], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
               Call(receiver=-, args=[0], callee=f<Result<int>> fallible(), calleeDecl=fallible, sretTemp=-, traceOrigin=false) : Result<int>
+              Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+                TempRef(temp=#1) : Result<int>
               Drop(place=*, dtorFn=p Owner.dtor())
                 TempRef(temp=#0) : Owner
               LifetimeEnd(local=#1)
               LifetimeEnd(local=#2)
-      Block(statements=[1], exitCleanups=[2], locals=[3], isUnsafe=false, closingBrace=~, scopeSpan=~)
+      Block(statements=[1], exitCleanups=[3], locals=[3], isUnsafe=false, closingBrace=~, scopeSpan=~)
         ExprStmt(expr=*)
           Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
             StringLit(stringId="%d\n") : string
             LocalRef(local=#3) : int
+        Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+          TempRef(temp=#1) : Result<int>
         Drop(place=*, dtorFn=p Owner.dtor())
           TempRef(temp=#0) : Owner
         LifetimeEnd(local=#3)
@@ -66,13 +70,17 @@ function f<Result<int>> run():
     LifetimeEnd(local=#1)
     LifetimeEnd(local=#2)
 function main:
-  Block(statements=[3], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+  Block(statements=[3], exitCleanups=[2], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
     Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Result<int>
       Call(receiver=-, args=[0], callee=f<Result<int>> run(), calleeDecl=run, sretTemp=-, traceOrigin=false) : Result<int>
     Assert(cond=*, message="r.isErr()")
       Call(receiver=*, args=[0], callee=f<bool> Result<int>.isErr<int>(), calleeDecl=isErr, sretTemp=-, traceOrigin=false) : bool
         LocalRef(local=#1) : Result<int>
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+    Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
       Const(value=int(0)) : int
+      Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+        LocalRef(local=#1) : Result<int>
       LifetimeEnd(local=#1)
+    Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+      LocalRef(local=#1) : Result<int>
     LifetimeEnd(local=#1)
