@@ -1,6 +1,7 @@
 #![core.compiler.requiresOs]
 
 // Windows version of env_native.spice, picked by the OS suffix. The two files must offer the same symbols.
+// Windows has no unsetenv(): _putenv_s() with an empty value removes the variable.
 
 // Link external functions
 ext f<int> _putenv_s(string /*name*/, string /*value*/);
@@ -14,4 +15,14 @@ ext f<int> _putenv_s(string /*name*/, string /*value*/);
  */
 public f<bool> setNativeEnv(string name, string value) {
     return _putenv_s(name, value) == 0;
+}
+
+/**
+ * Removes an environment variable. Removing a variable that is not set succeeds as well.
+ *
+ * @param name Name of the env variable
+ * @return Successful or not
+ */
+public f<bool> unsetNativeEnv(string name) {
+    return _putenv_s(name, "") == 0;
 }

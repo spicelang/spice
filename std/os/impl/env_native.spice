@@ -1,10 +1,11 @@
 #![core.compiler.requiresOs]
 
-// Setting environment variables for env.spice. Windows has no setenv() and therefore has its own env_native_windows.spice,
-// picked by the OS suffix. The two files must offer the same symbols.
+// Setting and removing environment variables for env.spice. Windows has no setenv() and unsetenv() and therefore has its own
+// env_native_windows.spice, picked by the OS suffix. The two files must offer the same symbols.
 
 // Link external functions
 ext f<int> setenv(string /*name*/, string /*value*/, int /*overwrite*/);
+ext f<int> unsetenv(string /*name*/);
 
 /**
  * Sets the content of an environment variable to the given value. An existing value is overwritten.
@@ -15,4 +16,14 @@ ext f<int> setenv(string /*name*/, string /*value*/, int /*overwrite*/);
  */
 public f<bool> setNativeEnv(string name, string value) {
     return setenv(name, value, 1) == 0;
+}
+
+/**
+ * Removes an environment variable. Removing a variable that is not set succeeds as well.
+ *
+ * @param name Name of the env variable
+ * @return Successful or not
+ */
+public f<bool> unsetNativeEnv(string name) {
+    return unsetenv(name) == 0;
 }
