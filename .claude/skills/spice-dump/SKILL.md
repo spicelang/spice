@@ -81,6 +81,32 @@ $SPICE build --dump-sir --abort-after-dump $SRC
 $SPICE build -O2 -s --target-arch aarch64 --target-os linux --abort-after-dump $SRC
 ```
 
+## Reading the SIR dump
+
+`--dump-sir` prints the SIR in the tree form of `src/sema/dump/sir-text.spice`, which reads like source code. With `--dump-to-files` it writes `<name>-sir.out` to the output dir instead, and the reference file is `sir.out`.
+
+```
+fn f<Test> choose(%cond: bool, %ref: const Test&) {
+  return Ternary(%cond, Test.ctor(), %ref) @{mode=BRANCH, falseCopies, copyCtor=Test.ctor(const Test&)} : Test
+}
+
+fn main() {
+  let %t: Test = default Test.ctor()
+  {
+    let %v: Test = choose(bool,const Test&)(true, ref %t)
+    exit { drop %v via Test.dtor(); end %v }
+  }
+  exit { drop %t via Test.dtor(); end %t }
+}
+```
+
+- Locals are `%name` (`%name.2` for the second local of that name in a body, `%#<id>` for an anonymous one, `%tmp#<id>` for a temporary).
+- A call is `[receiver.]signature(args)`. An argument is `ref`, `copy` or `move` if it is not passed by value.
+- `exit { ... }` lists the cleanups of the scope or the jump that it follows, which run when it is left.
+- A binary operator is `(lhs op[lowering] rhs)`, with `rhsFirst` in the brackets if the right operand is evaluated first.
+- Every node without a form of its own is the generic `Kind(children) @{attribute, name=value}`: a missing optional child is `_` and
+  an attribute is a field that differs from its default, except for `ConvKind` and `BuiltinKind`, which are always written. A position in the source (e.g. the `traceOrigin` span of `ErrPropagate`) is never written. A new field in `sir.def` shows up there after `python tools/gen/generate.py`.
+
 ## Relation to reference tests
 
 The dump filenames above correspond to reference files in

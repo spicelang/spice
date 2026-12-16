@@ -1,351 +1,129 @@
-Module source.spice:
-function p Tracked.ctor(int):
-  Block(statements=[3], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[0]) : int
-        LocalRef(local=#0) : Tracked*
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
-        FieldAccess(base=*, fieldPath=[0]) : int
-          LocalRef(local=#0) : Tracked*
-        LocalRef(local=#1) : int
-    ExprStmt(expr=*)
-      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
-        GlobalRef(global=LIVE) : int
-function p Tracked.dtor():
-  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      IncDec(place=*, opRule=POSTFIX_MINUS_MINUS/DEC, prefix=false) : int
-        GlobalRef(global=LIVE) : int
-function p report(string,int):
-  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[4], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%s: id=%d live=%d\n") : string
-        LocalRef(local=#0) : string
-        LocalRef(local=#1) : int
-        GlobalRef(global=LIVE) : int
-function f<Tracked> localOrTemporary(bool):
-  Block(statements=[3], exitCleanups=[2], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(1)) : int
-    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
-      PrimUnary(operand=*, opRule=PREFIX_NOT/NOT) : bool
-        LocalRef(local=#1) : bool
-      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-        Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
-          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-              Const(value=int(2)) : int
-          Drop(place=*, dtorFn=p Tracked.dtor())
-            LocalRef(local=#2) : Tracked
-          LifetimeEnd(local=#2)
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=#2)
-      LocalRef(local=#2) : Tracked
-      LifetimeEnd(local=#2)
-    Drop(place=*, dtorFn=p Tracked.dtor())
-      LocalRef(local=#2) : Tracked
-    LifetimeEnd(local=#2)
-function f<Tracked> earlyReturnFromForLoop(int):
-  Block(statements=[3], exitCleanups=[2], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(1)) : int
-    For(init=*, cond=*, step=*, body=*, headCleanups=[1])
-      Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : int
-        Const(value=int(0)) : int
-      PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
-        LocalRef(local=#3) : int
-        Const(value=int(3)) : int
-      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
-        LocalRef(local=#3) : int
-      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-        If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
-          PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
-            LocalRef(local=#3) : int
-            LocalRef(local=#1) : int
-          Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-            Return(value=*, cleanups=[3], mode=DIRECT, ctorFn=-, handedLocal=-)
-              CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-                  PrimBinary(lhs=*, rhs=*, opRule=PLUS/IADD, rhsFirst=false) : int
-                    Const(value=int(10)) : int
-                    LocalRef(local=#3) : int
-              LifetimeEnd(local=#3)
-              Drop(place=*, dtorFn=p Tracked.dtor())
-                LocalRef(local=#2) : Tracked
-              LifetimeEnd(local=#2)
-      LifetimeEnd(local=#3)
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=#2)
-      LocalRef(local=#2) : Tracked
-      LifetimeEnd(local=#2)
-    Drop(place=*, dtorFn=p Tracked.dtor())
-      LocalRef(local=#2) : Tracked
-    LifetimeEnd(local=#2)
-function f<Tracked> oneOfTwoLocals(bool):
-  Block(statements=[4], exitCleanups=[4], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(1)) : int
-    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : Tracked
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(2)) : int
-    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
-      LocalRef(local=#1) : bool
-      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-        Return(value=*, cleanups=[3], mode=DIRECT, ctorFn=-, handedLocal=#2)
-          LocalRef(local=#2) : Tracked
-          Drop(place=*, dtorFn=p Tracked.dtor())
-            LocalRef(local=#3) : Tracked
-          LifetimeEnd(local=#2)
-          LifetimeEnd(local=#3)
-    Return(value=*, cleanups=[3], mode=DIRECT, ctorFn=-, handedLocal=#3)
-      LocalRef(local=#3) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#2) : Tracked
-      LifetimeEnd(local=#2)
-      LifetimeEnd(local=#3)
-    Drop(place=*, dtorFn=p Tracked.dtor())
-      LocalRef(local=#3) : Tracked
-    Drop(place=*, dtorFn=p Tracked.dtor())
-      LocalRef(local=#2) : Tracked
-    LifetimeEnd(local=#2)
-    LifetimeEnd(local=#3)
-function f<Tracked> localOfLoopBody(int):
-  Block(statements=[3], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : int
-      Const(value=int(0)) : int
-    While(cond=*, body=*)
-      PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
-        LocalRef(local=#2) : int
-        Const(value=int(10)) : int
-      Block(statements=[3], exitCleanups=[2], locals=[3], isUnsafe=false, closingBrace=~, scopeSpan=~)
-        Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : Tracked
-          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-              LocalRef(local=#2) : int
-        If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
-          PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
-            LocalRef(local=#2) : int
-            LocalRef(local=#1) : int
-          Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-            Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=#3)
-              LocalRef(local=#3) : Tracked
-              LifetimeEnd(local=#3)
-              LifetimeEnd(local=#2)
-        ExprStmt(expr=*)
-          IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
-            LocalRef(local=#2) : int
-        Drop(place=*, dtorFn=p Tracked.dtor())
-          LocalRef(local=#3) : Tracked
-        LifetimeEnd(local=#3)
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(-1)) : int
-      LifetimeEnd(local=#2)
-    LifetimeEnd(local=#2)
-function main:
-  Block(statements=[13], exitCleanups=[1], locals=[0, 10], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Block(statements=[2], exitCleanups=[2], locals=[1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> localOrTemporary(bool), calleeDecl=localOrTemporary, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=true) : bool
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="localOrTemporary(true)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#1) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#1) : Tracked
-      LifetimeEnd(local=#1)
-    Block(statements=[2], exitCleanups=[2], locals=[2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> localOrTemporary(bool), calleeDecl=localOrTemporary, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=false) : bool
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="localOrTemporary(false)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#2) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#2) : Tracked
-      LifetimeEnd(local=#2)
-    Block(statements=[2], exitCleanups=[2], locals=[3], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> earlyReturnFromForLoop(int), calleeDecl=earlyReturnFromForLoop, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(0)) : int
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="earlyReturnFromForLoop(0)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#3) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#3) : Tracked
-      LifetimeEnd(local=#3)
-    Block(statements=[2], exitCleanups=[2], locals=[4], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> earlyReturnFromForLoop(int), calleeDecl=earlyReturnFromForLoop, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(2)) : int
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="earlyReturnFromForLoop(2)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#4) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#4) : Tracked
-      LifetimeEnd(local=#4)
-    Block(statements=[2], exitCleanups=[2], locals=[5], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#5, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> earlyReturnFromForLoop(int), calleeDecl=earlyReturnFromForLoop, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(3)) : int
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="earlyReturnFromForLoop(3)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#5) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#5) : Tracked
-      LifetimeEnd(local=#5)
-    Block(statements=[2], exitCleanups=[2], locals=[6], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#6, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> oneOfTwoLocals(bool), calleeDecl=oneOfTwoLocals, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=true) : bool
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="oneOfTwoLocals(true)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#6) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#6) : Tracked
-      LifetimeEnd(local=#6)
-    Block(statements=[2], exitCleanups=[2], locals=[7], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#7, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> oneOfTwoLocals(bool), calleeDecl=oneOfTwoLocals, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=false) : bool
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="oneOfTwoLocals(false)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#7) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#7) : Tracked
-      LifetimeEnd(local=#7)
-    Block(statements=[2], exitCleanups=[2], locals=[8], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#8, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> localOfLoopBody(int), calleeDecl=localOfLoopBody, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(0)) : int
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="localOfLoopBody(0)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#8) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#8) : Tracked
-      LifetimeEnd(local=#8)
-    Block(statements=[2], exitCleanups=[2], locals=[9], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#9, kind=DIRECT, ctorFn=-) : Tracked
-        Call(receiver=-, args=[1], callee=f<Tracked> localOfLoopBody(int), calleeDecl=localOfLoopBody, sretTemp=-, traceOrigin=false) : Tracked
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            Const(value=int(3)) : int
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="localOfLoopBody(3)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#9) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#9) : Tracked
-      LifetimeEnd(local=#9)
-    Decl(init=*, args=[0], local=#10, kind=DIRECT, ctorFn=-) : f<Tracked>(bool)
-      Lambda(captures=[0], body=lambda 0) : f<Tracked>(bool)
-    Block(statements=[2], exitCleanups=[2], locals=[11], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#11, kind=DIRECT, ctorFn=-) : Tracked
-        FnPtrCall(callee=*, args=[1]) : Tracked
-          LocalRef(local=#10) : f<Tracked>(bool)
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=true) : bool
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="lambda(true)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#11) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#11) : Tracked
-      LifetimeEnd(local=#11)
-    Block(statements=[2], exitCleanups=[2], locals=[12], isUnsafe=false, closingBrace=~, scopeSpan=~)
-      Decl(init=*, args=[0], local=#12, kind=DIRECT, ctorFn=-) : Tracked
-        FnPtrCall(callee=*, args=[1]) : Tracked
-          LocalRef(local=#10) : f<Tracked>(bool)
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-            Const(value=false) : bool
-      ExprStmt(expr=*)
-        Call(receiver=-, args=[2], callee=p report(string,int), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="lambda(false)") : string
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-            FieldAccess(base=*, fieldPath=[0]) : int
-              LocalRef(local=#12) : Tracked
-      Drop(place=*, dtorFn=p Tracked.dtor())
-        LocalRef(local=#12) : Tracked
-      LifetimeEnd(local=#12)
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="end: live=%d\n") : string
-        GlobalRef(global=LIVE) : int
-    LifetimeEnd(local=#10)
-lambda 0:
-  Block(statements=[3], exitCleanups=[2], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
-      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-          Const(value=int(1)) : int
-    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
-      PrimUnary(operand=*, opRule=PREFIX_NOT/NOT) : bool
-        LocalRef(local=#1) : bool
-      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
-        Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
-          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
-            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
-              Const(value=int(2)) : int
-          Drop(place=*, dtorFn=p Tracked.dtor())
-            LocalRef(local=#2) : Tracked
-          LifetimeEnd(local=#2)
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=#2)
-      LocalRef(local=#2) : Tracked
-      LifetimeEnd(local=#2)
-    Drop(place=*, dtorFn=p Tracked.dtor())
-      LocalRef(local=#2) : Tracked
-    LifetimeEnd(local=#2)
+module source.spice
+
+fn p Tracked.ctor(%id: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %id
+  @LIVE++[INC]
+}
+
+fn p Tracked.dtor() {
+  @LIVE--[DEC]
+}
+
+fn p report(%name: string, %id: int) {
+  Builtin("%s: id=%d live=%d\n", %name, %id, @LIVE) @{kind=PRINTF} : int
+}
+
+fn f<Tracked> localOrTemporary(%returnLocal: bool) {
+  let %local: Tracked = Tracked.ctor(int)(int(1))
+  if (![NOT] %returnLocal) {
+    return Tracked.ctor(int)(int(2)) exit { drop %local via Tracked.dtor(); end %local }
+  }
+  return %local @{handedLocal=%local} exit { end %local }
+  exit { drop %local via Tracked.dtor(); end %local }
+}
+
+fn f<Tracked> earlyReturnFromForLoop(%match: int) {
+  let %local: Tracked = Tracked.ctor(int)(int(1))
+  for let %i: int = int(0); (%i <[ICMP_LT, rhsFirst] int(3)); %i++[INC] {
+    if (%i ==[ICMP_EQ, rhsFirst] %match) {
+      return Tracked.ctor(int)((int(10) +[IADD] %i)) exit { end %i; drop %local via Tracked.dtor(); end %local }
+    }
+  } exit { end %i }
+  return %local @{handedLocal=%local} exit { end %local }
+  exit { drop %local via Tracked.dtor(); end %local }
+}
+
+fn f<Tracked> oneOfTwoLocals(%returnFirst: bool) {
+  let %first: Tracked = Tracked.ctor(int)(int(1))
+  let %second: Tracked = Tracked.ctor(int)(int(2))
+  if %returnFirst {
+    return %first @{handedLocal=%first} exit { drop %second via Tracked.dtor(); end %first; end %second }
+  }
+  return %second @{handedLocal=%second} exit { drop %first via Tracked.dtor(); end %first; end %second }
+  exit { drop %second via Tracked.dtor(); drop %first via Tracked.dtor(); end %first; end %second }
+}
+
+fn f<Tracked> localOfLoopBody(%rounds: int) {
+  let %round: int = int(0)
+  while (%round <[ICMP_LT, rhsFirst] int(10)) {
+    let %local: Tracked = Tracked.ctor(int)(%round)
+    if (%round ==[ICMP_EQ, rhsFirst] %rounds) {
+      return %local @{handedLocal=%local} exit { end %local; end %round }
+    }
+    %round++[INC]
+    exit { drop %local via Tracked.dtor(); end %local }
+  }
+  return Tracked.ctor(int)(int(-1)) exit { end %round }
+  exit { end %round }
+}
+
+fn main() {
+  {
+    let %returned: Tracked = localOrTemporary(bool)(true)
+    report(string,int)("localOrTemporary(true)", %returned.#0)
+    exit { drop %returned via Tracked.dtor(); end %returned }
+  }
+  {
+    let %returned.2: Tracked = localOrTemporary(bool)(false)
+    report(string,int)("localOrTemporary(false)", %returned.2.#0)
+    exit { drop %returned.2 via Tracked.dtor(); end %returned.2 }
+  }
+  {
+    let %returned.3: Tracked = earlyReturnFromForLoop(int)(int(0))
+    report(string,int)("earlyReturnFromForLoop(0)", %returned.3.#0)
+    exit { drop %returned.3 via Tracked.dtor(); end %returned.3 }
+  }
+  {
+    let %returned.4: Tracked = earlyReturnFromForLoop(int)(int(2))
+    report(string,int)("earlyReturnFromForLoop(2)", %returned.4.#0)
+    exit { drop %returned.4 via Tracked.dtor(); end %returned.4 }
+  }
+  {
+    let %returned.5: Tracked = earlyReturnFromForLoop(int)(int(3))
+    report(string,int)("earlyReturnFromForLoop(3)", %returned.5.#0)
+    exit { drop %returned.5 via Tracked.dtor(); end %returned.5 }
+  }
+  {
+    let %returned.6: Tracked = oneOfTwoLocals(bool)(true)
+    report(string,int)("oneOfTwoLocals(true)", %returned.6.#0)
+    exit { drop %returned.6 via Tracked.dtor(); end %returned.6 }
+  }
+  {
+    let %returned.7: Tracked = oneOfTwoLocals(bool)(false)
+    report(string,int)("oneOfTwoLocals(false)", %returned.7.#0)
+    exit { drop %returned.7 via Tracked.dtor(); end %returned.7 }
+  }
+  {
+    let %returned.8: Tracked = localOfLoopBody(int)(int(0))
+    report(string,int)("localOfLoopBody(0)", %returned.8.#0)
+    exit { drop %returned.8 via Tracked.dtor(); end %returned.8 }
+  }
+  {
+    let %returned.9: Tracked = localOfLoopBody(int)(int(3))
+    report(string,int)("localOfLoopBody(3)", %returned.9.#0)
+    exit { drop %returned.9 via Tracked.dtor(); end %returned.9 }
+  }
+  let %lambda: f<Tracked>(bool) = Lambda() @{body=lambda 0} : f<Tracked>(bool)
+  {
+    let %returned.10: Tracked = FnPtrCall(%lambda, [true]) : Tracked
+    report(string,int)("lambda(true)", %returned.10.#0)
+    exit { drop %returned.10 via Tracked.dtor(); end %returned.10 }
+  }
+  {
+    let %returned.11: Tracked = FnPtrCall(%lambda, [false]) : Tracked
+    report(string,int)("lambda(false)", %returned.11.#0)
+    exit { drop %returned.11 via Tracked.dtor(); end %returned.11 }
+  }
+  Builtin("end: live=%d\n", @LIVE) @{kind=PRINTF} : int
+  exit { end %lambda }
+}
+
+lambda 0(%returnLocal: bool) {
+  let %local: Tracked = Tracked.ctor(int)(int(1))
+  if (![NOT] %returnLocal) {
+    return Tracked.ctor(int)(int(2)) exit { drop %local via Tracked.dtor(); end %local }
+  }
+  return %local @{handedLocal=%local} exit { end %local }
+  exit { drop %local via Tracked.dtor(); end %local }
+}

@@ -1,34 +1,16 @@
-Module source.spice:
-function main:
-  Block(statements=[6], exitCleanups=[3], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=-, args=[0], local=#1, kind=ZERO, ctorFn=-) : Flag<int>
-    Decl(init=-, args=[0], local=#2, kind=ZERO, ctorFn=-) : Flag<int**********>
-    ExprStmt(expr=*)
-      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d %d\n") : string
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#1) : Flag<int>
-        UnionFieldAccess(base=*, fieldIndex=#0, tagCheck=true) : bool
-          LocalRef(local=#2) : Flag<int**********>
-    Decl(init=-, args=[0], local=#3, kind=DEFAULT, ctorFn=p Marker<int*********>.ctor<int*********>()) : Marker<int*********>
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        FieldAccess(base=*, fieldPath=[0]) : bool
-          LocalRef(local=#3) : Marker<int*********>
-    Return(value=*, cleanups=[3], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(0)) : int
-      LifetimeEnd(local=#1)
-      LifetimeEnd(local=#2)
-      LifetimeEnd(local=#3)
-    LifetimeEnd(local=#1)
-    LifetimeEnd(local=#2)
-    LifetimeEnd(local=#3)
-function p Marker<int*********>.ctor<int*********>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Marker<int*********>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int*********
-        LocalRef(local=#0) : Marker<int*********>*
+module source.spice
+
+fn main() {
+  let %shallow: Flag<int> = zero
+  let %deep: Flag<int**********> = zero
+  Builtin("%d %d\n", UnionFieldAccess(%shallow) @{fieldIndex=#0, tagCheck} : bool, UnionFieldAccess(%deep) @{fieldIndex=#0, tagCheck} : bool) @{kind=PRINTF} : int
+  let %marker: Marker<int*********> = default Marker<int*********>.ctor<int*********>()
+  Builtin("%d\n", %marker.#0) @{kind=PRINTF} : int
+  return int(0) exit { end %shallow; end %deep; end %marker }
+  exit { end %shallow; end %deep; end %marker }
+}
+
+fn p Marker<int*********>.ctor<int*********>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}

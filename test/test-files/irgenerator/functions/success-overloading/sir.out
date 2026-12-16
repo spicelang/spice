@@ -1,31 +1,18 @@
-Module source.spice:
-function f<int> testFunc():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="Test func 1\n") : string
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(1)) : int
-function f<int> testFunc(string):
-  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="Test func 2: %s\n") : string
-        LocalRef(local=#1) : string
-    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(2)) : int
-function main:
-  Block(statements=[3], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : int
-      Call(receiver=-, args=[0], callee=f<int> testFunc(), calleeDecl=testFunc, sretTemp=-, traceOrigin=false) : int
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="Result: %d\n") : string
-        LocalRef(local=#1) : int
-    ExprStmt(expr=*)
-      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
-        LocalRef(local=#1) : int
-        Call(receiver=-, args=[1], callee=f<int> testFunc(string), calleeDecl=testFunc, sretTemp=-, traceOrigin=false) : int
-          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
-            StringLit(stringId="param value") : string
-    LifetimeEnd(local=#1)
+module source.spice
+
+fn f<int> testFunc() {
+  Builtin("Test func 1\n") @{kind=PRINTF} : int
+  return int(1)
+}
+
+fn f<int> testFunc(%param: string) {
+  Builtin("Test func 2: %s\n", %param) @{kind=PRINTF} : int
+  return int(2)
+}
+
+fn main() {
+  let %res: int = testFunc()
+  Builtin("Result: %d\n", %res) @{kind=PRINTF} : int
+  %res = testFunc(string)("param value")
+  exit { end %res }
+}

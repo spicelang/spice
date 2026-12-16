@@ -1,0 +1,703 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/stringstream";
+import "std/type/types";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-attrs";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-names";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-store";
+
+// The tree form of the SIR, which the dump writes. It reads like source code: the statements are lines with the blocks in braces, the children of an expression are
+// written inline and the locals by their name (`%name`). //
+//   let %t: Test = default Test.ctor()                          Decl: the kind of the initialization is a keyword
+//   {                                                           Block
+//     let %v: Test = choose(bool,const Test&)(true, ref %t)     Call: the callee with its signature, then the arguments (`ref`, `copy`, `move`)
+//     exit { drop %v via Test.dtor(); end %v }                  The cleanups of the scope, which run when it is left
+//   }
+//
+// Every node that has no form of its own is written generically: `Kind(child, child, [list]) @{attribute, name=value}`. A missing optional child is `_`. The attributes are the
+// fields that are no children and differ from their default (`printSirAttrsTo`), so a field that is added to the definition shows up without a change here. A form of
+// its own names the fields that it writes itself, which the attributes leave out. The cleanups of a node follow it as ` exit { ... }`.
+
+/**
+ * Writes the nodes of one body in the tree form. The names are the ones of the body that is written, `ISirNames.getLocalName` knows its locals
+ */
+public type SirTextWriter struct {
+    ISirNames* names
+    const SirBody* body
+    const SirStore* store
+    Vector<SirBodyId>* lambdas // The lambdas that the nodes create, in the order of the nodes. The dumper writes their bodies after the one that creates them
+    unsigned int depth // The depth of the line that is written, for the closing brace of a block
+}
+
+/**
+ * @param names The names of the entities and of the locals of the body
+ * @param body The body to write, which must outlive the writer
+ * @param lambdas Receives the bodies of the lambdas that the nodes create, in the order of the nodes
+ */
+public p SirTextWriter.ctor(ISirNames* names, const SirBody* body, Vector<SirBodyId>* lambdas) {
+    this.names = names;
+    this.body = body;
+    this.store = &body.store;
+    this.lambdas = lambdas;
+    this.depth = 0u;
+}
+
+/**
+ * Writes the statements of the root block of the body, one level of indentation in
+ *
+ * @param out Stream to write to
+ * @param baseDepth The depth of the lines of the function that holds the body
+ */
+public p SirTextWriter.writeRoot(StringStream& out, unsigned int baseDepth) {
+    this.depth = baseDepth;
+    this.writeBlockContents(out, this.body.root);
+}
+
+// Text helpers
+
+p SirTextWriter.writeIndent(StringStream& out) {
+    for unsigned int i = 0u; i < this.depth; i++ {
+        out << "  ";
+    }
+}
+
+p SirTextWriter.writeType(StringStream& out, const QualType& qualType) {
+    if isTypeId(qualType.id) {
+        out << this.names.getTypeText(qualType);
+    } else {
+        out << "?";
+    }
+}
+
+p SirTextWriter.writeFunction(StringStream& out, FunctionInstanceId id) {
+    if id.index == UINT_MAX_VALUE {
+        out << "-";
+    } else {
+        out << this.names.getFunctionName(id);
+    }
+}
+
+// The attributes of the node that the text of its form does not show, ` @{a, b=c}`. `skip` names the fields that the form writes itself
+p SirTextWriter.writeAttrs(StringStream& out, SirId id, const String& skip) {
+    printSirAttrsTo(out, this.names, *this.store, id, skip);
+}
+
+// ` exit { a; b }`, nothing for no cleanups
+p SirTextWriter.writeExitSuffix(StringStream& out, const SirRange& cleanups) {
+    if cleanups.count == 0u {
+        return;
+    }
+    out << " exit ";
+    this.writeCleanups(out, cleanups);
+}
+
+// `{ drop %a via A.dtor(); end %a }`
+p SirTextWriter.writeCleanups(StringStream& out, const SirRange& cleanups) {
+    out << "{ ";
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        if i > 0u {
+            out << "; ";
+        }
+        this.writeCleanup(out, this.store.getChild(cleanups, i));
+    }
+    out << " }";
+}
+
+p SirTextWriter.writeCleanup(StringStream& out, SirId id) {
+    switch this.store.getKind(id) {
+        case SirKind::DROP: {
+            const DropNode& node = this.store.getDrop(id);
+            out << "drop ";
+            this.writeExpr(out, node.place);
+            if node.dtorFn.index != UINT_MAX_VALUE {
+                out << " via ";
+                this.writeFunction(out, node.dtorFn);
+            }
+        }
+        case SirKind::FREE: {
+            out << "free ";
+            this.writeExpr(out, this.store.getFree(id).heapPlace);
+        }
+        case SirKind::LIFETIME_END: {
+            out << "end " << this.names.getLocalName(this.store.getLifetimeEnd(id).local);
+        }
+        default: { this.writeExpr(out, id); }
+    }
+}
+
+// Expressions
+
+// The kinds whose type the text of the node does not show: the one of a cast, a literal, a builtin, ... is a decision of the checker
+f<bool> showsType(SirKind kind) {
+    switch kind {
+        case SirKind::CAST: { return true; }
+        case SirKind::NIL: { return true; }
+        case SirKind::ARRAY_LIT: { return true; }
+        case SirKind::STRUCT_LIT: { return true; }
+        case SirKind::TERNARY: { return true; }
+        case SirKind::UNION_FIELD_ACCESS: { return true; }
+        case SirKind::FN_PTR_CALL: { return true; }
+        case SirKind::NEW_CALL: { return true; }
+        case SirKind::BUILTIN: { return true; }
+        case SirKind::INLINE_ASM: { return true; }
+        case SirKind::ERR_PROPAGATE: { return true; }
+        case SirKind::LAMBDA: { return true; }
+        default: { return false; }
+    }
+}
+
+// The symbol of an operator of the rule table, empty for one without
+f<String> getOperatorSymbol(const String& op) {
+    if op == "ASSIGN" { return String("="); }
+    if op == "PLUS_EQUAL" { return String("+="); }
+    if op == "MINUS_EQUAL" { return String("-="); }
+    if op == "MUL_EQUAL" { return String("*="); }
+    if op == "DIV_EQUAL" { return String("/="); }
+    if op == "REM_EQUAL" { return String("%="); }
+    if op == "SHL_EQUAL" { return String("<<="); }
+    if op == "SHR_EQUAL" { return String(">>="); }
+    if op == "AND_EQUAL" { return String("&="); }
+    if op == "OR_EQUAL" { return String("|="); }
+    if op == "XOR_EQUAL" { return String("^="); }
+    if op == "LOGICAL_OR" { return String("||"); }
+    if op == "LOGICAL_AND" { return String("&&"); }
+    if op == "BITWISE_OR" { return String("|"); }
+    if op == "BITWISE_XOR" { return String("^"); }
+    if op == "BITWISE_AND" { return String("&"); }
+    if op == "EQUAL" { return String("=="); }
+    if op == "NOT_EQUAL" { return String("!="); }
+    if op == "LESS" { return String("<"); }
+    if op == "GREATER" { return String(">"); }
+    if op == "LESS_EQUAL" { return String("<="); }
+    if op == "GREATER_EQUAL" { return String(">="); }
+    if op == "SHIFT_LEFT" { return String("<<"); }
+    if op == "SHIFT_RIGHT" { return String(">>"); }
+    if op == "PLUS" { return String("+"); }
+    if op == "MINUS" { return String("-"); }
+    if op == "MUL" { return String("*"); }
+    if op == "DIV" { return String("/"); }
+    if op == "REM" { return String("%"); }
+    if op == "PREFIX_MINUS" { return String("-"); }
+    if op == "PREFIX_NOT" { return String("!"); }
+    if op == "PREFIX_BITWISE_NOT" { return String("~"); }
+    if op == "PREFIX_PLUS_PLUS" || op == "POSTFIX_PLUS_PLUS" { return String("++"); }
+    if op == "PREFIX_MINUS_MINUS" || op == "POSTFIX_MINUS_MINUS" { return String("--"); }
+    return String();
+}
+
+// An operator of the rule table, written `symbol[lowering]`: `+[IADD]`, and `symbol[lowering, rhsFirst]` if the right operand is evaluated first
+p SirTextWriter.writeOperator(StringStream& out, OpRuleId rule, bool rhsFirst = false) {
+    const String text = this.names.getOpRuleName(rule);
+    const long slash = text.find('/');
+    if slash > 0l {
+        const String symbol = getOperatorSymbol(text.getSubstring(0, slash));
+        if symbol.getLength() > 0ul {
+            out << symbol << "[" << text.getSubstring(slash + 1l) << (rhsFirst ? ", rhsFirst" : "") << "]";
+            return;
+        }
+    }
+    out << text;
+}
+
+f<bool> SirTextWriter.hasOperator(OpRuleId rule) {
+    if rule.index == UINT_MAX_VALUE {
+        return false;
+    }
+    const String text = this.names.getOpRuleName(rule);
+    const long slash = text.find('/');
+    return slash > 0l && getOperatorSymbol(text.getSubstring(0, slash)).getLength() > 0ul;
+}
+
+// The operand of a postfix form (`base.field`, `base[i]`, `recv.f()`, `place++`): an expression that binds weaker than the postfix is grouped, `(*%grid)[%i]`
+p SirTextWriter.writeBase(StringStream& out, SirId id) {
+    bool group = false;
+    switch this.store.getKind(id) {
+        case SirKind::DEREF: { group = true; }
+        case SirKind::ADDR_OF: { group = true; }
+        case SirKind::INC_DEC: { group = true; }
+        case SirKind::ASSIGN: { group = true; }
+        default: {}
+    }
+    if group {
+        out << "(";
+    }
+    this.writeExpr(out, id);
+    if group {
+        out << ")";
+    }
+}
+
+p SirTextWriter.writeList(StringStream& out, const SirRange& range) {
+    for unsigned int i = 0u; i < range.count; i++ {
+        if i > 0u {
+            out << ", ";
+        }
+        this.writeExpr(out, this.store.getChild(range, i));
+    }
+}
+
+// The arguments of a call in parentheses after the signature of the callee: `f(int)(1)`. A call without arguments has none, the signature `f()` is the call
+p SirTextWriter.writeArgs(StringStream& out, const SirRange& args) {
+    if args.count == 0u {
+        return;
+    }
+    out << "(";
+    this.writeList(out, args);
+    out << ")";
+}
+
+// `[recv.]callee(args)`
+p SirTextWriter.writeCall(StringStream& out, SirId id) {
+    const CallNode& node = this.store.getCall(id);
+    if isSirId(node.receiver) {
+        this.writeBase(out, node.receiver);
+        out << ".";
+    }
+    if node.callee.index != UINT_MAX_VALUE {
+        out << this.names.getFunctionName(node.callee);
+    } else if node.calleeDecl.index != UINT_MAX_VALUE {
+        // An external function has a declaration, but no instance
+        out << this.names.getDeclName(node.calleeDecl);
+    } else {
+        out << "?";
+    }
+    this.writeArgs(out, node.args);
+    this.writeAttrs(out, id, String(" callee calleeDecl "));
+}
+
+p SirTextWriter.writeCtorCall(StringStream& out, SirId id) {
+    const CtorCallNode& node = this.store.getCtorCall(id);
+    if isSirId(node.targetPlace) {
+        this.writeBase(out, node.targetPlace);
+        out << ".";
+    }
+    this.writeFunction(out, node.ctorFn);
+    this.writeArgs(out, node.args);
+    this.writeAttrs(out, id, String(" ctorFn "));
+}
+
+// An argument: how it is passed, then the expression
+p SirTextWriter.writeArg(StringStream& out, SirId id) {
+    const ArgNode& node = this.store.getArg(id);
+    switch node.passing {
+        case ArgPassing::BY_REF: { out << "ref "; }
+        case ArgPassing::BY_COPY: { out << "copy "; }
+        case ArgPassing::BY_MOVE: { out << "move "; }
+        default: {}
+    }
+    this.writeExpr(out, node.expr);
+    if node.ctorFn.index != UINT_MAX_VALUE {
+        out << " via ";
+        this.writeFunction(out, node.ctorFn);
+    }
+    this.writeAttrs(out, id, String(" passing ctorFn "));
+}
+
+// The list of the cleanups of a node, which the form writes as ` exit { ... }` after the node
+f<bool> isCleanupSlot(const SirSlot& slot) {
+    return slot.kind == SirSlotKind::LIST && String(slot.name).endsWith("leanups");
+}
+
+p SirTextWriter.writeGeneric(StringStream& out, SirId id) {
+    const SirKind kind = this.store.getKind(id);
+    if kind == SirKind::LAMBDA {
+        this.lambdas.pushBack(this.store.getLambda(id).body);
+    }
+    out << getSirKindName(kind);
+    Vector<SirSlot> slots;
+    collectSirSlots(*this.store, id, slots);
+    SirRange cleanups;
+    bool open = false;
+    unsigned int shown = 0u;
+    for unsigned long i = 0ul; i < slots.getSize(); i++ {
+        if !isCleanupSlot(slots.get(i)) {
+            shown++;
+        }
+    }
+    for unsigned long i = 0ul; i < slots.getSize(); i++ {
+        const SirSlot& slot = slots.get(i);
+        if isCleanupSlot(slot) {
+            cleanups = slot.range;
+            continue;
+        }
+        out << (open ? ", " : "(");
+        open = true;
+        if slot.kind == SirSlotKind::LIST {
+            // The only list of a node is written without brackets: `Builtin(a, b)`
+            out << (shown == 1u ? "" : "[");
+            this.writeList(out, slot.range);
+            out << (shown == 1u ? "" : "]");
+        } else if isSirId(slot.child) {
+            this.writeExpr(out, slot.child);
+        } else {
+            out << "_";
+        }
+    }
+    if open {
+        out << ")";
+    }
+    this.writeAttrs(out, id, String(""));
+    if showsType(kind) {
+        out << " : ";
+        this.writeType(out, getSirHeader(*this.store, id).valueType);
+    }
+    this.writeExitSuffix(out, cleanups);
+}
+
+p SirTextWriter.writeExpr(StringStream& out, SirId id) {
+    if !isSirId(id) {
+        out << "_";
+        return;
+    }
+    switch this.store.getKind(id) {
+        case SirKind::LOCAL_REF: {
+            out << this.names.getLocalName(this.store.getLocalRef(id).local);
+            this.writeAttrs(out, id, String(" local "));
+        }
+        case SirKind::GLOBAL_REF: {
+            out << "@" << this.names.getDeclName(this.store.getGlobalRef(id).global);
+            this.writeAttrs(out, id, String(" global "));
+        }
+        case SirKind::CAPTURE_REF: {
+            out << "%capture#" << toString(cast<long>(this.store.getCaptureRef(id).index));
+            this.writeAttrs(out, id, String(" index "));
+        }
+        case SirKind::TEMP_REF: {
+            out << "%tmp#" << toString(cast<long>(this.store.getTempRef(id).temp.index));
+            this.writeAttrs(out, id, String(" temp "));
+        }
+        case SirKind::CONST: {
+            out << this.names.getConstText(this.store.getConst(id).value);
+            this.writeAttrs(out, id, String(" value "));
+        }
+        case SirKind::STRING_LIT: {
+            out << this.names.getStringText(this.store.getStringLit(id).stringId);
+            this.writeAttrs(out, id, String(" stringId "));
+        }
+        case SirKind::DEREF: {
+            out << "*";
+            this.writeExpr(out, this.store.getDeref(id).ptr);
+        }
+        case SirKind::ADDR_OF: {
+            out << "&";
+            this.writeExpr(out, this.store.getAddrOf(id).place);
+        }
+        case SirKind::FIELD_ACCESS: {
+            const FieldAccessNode& node = this.store.getFieldAccess(id);
+            this.writeBase(out, node.base);
+            for unsigned int i = 0u; i < node.fieldPath.count; i++ {
+                out << ".#" << toString(cast<long>(this.store.getIdIndex(node.fieldPath, i)));
+            }
+            this.writeAttrs(out, id, String(" fieldPath "));
+        }
+        case SirKind::INDEX: {
+            const IndexNode& node = this.store.getIndex(id);
+            this.writeBase(out, node.base);
+            out << "[";
+            this.writeExpr(out, node.index);
+            out << "]";
+            this.writeAttrs(out, id, String(""));
+        }
+        case SirKind::PRIM_BINARY: {
+            const PrimBinaryNode& node = this.store.getPrimBinary(id);
+            if !this.hasOperator(node.opRule) {
+                this.writeGeneric(out, id);
+                return;
+            }
+            out << "(";
+            this.writeExpr(out, node.lhs);
+            out << " ";
+            this.writeOperator(out, node.opRule, node.rhsFirst);
+            out << " ";
+            this.writeExpr(out, node.rhs);
+            out << ")";
+            this.writeAttrs(out, id, String(" opRule rhsFirst "));
+        }
+        case SirKind::PRIM_UNARY: {
+            const PrimUnaryNode& node = this.store.getPrimUnary(id);
+            if !this.hasOperator(node.opRule) {
+                this.writeGeneric(out, id);
+                return;
+            }
+            out << "(";
+            this.writeOperator(out, node.opRule);
+            out << " ";
+            this.writeExpr(out, node.operand);
+            out << ")";
+            this.writeAttrs(out, id, String(" opRule "));
+        }
+        case SirKind::INC_DEC: {
+            const IncDecNode& node = this.store.getIncDec(id);
+            if !this.hasOperator(node.opRule) {
+                this.writeGeneric(out, id);
+                return;
+            }
+            if node.prefix {
+                this.writeOperator(out, node.opRule);
+                this.writeBase(out, node.place);
+            } else {
+                this.writeBase(out, node.place);
+                this.writeOperator(out, node.opRule);
+            }
+            this.writeAttrs(out, id, String(" opRule prefix "));
+        }
+        case SirKind::LOGICAL_AND: {
+            const LogicalAndNode& node = this.store.getLogicalAnd(id);
+            out << "(";
+            this.writeExpr(out, node.lhs);
+            out << " && ";
+            this.writeExpr(out, node.rhs);
+            out << ")";
+        }
+        case SirKind::LOGICAL_OR: {
+            const LogicalOrNode& node = this.store.getLogicalOr(id);
+            out << "(";
+            this.writeExpr(out, node.lhs);
+            out << " || ";
+            this.writeExpr(out, node.rhs);
+            out << ")";
+        }
+        case SirKind::ASSIGN: {
+            const AssignNode& node = this.store.getAssign(id);
+            this.writeExpr(out, node.lhs);
+            out << " = ";
+            this.writeExpr(out, node.rhs);
+            this.writeAttrs(out, id, String(""));
+        }
+        case SirKind::ARG: { this.writeArg(out, id); }
+        case SirKind::CALL: { this.writeCall(out, id); }
+        case SirKind::CTOR_CALL: { this.writeCtorCall(out, id); }
+        case SirKind::DROP: { this.writeCleanup(out, id); }
+        case SirKind::FREE: { this.writeCleanup(out, id); }
+        case SirKind::LIFETIME_END: { this.writeCleanup(out, id); }
+        case SirKind::BLOCK: { this.writeBlock(out, id); }
+        default: { this.writeGeneric(out, id); }
+    }
+}
+
+// Statements
+
+// A block between braces. The line of the opening brace has been started by the caller, the closing brace has no line end
+p SirTextWriter.writeBlock(StringStream& out, SirId id) {
+    if this.store.getBlock(id).isUnsafe {
+        out << "unsafe ";
+    }
+    out << "{\n";
+    this.depth++;
+    this.writeBlockContents(out, id);
+    this.depth--;
+    this.writeIndent(out);
+    out << "}";
+}
+
+// The statements of a block, one line each, and the line of its cleanups
+p SirTextWriter.writeBlockContents(StringStream& out, SirId id) {
+    const BlockNode& node = this.store.getBlock(id);
+    for unsigned int i = 0u; i < node.statements.count; i++ {
+        this.writeStmt(out, this.store.getChild(node.statements, i));
+    }
+    if node.exitCleanups.count > 0u {
+        this.writeIndent(out);
+        out << "exit ";
+        this.writeCleanups(out, node.exitCleanups);
+        out << "\n";
+    }
+}
+
+p SirTextWriter.writeInitKind(StringStream& out, InitKind kind) {
+    switch kind {
+        case InitKind::DEFAULT: { out << "default"; }
+        case InitKind::ZERO: { out << "zero"; }
+        case InitKind::DIRECT: { out << "direct"; }
+        case InitKind::COPY: { out << "copy"; }
+        case InitKind::MOVE: { out << "move"; }
+        case InitKind::CTOR: { out << "ctor"; }
+    }
+}
+
+// `let %x : T = init`. The kind of the initialization is a keyword, except for `direct`: `default Test.ctor()`, `copy Test.ctor(const Test&)(%other)`, `ctor Test.ctor(int)(1)`
+p SirTextWriter.writeDecl(StringStream& out, SirId id) {
+    const DeclNode& node = this.store.getDecl(id);
+    out << "let " << this.names.getLocalName(node.local);
+    if node.local.index < this.body.locals.getSize() {
+        out << ": ";
+        this.writeType(out, this.body.locals.get(node.local.index).valueType);
+    }
+    out << " = ";
+    const bool plain = node.kind == InitKind::DIRECT && node.args.count == 0u;
+    if plain {
+        this.writeExpr(out, node.init);
+        this.writeAttrs(out, id, String(" local kind "));
+        return;
+    }
+    this.writeInitKind(out, node.kind);
+    if node.ctorFn.index != UINT_MAX_VALUE {
+        out << " ";
+        this.writeFunction(out, node.ctorFn);
+    }
+    if isSirId(node.init) || node.args.count > 0u {
+        out << "(";
+        if isSirId(node.init) {
+            this.writeExpr(out, node.init);
+            if node.args.count > 0u {
+                out << ", ";
+            }
+        }
+        this.writeList(out, node.args);
+        out << ")";
+    }
+    this.writeAttrs(out, id, String(" local kind ctorFn "));
+}
+
+// `if cond {` ... `} else if cond {` ... `} else {` ... `}`
+p SirTextWriter.writeIf(StringStream& out, SirId id) {
+    const IfNode& node = this.store.getIf(id);
+    out << "if ";
+    this.writeExpr(out, node.cond);
+    this.writeAttrs(out, id, String(""));
+    out << " ";
+    this.writeBlock(out, node.thenBody);
+    if isSirId(node.elseBody) {
+        out << " else ";
+        if this.store.getKind(node.elseBody) == SirKind::IF {
+            this.writeIf(out, node.elseBody);
+        } else {
+            this.writeBlock(out, node.elseBody);
+        }
+    }
+}
+
+// The init of a `for`: a declaration or an expression, `_` for none
+p SirTextWriter.writeHead(StringStream& out, SirId id) {
+    if !isSirId(id) {
+        out << "_";
+    } else if this.store.getKind(id) == SirKind::DECL {
+        this.writeDecl(out, id);
+    } else if this.store.getKind(id) == SirKind::EXPR_STMT {
+        this.writeExpr(out, this.store.getExprStmt(id).expr);
+    } else {
+        this.writeExpr(out, id);
+    }
+}
+
+p SirTextWriter.writeSwitch(StringStream& out, SirId id) {
+    const SwitchNode& node = this.store.getSwitch(id);
+    out << "switch ";
+    this.writeExpr(out, node.expr);
+    this.writeAttrs(out, id, String(""));
+    out << " {\n";
+    this.depth++;
+    for unsigned int i = 0u; i < node.cases.count; i++ {
+        const CaseNode& caseNode = this.store.getCase(this.store.getChild(node.cases, i));
+        this.writeIndent(out);
+        out << "case ";
+        this.writeList(out, caseNode.values);
+        out << " ";
+        this.writeBlock(out, caseNode.body);
+        out << "\n";
+    }
+    if isSirId(node.defaultBody) {
+        this.writeIndent(out);
+        out << "default ";
+        this.writeBlock(out, node.defaultBody);
+        out << "\n";
+    }
+    this.depth--;
+    this.writeIndent(out);
+    out << "}";
+}
+
+// A statement: the line with its indentation and its line end
+p SirTextWriter.writeStmt(StringStream& out, SirId id) {
+    this.writeIndent(out);
+    switch this.store.getKind(id) {
+        case SirKind::BLOCK: { this.writeBlock(out, id); }
+        case SirKind::EXPR_STMT: { this.writeExpr(out, this.store.getExprStmt(id).expr); }
+        case SirKind::DECL: { this.writeDecl(out, id); }
+        case SirKind::IF: { this.writeIf(out, id); }
+        case SirKind::WHILE: {
+            const WhileNode& node = this.store.getWhile(id);
+            out << "while ";
+            this.writeExpr(out, node.cond);
+            out << " ";
+            this.writeBlock(out, node.body);
+        }
+        case SirKind::DO_WHILE: {
+            const DoWhileNode& node = this.store.getDoWhile(id);
+            out << "do ";
+            this.writeBlock(out, node.body);
+            out << " while ";
+            this.writeExpr(out, node.cond);
+        }
+        case SirKind::FOR: {
+            const ForNode& node = this.store.getFor(id);
+            out << "for ";
+            this.writeHead(out, node.init);
+            out << "; ";
+            this.writeExpr(out, node.cond);
+            out << "; ";
+            this.writeExpr(out, node.step);
+            out << " ";
+            this.writeBlock(out, node.body);
+            this.writeExitSuffix(out, node.headCleanups);
+        }
+        case SirKind::FOREACH: {
+            const ForeachNode& node = this.store.getForeach(id);
+            out << "foreach ";
+            this.writeHead(out, node.iteratorInit);
+            out << "; ";
+            this.writeHead(out, node.idxDecl);
+            out << "; ";
+            this.writeHead(out, node.itemInit);
+            this.writeAttrs(out, id, String(""));
+            out << " ";
+            this.writeBlock(out, node.body);
+            this.writeExitSuffix(out, node.headCleanups);
+        }
+        case SirKind::SWITCH: { this.writeSwitch(out, id); }
+        case SirKind::BREAK: {
+            out << "break";
+            this.writeAttrs(out, id, String(""));
+            this.writeExitSuffix(out, this.store.getBreak(id).cleanups);
+        }
+        case SirKind::CONTINUE: {
+            out << "continue";
+            this.writeAttrs(out, id, String(""));
+            this.writeExitSuffix(out, this.store.getContinue(id).cleanups);
+        }
+        case SirKind::FALLTHROUGH: {
+            out << "fallthrough";
+            this.writeAttrs(out, id, String(""));
+            this.writeExitSuffix(out, this.store.getFallthrough(id).cleanups);
+        }
+        case SirKind::RETURN: {
+            const ReturnNode& node = this.store.getReturn(id);
+            out << "return";
+            if isSirId(node.value) {
+                out << " ";
+                this.writeExpr(out, node.value);
+            }
+            this.writeAttrs(out, id, String(""));
+            this.writeExitSuffix(out, node.cleanups);
+        }
+        case SirKind::ASSERT: {
+            out << "assert ";
+            this.writeExpr(out, this.store.getAssert(id).cond);
+            this.writeAttrs(out, id, String(""));
+        }
+        default: { this.writeExpr(out, id); }
+    }
+    out << "\n";
+}

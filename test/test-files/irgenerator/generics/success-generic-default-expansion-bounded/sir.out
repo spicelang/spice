@@ -1,94 +1,58 @@
-Module source.spice:
-function main:
-  Block(statements=[3], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    Decl(init=-, args=[0], local=#1, kind=DEFAULT, ctorFn=p Grow<int>.ctor<int>()) : Grow<int>
-    ExprStmt(expr=*)
-      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
-        StringLit(stringId="%d\n") : string
-        FieldAccess(base=*, fieldPath=[0]) : bool
-          LocalRef(local=#1) : Grow<int>
-    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
-      Const(value=int(0)) : int
-      LifetimeEnd(local=#1)
-    LifetimeEnd(local=#1)
-function p Grow<int>.ctor<int>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int
-        LocalRef(local=#0) : Grow<int>*
-function p Grow<int*>.ctor<int*>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int*>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int*
-        LocalRef(local=#0) : Grow<int*>*
-function p Grow<int**>.ctor<int**>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int**>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int**
-        LocalRef(local=#0) : Grow<int**>*
-function p Grow<int***>.ctor<int***>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int***>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int***
-        LocalRef(local=#0) : Grow<int***>*
-function p Grow<int****>.ctor<int****>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int****>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int****
-        LocalRef(local=#0) : Grow<int****>*
-function p Grow<int*****>.ctor<int*****>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int*****>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int*****
-        LocalRef(local=#0) : Grow<int*****>*
-function p Grow<int******>.ctor<int******>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int******>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int******
-        LocalRef(local=#0) : Grow<int******>*
-function p Grow<int*******>.ctor<int*******>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int*******>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int*******
-        LocalRef(local=#0) : Grow<int*******>*
-function p Grow<int********>.ctor<int********>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=-, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int********>*
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int********
-        LocalRef(local=#0) : Grow<int********>*
-function p Grow<int*********>.ctor<int*********>():
-  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=*, fieldIndex=0)
-      FieldAccess(base=*, fieldPath=[0]) : bool
-        LocalRef(local=#0) : Grow<int*********>*
-      Const(value=false) : bool
-    ZeroInit(place=*)
-      FieldAccess(base=*, fieldPath=[1]) : int*********
-        LocalRef(local=#0) : Grow<int*********>*
+module source.spice
+
+fn main() {
+  let %value: Grow<int> = default Grow<int>.ctor<int>()
+  Builtin("%d\n", %value.#0) @{kind=PRINTF} : int
+  return int(0) exit { end %value }
+  exit { end %value }
+}
+
+fn p Grow<int>.ctor<int>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int*>.ctor<int*>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int**>.ctor<int**>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int***>.ctor<int***>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int****>.ctor<int****>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int*****>.ctor<int*****>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int******>.ctor<int******>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int*******>.ctor<int*******>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int********>.ctor<int********>() {
+  DefaultValueInit(%this.#0, _)
+  ZeroInit(%this.#1)
+}
+
+fn p Grow<int*********>.ctor<int*********>() {
+  DefaultValueInit(%this.#0, false)
+  ZeroInit(%this.#1)
+}
