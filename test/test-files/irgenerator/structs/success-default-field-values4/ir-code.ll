@@ -3,8 +3,9 @@ source_filename = "source.spice"
 
 %struct.Test = type { i32, ptr }
 
+@0 = private unnamed_addr constant [1 x i8] zeroinitializer, align 4
 @printf.str.0 = private unnamed_addr constant [9 x i8] c"Int: %d\0A\00", align 4
-@printf.str.1 = private unnamed_addr constant [19 x i8] c"String is nil: %d\0A\00", align 4
+@printf.str.1 = private unnamed_addr constant [12 x i8] c"String: %s\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
 define internal void @_ZN4Test4ctorEv(ptr noundef nonnull align 8 dereferenceable(16) %0) #0 {
@@ -13,7 +14,7 @@ define internal void @_ZN4Test4ctorEv(ptr noundef nonnull align 8 dereferenceabl
   %2 = load ptr, ptr %this, align 8
   store i32 12, ptr %2, align 4
   %3 = getelementptr inbounds nuw %struct.Test, ptr %2, i32 0, i32 1
-  store ptr null, ptr %3, align 8
+  store ptr @0, ptr %3, align 8
   %4 = load ptr, ptr %this, align 8
   %i.addr = getelementptr inbounds %struct.Test, ptr %4, i64 0, i32 0
   store i32 14, ptr %i.addr, align 4
@@ -29,16 +30,12 @@ define dso_local noundef i32 @main() #1 {
   %2 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %1)
   %s.addr = getelementptr inbounds %struct.Test, ptr %t, i64 0, i32 1
   %3 = load ptr, ptr %s.addr, align 8
-  %4 = call i1 @_Z10isRawEqualPKcPKc(ptr %3, ptr null)
-  %5 = zext i1 %4 to i32
-  %6 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %5)
+  %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, ptr noundef %3)
   ret i32 0
 }
 
 ; Function Attrs: nofree nounwind
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #2
-
-declare i1 @_Z10isRawEqualPKcPKc(ptr, ptr)
 
 attributes #0 = { noinline nounwind optnone uwtable }
 attributes #1 = { mustprogress noinline norecurse nounwind optnone uwtable }

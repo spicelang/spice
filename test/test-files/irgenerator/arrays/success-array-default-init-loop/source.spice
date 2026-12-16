@@ -4,28 +4,38 @@ type Frame struct {
     string name
 }
 
+type Plain struct {
+    int a
+    double b
+}
+
 f<int> main() {
     // A large array of items, whose default is not zero (field defaults): filled by a loop
     Frame[40] frames;
-    // A large array of items with an all-zero default (a string is a null pointer): one store of a zeroinitializer
+    // A large array of strings: every item points to the empty string, so it is filled by a loop, too
     string[20] names;
+    // A large array of items with an all-zero default: one memset
     int[50] zeros;
+    Plain[30] plains;
     // A small array: one store of the constant
     Frame[3] few;
 
     int sum = 0;
     for unsigned int i = 0u; i < 40u; i++ {
-        if frames[i].id != 7 || frames[i].ratio != 1.5 || frames[i].name != nil<string> {
+        if frames[i].id != 7 || frames[i].ratio != 1.5 || frames[i].name[0] != '\0' {
             return 1;
         }
     }
     for unsigned int i = 0u; i < 20u; i++ {
-        if names[i] != nil<string> {
+        if names[i][0] != '\0' {
             return 2;
         }
     }
     for unsigned int i = 0u; i < 50u; i++ {
         sum += zeros[i];
+    }
+    for unsigned int i = 0u; i < 30u; i++ {
+        sum += plains[i].a + cast<int>(plains[i].b);
     }
     if few[2].id != 7 {
         return 3;

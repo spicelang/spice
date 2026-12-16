@@ -8,7 +8,7 @@ define dso_local noundef i32 @main() #0 {
   %a = alloca [10 x [10 x i32]], align 4
   %i = alloca i32, align 4
   %j = alloca i32, align 4
-  store [10 x [10 x i32]] zeroinitializer, ptr %a, align 4
+  call void @llvm.memset.p0.i64(ptr align 4 %a, i8 0, i64 400, i1 false)
   store i32 0, ptr %i, align 4
   br label %for.head.L3
 
@@ -60,11 +60,15 @@ for.exit.L3:                                      ; preds = %for.head.L3
   ret i32 0
 }
 
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: write)
+declare void @llvm.memset.p0.i64(ptr writeonly captures(none), i8, i64, i1 immarg) #1
+
 ; Function Attrs: nofree nounwind
-declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
+declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 attributes #0 = { mustprogress noinline norecurse nounwind optnone uwtable }
-attributes #1 = { nofree nounwind }
+attributes #1 = { nocallback nofree nosync nounwind willreturn memory(argmem: write) }
+attributes #2 = { nofree nounwind }
 
 !llvm.module.flags = !{!0, !1, !2, !3}
 !llvm.ident = !{!4}

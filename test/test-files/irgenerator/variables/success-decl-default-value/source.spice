@@ -12,7 +12,7 @@ f<int> main() {
     printf("Long value: %d\n", longVar);
 
     string stringVar;
-    printf("String is nil: %d\n", stringVar == nil<string>);
+    printf("String value: %s\n", stringVar);
 
     byte byteVar;
     printf("Byte value: %d\n", byteVar);

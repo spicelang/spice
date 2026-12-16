@@ -10,5 +10,5 @@ p Test.ctor() {
 f<int> main() {
     Test t = Test();
     printf("Int: %d\n", t.i);
-    printf("String is nil: %d\n", t.s == nil<string>);
+    printf("String: %s\n", t.s);
 }

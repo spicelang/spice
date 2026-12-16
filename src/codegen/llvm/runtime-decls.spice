@@ -57,6 +57,23 @@ public f<llvm::Function> RuntimeDecls.getPrintf() {
 }
 
 /**
+ * `declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)`: the zero fill of a large array
+ */
+public f<llvm::Function> RuntimeDecls.getMemsetIntrinsic() {
+    Vector<llvm::Type> paramTypes;
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt8Ty(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt64Ty(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
+    llvm::Function memsetFct = this.getProcedure("llvm.memset.p0.i64", paramTypes);
+    memsetFct.addFnAttr("nocallback");
+    memsetFct.addFnAttr("nofree");
+    memsetFct.addFnAttr("nounwind");
+    memsetFct.addFnAttr("willreturn");
+    return memsetFct;
+}
+
+/**
  * `declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)`: the shallow copy of a struct
  */
 public f<llvm::Function> RuntimeDecls.getMemcpyIntrinsic() {
