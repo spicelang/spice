@@ -15,12 +15,12 @@ Lambda<p()>*
 Pthread_attr_t
 Pthread_attr_t*
 Result<T>
+Result<T>&
 Result<bool>
 Result<bool>*
 Result<byte*>
 Result<byte*>*
 Result<heap byte*>
-Result<heap byte*>&
 Result<heap byte*>*
 S
 T
@@ -33,6 +33,7 @@ Thread*
 Thread[]
 bool
 bool&
+bool*
 byte
 byte*
 byte*&
@@ -80,6 +81,7 @@ p(T&)
 p(const Error&)
 p(const Lambda<S>&)
 p(const Lambda<p()>&)
+p(const Result<T>&)
 p(const T&)
 p(heap T*&)
 p(heap byte*&)

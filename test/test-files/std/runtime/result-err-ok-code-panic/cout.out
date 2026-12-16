@@ -1,0 +1,3 @@
+Program panicked at ../../../../../std/runtime/result_rt.spice:37:23: Cannot construct a failed result from an error with code Ok
+37  if error.isOk() { panic(Error("Cannot construct a failed result from an error with code Ok")); }
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

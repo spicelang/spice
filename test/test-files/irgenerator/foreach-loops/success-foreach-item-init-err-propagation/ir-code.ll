@@ -95,6 +95,7 @@ err.prop.then.L15:                                ; preds = %foreach.body.L15
   %9 = call ptr @_ZN6ResultIiE6getErrEv(ptr %4)
   call void @_Z3errIiE6ResultIiERK5Error(ptr dead_on_unwind writable sret(%struct.Result) align 8 %0, ptr %9)
   call void @_Z13sErrTracePushPKcPKcjj(ptr @errtrace.hop.sig.0, ptr @errtrace.hop.file.0, i32 15, i32 41)
+  call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %4)
   call void @_ZN5Owner4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %3)
   ret void
 
@@ -108,6 +109,7 @@ err.prop.exit.L15:                                ; preds = %foreach.body.L15
   store i32 %14, ptr %item, align 4
   %15 = load i32, ptr %item, align 4
   %16 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %15)
+  call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %4)
   call void @_ZN5Owner4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %3)
   br label %foreach.tail.L15
 
@@ -135,6 +137,8 @@ declare void @_Z3errIiE6ResultIiERK5Error(ptr dead_on_unwind noalias writable sr
 
 declare void @_Z13sErrTracePushPKcPKcjj(ptr, ptr, i32, i32)
 
+declare void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24))
+
 declare ptr @_ZN6ResultIiE6unwrapEv(ptr)
 
 declare ptr @_ZN13ArrayIteratorIiE3getEv(ptr)
@@ -157,6 +161,7 @@ assert.then.L23:                                  ; preds = %0
   unreachable
 
 assert.exit.L23:                                  ; preds = %0
+  call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %r)
   ret i32 0
 }
 

@@ -1,0 +1,16 @@
+noise: 3735928559
+failed: isErr 1, live 0
+live after failed: 0
+noise: 3735928559
+copy of failed: isErr 1, live 0
+live after copy of failed: 0
+noise: 3735928559
+ok: isErr 0
+copy of ok: isErr 0
+live after ok: 0
+noise: 3735928559
+failed heap: isErr 1
+ok heap: isErr 0
+noise: 3735928559
+ok heap: isErr 0
+copy of heap: source nil 1, copy nil 0

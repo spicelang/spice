@@ -130,14 +130,15 @@ The `Result<T>` builtin type offers the following operators:
 The `Result<T>` builtin type offers the following static functions:
 
 - `Result<T> ok(const T&)`: Returns a Result object with a value
-- `Result<T> err<T>(const Error&)`: Returns a Result object with an error
+- `Result<T> err<T>(const Error&)`: Returns a Result object with an error. The error must not have the code `Ok`, the call panics otherwise
 - `Result<T> err<T>(int, string)`: Returns a Result object with an error, constructed with an error code and an error message
 - `Result<T> err<T>(string)`: Returns a Result object with an error, constructed with an error message
 
 ### Ownership
 
-A `Result<T>` owns the value it wraps. The compiler-generated destructor destructs a struct payload and frees a heap
-payload, so a `Result<heap byte*>` releases its block when it goes out of scope.
+A `Result<T>` owns the value it wraps, as long as it holds no error. Its destructor destructs a struct payload and frees a
+heap payload, so a `Result<heap byte*>` releases its block when it goes out of scope. A failed result never constructs the
+payload, so it neither destructs nor copies it. Copying a result with a heap payload transfers the payload to the copy.
 
 To keep a heap payload alive beyond the result, take it out of the result with `unwrapAndMove`. This nils the payload
 inside the result, which leaves its destructor with nothing to free and makes the caller the single owner of the block:

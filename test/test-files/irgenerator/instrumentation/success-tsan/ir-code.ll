@@ -42,7 +42,7 @@ for.exit.L8:                                      ; preds = %for.head.L8
 }
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone sanitize_thread uwtable
-define dso_local noundef i32 @main() #1 {
+define noundef i32 @main() #1 {
   %1 = call ptr @llvm.returnaddress.p0(i32 0)
   call void @__tsan_func_entry(ptr %1)
   %thread1 = alloca %struct.Thread, align 8
@@ -81,6 +81,8 @@ lor.exit.L18C8:                                   ; preds = %lor.1.L18C8, %0
   br i1 %lor_phi, label %if.then.L18, label %if.exit.L18
 
 if.then.L18:                                      ; preds = %lor.exit.L18C8
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started2)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started1)
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread2)
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread1)
   call void @__tsan_func_exit()
@@ -101,12 +103,20 @@ lor.exit.L21C8:                                   ; preds = %lor.1.L21C8, %if.ex
   br i1 %lor_phi2, label %if.then.L21, label %if.exit.L21
 
 if.then.L21:                                      ; preds = %lor.exit.L21C8
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined2)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined1)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started2)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started1)
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread2)
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread1)
   call void @__tsan_func_exit()
   ret i32 1
 
 if.exit.L21:                                      ; preds = %lor.exit.L21C8
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined2)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %joined1)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started2)
+  call void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %started1)
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread2)
   call void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %thread1)
   call void @__tsan_func_exit()
@@ -128,6 +138,8 @@ declare void @_ZN6Thread4ctorEPFvE(ptr, { ptr, ptr, i64 })
 declare void @_ZN6Thread3runEv(ptr dead_on_unwind noalias writable sret(%struct.Result) align 8, ptr)
 
 declare i1 @_ZN6ResultIbE5isErrEv(ptr)
+
+declare void @_ZN6ResultIbE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24))
 
 declare void @_ZN6Thread4dtorEv(ptr noundef nonnull align 8 dereferenceable(48))
 

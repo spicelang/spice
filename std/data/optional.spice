@@ -6,6 +6,8 @@ type T dyn;
  * This can be used as better alternative to nil for empty values.
  */
 public type Optional<T> struct {
+    // The payload is only alive while `present` is set. The optional constructs, copies and destructs it by hand
+    #[core.compiler.manualLifetime]
     T data
     bool present = false
 }
@@ -21,8 +23,40 @@ public inline p Optional.ctor() {}
  * @param data Initial data value
  */
 public inline p Optional.ctor(const T& data) {
-    this.data = data;
+    // The payload is not constructed yet, so it has to be built in place and not assigned (an assignment may run an operator= on it)
+    unsafe {
+        __placement_new<T>(&this.data, data);
+    }
     this.present = true;
+}
+
+/**
+ * Copy-construct an optional. The payload is only copied if the other optional holds one
+ *
+ * @param other Optional to copy from
+ */
+public p Optional.ctor(const Optional<T>& other) {
+    this.present = other.present;
+    if other.present {
+        if __is_heap<T>() {
+            // A heap payload is transferred and not copied, so that the payload has a single owner
+            unsafe {
+                const T& source = other.data;
+                this.data = sMove(cast<heap byte*&>(source));
+            }
+        } else {
+            unsafe {
+                __placement_new<T>(&this.data, other.data);
+            }
+        }
+    }
+}
+
+/**
+ * Destruct the optional. The payload is only destructed if it is present
+ */
+public p Optional.dtor() {
+    this.clear();
 }
 
 /**
@@ -31,7 +65,12 @@ public inline p Optional.ctor(const T& data) {
  * @param data New data value
  */
 public inline p Optional.set(const T& data) {
-    this.data = data;
+    // The argument may refer to the current payload (e.g. `o.set(o.get())`), which clear() would destruct before it is copied
+    if this.present && &data == &this.data { return; }
+    this.clear();
+    unsafe {
+        __placement_new<T>(&this.data, data);
+    }
     this.present = true;
 }
 
@@ -64,10 +103,20 @@ public inline f<T&> Optional.orElseGet(f<T&>() getFct) {
 }
 
 /**
- * Clears the value of the optional
+ * Clears the value of the optional and destructs the payload, if there is one
  */
 public inline p Optional.clear() {
-    this.present = false;
+    if this.present {
+        if __is_heap<T>() {
+            unsafe {
+                T& payload = this.data;
+                sDealloc(cast<heap byte*&>(payload));
+            }
+        } else {
+            sDestruct(this.data);
+        }
+        this.present = false;
+    }
 }
 
 /**
@@ -86,7 +135,7 @@ public inline const f<bool> Optional.isPresent() {
  */
 public f<bool> operator==<T>(const Optional<T>& lhs, const Optional<T>& rhs) {
     if lhs.present != rhs.present { return false; }
-    // Two empty optionals are equal, regardless of any stale payload left behind by clear()
+    // Two empty optionals are equal, they have no payload to compare
     return !lhs.present || lhs.data == rhs.data;
 }
 

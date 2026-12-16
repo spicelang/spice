@@ -1,0 +1,93 @@
+// A result only owns its payload while it holds no error. A failed result neither destructs nor copies the payload that it never constructed (#1812)
+
+int LIVE = 0;
+
+// Owns a heap block and has no constructor without arguments
+public type Buffer struct {
+    heap byte* bytes
+}
+
+public p Buffer.ctor(unsigned long size) {
+    Result<heap byte*> allocResult = sAlloc(size);
+    this.bytes = allocResult.unwrapAndMove();
+    LIVE++;
+}
+
+public p Buffer.ctor(const Buffer& other) {
+    Result<heap byte*> allocResult = sAlloc(16ul);
+    this.bytes = allocResult.unwrapAndMove();
+    LIVE++;
+}
+
+public p Buffer.dtor() {
+    sDealloc(this.bytes);
+    LIVE--;
+}
+
+// Leaves non-zero garbage on the stack, so that the uninitialized payloads below would not be nil by accident
+p dirtyStack() {
+    unsigned long[16] noise = [0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful, 0xdeadbeeful];
+    printf("noise: %lu\n", noise[0]);
+}
+
+p failedResult() {
+    Result<Buffer> failed = err<Buffer>("failed");
+    printf("failed: isErr %d, live %d\n", failed.isErr(), LIVE);
+}
+
+p copyFailedResult() {
+    Result<Buffer> failed = err<Buffer>("failed");
+    Result<Buffer> copy = failed;
+    printf("copy of failed: isErr %d, live %d\n", copy.isErr(), LIVE);
+}
+
+p successfulResult() {
+    Result<Buffer> ok = ok<Buffer>(Buffer(16ul));
+    printf("ok: isErr %d\n", ok.isErr());
+    Result<Buffer> copy = ok;
+    printf("copy of ok: isErr %d\n", copy.isErr());
+}
+
+f<Result<heap byte*>> allocate(bool fail) {
+    if fail {
+        return err<heap byte*>("failed");
+    }
+    return sAlloc(16ul);
+}
+
+p failedHeapResult() {
+    Result<heap byte*> failed = allocate(true);
+    printf("failed heap: isErr %d\n", failed.isErr());
+}
+
+p successfulHeapResult() {
+    Result<heap byte*> result = allocate(false);
+    printf("ok heap: isErr %d\n", result.isErr());
+    heap byte* ptr = result.unwrapAndMove();
+    sDealloc(ptr);
+}
+
+// Copying a result transfers a heap payload, so that exactly one result frees it
+p copiedHeapResult() {
+    Result<heap byte*> source = allocate(false);
+    Result<heap byte*> copy = source;
+    printf("copy of heap: source nil %d, copy nil %d\n", source.unwrap() == nil<heap byte*>, copy.unwrap() == nil<heap byte*>);
+}
+
+f<int> main() {
+    dirtyStack();
+    failedResult();
+    printf("live after failed: %d\n", LIVE);
+    dirtyStack();
+    copyFailedResult();
+    printf("live after copy of failed: %d\n", LIVE);
+    dirtyStack();
+    successfulResult();
+    printf("live after ok: %d\n", LIVE);
+    dirtyStack();
+    failedHeapResult();
+    successfulHeapResult();
+    dirtyStack();
+    successfulHeapResult();
+    copiedHeapResult();
+}

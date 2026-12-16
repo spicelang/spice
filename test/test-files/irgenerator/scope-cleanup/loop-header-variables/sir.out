@@ -409,26 +409,31 @@ function f<Result<int>> forWithErrorPropagationInCondition(bool):
         CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
           Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
             Const(value=int(0)) : int
-      LogicalAnd(lhs=*, rhs=*) : bool
-        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
-          ErrPropagate(expr=*, cleanups=[3], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
-            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
-              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
-                LogicalAnd(lhs=*, rhs=*) : bool
-                  LocalRef(local=#1) : bool
-                  PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
-                    FieldAccess(base=*, fieldPath=[0]) : int
-                      LocalRef(local=#3) : Tracked
-                    Const(value=int(1)) : int
-            Drop(place=*, dtorFn=p Tracked.dtor())
+      ExprScope(expr=*, cleanups=[1]) : bool
+        LogicalAnd(lhs=*, rhs=*) : bool
+          PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+            ErrPropagate(expr=*, cleanups=[4], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+              Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                  LogicalAnd(lhs=*, rhs=*) : bool
+                    LocalRef(local=#1) : bool
+                    PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+                      FieldAccess(base=*, fieldPath=[0]) : int
+                        LocalRef(local=#3) : Tracked
+                      Const(value=int(1)) : int
+              Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+                TempRef(temp=#1) : Result<int>
+              Drop(place=*, dtorFn=p Tracked.dtor())
+                LocalRef(local=#3) : Tracked
+              LifetimeEnd(local=#3)
+              LifetimeEnd(local=#2)
+            Const(value=int(7)) : int
+          PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
+            FieldAccess(base=*, fieldPath=[0]) : int
               LocalRef(local=#3) : Tracked
-            LifetimeEnd(local=#3)
-            LifetimeEnd(local=#2)
-          Const(value=int(7)) : int
-        PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
-          FieldAccess(base=*, fieldPath=[0]) : int
-            LocalRef(local=#3) : Tracked
-          Const(value=int(3)) : int
+            Const(value=int(3)) : int
+        Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+          TempRef(temp=#1) : Result<int>
       IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
         FieldAccess(base=*, fieldPath=[0]) : int
           LocalRef(local=#3) : Tracked
@@ -721,7 +726,7 @@ function f<int> foreachWithStringItem(Vector<String>&):
     LifetimeEnd(local=#2)
     LifetimeEnd(local=#3)
 function main:
-  Block(statements=[27], exitCleanups=[10], locals=[0, 1, 2, 3, 4, 8], isUnsafe=false, closingBrace=~, scopeSpan=~)
+  Block(statements=[27], exitCleanups=[12], locals=[0, 1, 2, 3, 4, 8], isUnsafe=false, closingBrace=~, scopeSpan=~)
     Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Tracked
       CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
         Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
@@ -850,7 +855,7 @@ function main:
                   Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
                     LocalRef(local=#6) : int
           Drop(place=*, dtorFn=p Tracked.dtor())
-            TempRef(temp=#1) : Tracked
+            TempRef(temp=#3) : Tracked
         LifetimeEnd(local=#6)
       Decl(init=*, args=[0], local=#7, kind=DIRECT, ctorFn=-) : int
         GlobalRef(global=LIVE) : int
@@ -943,16 +948,20 @@ function main:
           Call(receiver=-, args=[1], callee=f<int> foreachWithStringItem(Vector<String>&), calleeDecl=foreachWithStringItem, sretTemp=-, traceOrigin=false) : int
             Arg(expr=*, passing=BY_REF, ctorFn=-) : Vector<String>
               LocalRef(local=#8) : Vector<String>
-    Return(value=*, cleanups=[10], mode=DIRECT, ctorFn=-, handedLocal=-)
+    Return(value=*, cleanups=[12], mode=DIRECT, ctorFn=-, handedLocal=-)
       Const(value=int(0)) : int
       Drop(place=*, dtorFn=p String.dtor())
-        TempRef(temp=#3) : String
+        TempRef(temp=#5) : String
       Drop(place=*, dtorFn=p String.dtor())
-        TempRef(temp=#2) : String
+        TempRef(temp=#4) : String
       Drop(place=*, dtorFn=p Vector<String>.dtor<String>())
         LocalRef(local=#8) : Vector<String>
       Drop(place=*, dtorFn=p Vector<int>.dtor<int>())
         LocalRef(local=#4) : Vector<int>
+      Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+        LocalRef(local=#3) : Result<int>
+      Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+        LocalRef(local=#2) : Result<int>
       Drop(place=*, dtorFn=p Tracked.dtor())
         LocalRef(local=#1) : Tracked
       LifetimeEnd(local=#1)
@@ -961,13 +970,17 @@ function main:
       LifetimeEnd(local=#4)
       LifetimeEnd(local=#8)
     Drop(place=*, dtorFn=p String.dtor())
-      TempRef(temp=#3) : String
+      TempRef(temp=#5) : String
     Drop(place=*, dtorFn=p String.dtor())
-      TempRef(temp=#2) : String
+      TempRef(temp=#4) : String
     Drop(place=*, dtorFn=p Vector<String>.dtor<String>())
       LocalRef(local=#8) : Vector<String>
     Drop(place=*, dtorFn=p Vector<int>.dtor<int>())
       LocalRef(local=#4) : Vector<int>
+    Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+      LocalRef(local=#3) : Result<int>
+    Drop(place=*, dtorFn=p Result<int>.dtor<int>())
+      LocalRef(local=#2) : Result<int>
     Drop(place=*, dtorFn=p Tracked.dtor())
       LocalRef(local=#1) : Tracked
     LifetimeEnd(local=#1)
