@@ -90,6 +90,31 @@ public f<bool> AggregateInstantiator.instantiate(DeclId decl, const Vector<QualT
 }
 
 /**
+ * An instance that is asked for again: it is used. One that was made by a default value check beyond the generations that are followed has no default values
+ * yet, so a body that asks for it brings it back to its own generation and gets them checked
+ */
+p AggregateInstantiator.touchStruct(StructInstanceId id) {
+    this.sema.analysis.structState(id).used = true;
+    StructInstance& instance = this.sema.instances.structs.get(id);
+    if !instance.hasOwnDefaults && instance.defaultGeneration > this.sema.instances.creatingGeneration {
+        instance.defaultGeneration = this.sema.instances.creatingGeneration;
+        this.sema.analysis.requestRevisit(this.sema.decls.get(instance.decl).module.index);
+    }
+}
+
+/**
+ * See `touchStruct`
+ */
+p AggregateInstantiator.touchUnion(UnionInstanceId id) {
+    this.sema.analysis.unionState(id).used = true;
+    UnionInstance& instance = this.sema.instances.unions.get(id);
+    if !instance.hasOwnDefaults && instance.defaultGeneration > this.sema.instances.creatingGeneration {
+        instance.defaultGeneration = this.sema.instances.creatingGeneration;
+        this.sema.analysis.requestRevisit(this.sema.decls.get(instance.decl).module.index);
+    }
+}
+
+/**
  * The instance of a struct type
  *
  * @param structType A struct type with concrete template types
@@ -99,7 +124,7 @@ public f<bool> AggregateInstantiator.instantiate(DeclId decl, const Vector<QualT
  */
 public f<bool> AggregateInstantiator.getStruct(const QualType& structType, const Span& span, StructInstanceId& out) {
     if this.sema.instances.findStruct(structType.id, out) {
-        this.sema.analysis.structState(out).used = true;
+        this.touchStruct(out);
         return true;
     }
     const TypeNode& node = this.sema.types.get(structType.id);
@@ -337,7 +362,7 @@ public f<bool> AggregateInstantiator.matchStruct(DeclId decl, const Vector<QualT
     const TypeId manifestationType = this.sema.types.getNominal(TypeKind::STRUCT, header.name, customTypeId, concrete);
     StructInstanceId existing;
     if this.sema.instances.findStruct(manifestationType, existing) {
-        this.sema.analysis.structState(existing).used = true;
+        this.touchStruct(existing);
         this.addAliasOfStruct(decl, TypeKind::STRUCT, requested, existing);
         out = existing;
         return true;
@@ -442,7 +467,7 @@ p AggregateInstantiator.addAliasOfUnion(DeclId decl, const Vector<QualType>& req
  */
 public f<bool> AggregateInstantiator.getUnion(const QualType& unionType, const Span& span, UnionInstanceId& out) {
     if this.sema.instances.findUnion(unionType.id, out) {
-        this.sema.analysis.unionState(out).used = true;
+        this.touchUnion(out);
         return true;
     }
     const TypeNode& node = this.sema.types.get(unionType.id);
@@ -481,7 +506,7 @@ public f<bool> AggregateInstantiator.matchUnion(DeclId decl, const Vector<QualTy
     const TypeId manifestationType = this.sema.types.getNominal(TypeKind::UNION, header.name, customTypeId, concrete);
     UnionInstanceId existing;
     if this.sema.instances.findUnion(manifestationType, existing) {
-        this.sema.analysis.unionState(existing).used = true;
+        this.touchUnion(existing);
         this.addAliasOfUnion(decl, requested, existing);
         out = existing;
         return true;
