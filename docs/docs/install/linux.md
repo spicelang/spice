@@ -16,7 +16,7 @@ that.
     sudo apt-get update
     sudo apt-get install -y ca-certificates curl
     sudo install -d -m 0755 /etc/apt/keyrings
-    sudo curl -fsSL https://server.chillibits.com/files/repo/gpg -o /etc/apt/keyrings/chillibits.asc
+    sudo curl -fsSL https://www.chillibits.com/files/repo/gpg -o /etc/apt/keyrings/chillibits.asc
     . /etc/os-release
     echo "deb [signed-by=/etc/apt/keyrings/chillibits.asc] https://repo.chillibits.com/${ID}-${VERSION_CODENAME} ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/chillibits.list
     sudo apt-get update
