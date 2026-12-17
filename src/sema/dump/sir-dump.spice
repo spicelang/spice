@@ -64,15 +64,6 @@ public type SirDumper struct : ISirNames {
     Vector<String> localNames // The names of the locals of the body that is dumped, by `LocalId`
 }
 
-public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies) {
-    this.sema = sema;
-    this.interner = interner;
-    this.bodies = bodies;
-    this.consts = nil<const ConstPool*>;
-    this.ops = nil<const OpRuleTable*>;
-    this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
-}
-
 public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops) {
     this.sema = sema;
     this.interner = interner;

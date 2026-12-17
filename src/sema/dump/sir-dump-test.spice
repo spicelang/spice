@@ -9,12 +9,12 @@ import "@/sema/dump/sir-dump";
 #[test]
 f<bool> testDumpPrintsTheBodiesOfAModule() {
     CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
-    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies);
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
     const String text = dumper.dumpModule(run.module, String("source.spice"));
     assert text.contains("module source.spice\n");
     assert text.contains("fn f<int> add(%a: int, %b: int) {\n");
     assert text.contains("fn main() {\n");
-    assert text.contains("  return PrimBinary(%a, %b)");
+    assert text.contains("  return (%a +[IADD] %b)");
     assert text.contains("  return add(int,int)(");
     return true;
 }

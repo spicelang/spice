@@ -1,8 +1,5 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
-// Std imports
-import "std/data/vector";
-
 // Own imports
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
@@ -11,8 +8,8 @@ import "@/sema/types/type-store";
 
 /**
  * The names that the attributes of the tree form of the SIR (`printSirAttrsTo`) write for the ids that are an index into a table of the compilation, e.g. the
- * function instance of a call. The ids depend on the order in which the compilation creates the entities, a name does not, so a dump of the SIR with names
- * only changes if the SIR changes. The dump of the SIR implements it
+ * function instance of a call. The ids depend on the order in which the compilation creates the entities, a name does not, so the references that a dump of the SIR
+ * writes by name do not change with that order. The order of the specializations of a function that the dump lists does. The dump of the SIR implements it
  */
 public type ISirNames interface {
     /**
