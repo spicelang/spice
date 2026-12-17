@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Stop hook. When the working tree changes the compiler sources (src/) or the code generators (tools/gen/), it runs the fast
+# Stop hook. When the working tree changes the compiler sources (src/) or the code generators (src/gen/), it runs the fast
 # checks of the compiler before Claude ends a turn:
-# - 'tools/gen/generate.py --check': the generated AST, SIR, diagnostics and operator files are up to date.
+# - 'src/gen/generate.py --check': the generated AST, SIR, diagnostics and operator files are up to date.
 # - 'tools/check_layering.py src': no layering violations.
 # Each check runs only once its script exists. If a check fails, the hook keeps Claude working with the failure as the
 # reason. It never blocks twice in a row (stop_hook_active), so a check that cannot be fixed does not loop.
@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 
-CHECKED_PATHS = ("src/", "tools/gen/", "tools/check_layering.py")
+CHECKED_PATHS = ("src/", "src/gen/", "tools/check_layering.py")
 
 
 def run(args, cwd):

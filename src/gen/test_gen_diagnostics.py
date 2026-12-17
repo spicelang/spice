@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests of tools/gen/gen_diagnostics.py. Run: python -m unittest tools/gen/test_gen_diagnostics.py"""
+"""Unit tests of src/gen/gen_diagnostics.py. Run: python -m unittest src/gen/test_gen_diagnostics.py"""
 import sys
 import tempfile
 import unittest

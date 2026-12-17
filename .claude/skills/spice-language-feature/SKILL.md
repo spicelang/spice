@@ -31,9 +31,9 @@ in `src/syntax/ast/`. Edit the definition `src/syntax/ast/ast.def` (the format i
 Then regenerate and check:
 
 ```sh
-pip install -r tools/gen/requirements.txt   # once
-python tools/gen/generate.py                # writes the node structs, the AstStore, the visitor and the kind names
-python tools/gen/generate.py --check        # CI: are the committed generated files up to date?
+pip install -r src/gen/requirements.txt   # once
+python src/gen/generate.py                # writes the node structs, the AstStore, the visitor and the kind names
+python src/gen/generate.py --check        # CI: are the committed generated files up to date?
 ```
 
 If you only extend an existing construct, add fields or children to the existing node instead. The AST dump
@@ -63,7 +63,7 @@ Work through the components that the construct touches:
   recorded as SIR nodes. Lifetime rules are in `lifetime/`, constant evaluation in `consteval/`, generics in
   `instantiate/`.
 - **SIR** (`sir/sir.def`, generated like the AST): if the construct needs a new SIR node or a new field, add it to
-  `sir.def` (the format is described in its header) and run `python tools/gen/generate.py`. Check `sir/sir-verifier.spice`.
+  `sir.def` (the format is described in its header) and run `python src/gen/generate.py`. Check `sir/sir-verifier.spice`.
 - **Lowering** (`lower/`): desugaring and drop elaboration, if the construct has cleanups.
 
 Every decision the code generator needs must be a SIR node or field. It must not look anything up.
@@ -92,7 +92,7 @@ for invalid syntax/semantics. Update `docs/docs/language/` if the feature is use
 ## Checklist
 
 - [ ] Tokens in `token.spice` / `lexer.spice`
-- [ ] AST node in `ast.def`, `python tools/gen/generate.py`
+- [ ] AST node in `ast.def`, `python src/gen/generate.py`
 - [ ] `parseXyz` in the parser
 - [ ] Collector / resolver (if it declares something)
 - [ ] Body checker builds the SIR (and `sir.def` if a node or field is new)

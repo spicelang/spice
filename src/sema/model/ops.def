@@ -1,5 +1,5 @@
 # Definition of the operator rules of the compiler re-implementation.
-# tools/gen/gen_ops.py generates the enums, the rule table and its lookup, and a self-check test from it.
+# src/gen/gen_ops.py generates the enums, the rule table and its lookup, and a self-check test from it.
 #
 # A row is keyed by the operator and the kinds of the two operands. The id of a row, its index in the
 # order of this file, is the `OpRuleId` that the SIR stores.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the code generators of the compiler re-implementation.
 
-A generator is a module in tools/gen/ named `gen_<name>.py`. It has this interface:
+A generator is a module in src/gen/ named `gen_<name>.py`. It has this interface:
 
     NAME: str                                      # the name for --only and the messages, e.g. "ast"
     def generate(root: Path) -> dict[str, str]     # relative output path (below the repository root) -> file content
@@ -16,9 +16,9 @@ file is missing or differs from the committed one, so that CI notices a forgotte
 present (phase 0), both modes succeed.
 
 Examples:
-  python tools/gen/generate.py            # regenerate everything
-  python tools/gen/generate.py --check    # CI: are the committed files up to date?
-  python tools/gen/generate.py --only ast
+  python src/gen/generate.py            # regenerate everything
+  python src/gen/generate.py --check    # CI: are the committed files up to date?
+  python src/gen/generate.py --only ast
 """
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def run(root: Path, modules: list[ModuleType], check: bool) -> int:
             path.write_text(content, encoding="utf-8", newline="\n")
             print(f"generated {rel}")
     if stale:
-        print("Generated files are out of date, run 'python tools/gen/generate.py':")
+        print("Generated files are out of date, run 'python src/gen/generate.py':")
         for rel in stale:
             print(f"  {rel}")
         return 1

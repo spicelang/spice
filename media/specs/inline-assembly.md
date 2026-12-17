@@ -43,7 +43,7 @@ emits internally. A builtin needs no lexer, parser, AST or visitor changes, sinc
 
 ### Builtin registration
 
-`src/sema/check/builtins.def`: add the line `ASM asm 0 1 2 unlimited` (and the `ASM` member of `BuiltinKind` in `src/sema/sir/sir.def`), then run `python tools/gen/generate.py`.
+`src/sema/check/builtins.def`: add the line `ASM asm 0 1 2 unlimited` (and the `ASM` member of `BuiltinKind` in `src/sema/sir/sir.def`), then run `python src/gen/generate.py`.
 
 ### Type checking
 

@@ -18,7 +18,7 @@ from templating import render  # noqa: E402
 NAME = "ops"
 DEF_PATH = "src/sema/model/ops.def"
 OUT_DIR = "src/sema/model/"
-GENERATOR = "tools/gen/gen_ops.py"
+GENERATOR = "src/gen/gen_ops.py"
 ROWS_PER_FILE = 130
 
 KINDS = {"D": "DOUBLE", "I": "INT", "S": "SHORT", "L": "LONG", "B": "BYTE", "C": "CHAR", "STR": "STRING", "Z": "BOOL", "FN": "FUNCTION",

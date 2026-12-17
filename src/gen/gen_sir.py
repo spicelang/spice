@@ -22,7 +22,7 @@ from templating import render  # noqa: E402
 NAME = "sir"
 DEF_PATH = "src/sema/sir/sir.def"
 OUT_DIR = "src/sema/sir/"
-GENERATOR = "tools/gen/gen_sir.py"
+GENERATOR = "src/gen/gen_sir.py"
 GROUPS = ("place", "value", "op", "call", "temp", "stmt")
 KEYWORDS = {"type", "struct", "enum", "interface", "alias", "const", "signed", "unsigned", "public", "inline", "heap", "compose",
             "import", "as", "unsafe", "assert", "default", "case", "switch", "return", "nil", "true", "false", "this", "f", "p",

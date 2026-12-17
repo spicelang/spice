@@ -136,7 +136,7 @@ All are semantic errors, reported at the field (or at the struct definition for 
 
 | Layer / folder   | Change                                                                                                                         |
 |------------------|--------------------------------------------------------------------------------------------------------------------------------|
-| `syntax/parser`  | `DeclParser.parseField` parses `topLevelDefAttr?`. `FieldNode` gets an `attrs` child (AST definition and generator in `tools/gen`) |
+| `syntax/parser`  | `DeclParser.parseField` parses `topLevelDefAttr?`. `FieldNode` gets an `attrs` child (AST definition and generator in `src/gen`) |
 | `syntax` tools   | The formatter and the linter print and pass the new child                                                                      |
 | `sema/collect`   | Reads the attribute into a flag of the field declaration (`StructDecl.fields`), reports the placement errors above (`attr-check.spice` for the target) and `DTOR_REQUIRED` after all definitions. `aggregate-prepare.spice` reports the reference field, because the type is resolved there, and `aggregate-instantiator.spice` reports it again after the substitution of a template type (`Slot<int&>`) |
 | `sema/model`     | `triviality.spice` and `member-queries.spice` read the flag                                                                    |

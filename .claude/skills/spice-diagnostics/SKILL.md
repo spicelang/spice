@@ -36,8 +36,8 @@ The rendered semantic error looks like `[Error|Semantic] <path>:<line>:<col>:\n<
 ## Add a new error
 
 1. Add the member and its prefix at the end of its family in `src/diag/diagnostics.def`.
-2. Regenerate: `python tools/gen/generate.py` (`pip install -r tools/gen/requirements.txt` once). CI fails if the generated
-   file is out of date (`python tools/gen/generate.py --check`).
+2. Regenerate: `python src/gen/generate.py` (`pip install -r src/gen/requirements.txt` once). CI fails if the generated
+   file is out of date (`python src/gen/generate.py --check`).
 3. Report it from the stage that detects the condition:
    - **Body checker** (`src/sema/check/`), through the `FnCheckContext`:
      ```spice

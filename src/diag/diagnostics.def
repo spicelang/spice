@@ -1,5 +1,5 @@
 # Diagnostic catalog of the compiler.
-# Source of src/diag/codes.spice (python tools/gen/generate.py). A code is the index of its member within its family,
+# Source of src/diag/codes.spice (python src/gen/generate.py). A code is the index of its member within its family,
 # which is its enum value, so the order must not change. A new member goes at the end of its family.
 #
 # [<Family>] starts a family, 'enum = <name>' gives the name of its enum. A member line is '<MEMBER> = <prefix>'. The prefix
