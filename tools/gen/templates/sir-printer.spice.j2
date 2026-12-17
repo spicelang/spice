@@ -77,8 +77,10 @@ p write{{ n.name }}(StringStream& out, const SirStore& {{ "store" if n.members e
 {% endfor %}
 /**
  * Write the text form of a node on one line to a stream, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=#3, rhsFirst=false)`. A child and any other id is
- * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it. The dump of the SIR does not use it, it writes the tree form of
- * `SirTextWriter`, which names the entities and does not depend on the order in which the compilation creates them.
+ * written as `#<id>`, a missing optional child or id as `-`. A list of ids, e.g. a field path or the locals of a block, is written as bare numbers, e.g. `[0, 1]`.
+ * The type of the node is not part of it. The dump of the SIR does not use it, it writes the tree form of `SirTextWriter`, which writes the entities that it
+ * resolves by name (functions, structs, locals, ...) by their names instead of their ids. It does not sort the specializations of a function, they are dumped in
+ * the order in which the compilation creates them.
  *
  * @param out Stream to write to
  * @param store Store of the node
