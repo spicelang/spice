@@ -1,0 +1,129 @@
+name: Linux repository
+
+# Checks every day that Spice can still be installed from the ChilliBits package repository, the way the installation guide
+# (docs/docs/install/linux.md) describes it, and that the installed compiler works.
+on:
+  # Every day at 05:17 UTC
+  schedule:
+    - cron: '17 5 * * *'
+  # Allow manual triggering
+  workflow_dispatch:
+  # Check changes of this workflow before they land
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/check-linux-repository.yml
+      - docs/docs/install/linux.md
+
+# A later run replaces an earlier one that is still going
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install-deb:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    # The job runs in a container and installs a package from the internet, it needs no repository access
+    permissions: {}
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ amd64, arm64 ]
+        image: [ debian:trixie, debian:bookworm, ubuntu:resolute, ubuntu:noble, ubuntu:jammy ]
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      # The images are minimal and run as root. This is what the installation guide expects to be there already: sudo
+      - name: Install the prerequisites of the guide
+        shell: sh
+        run: |
+          apt-get update
+          apt-get install -y sudo
+
+      # The commands of the 'Debian / Ubuntu' tab of the installation guide
+      - name: Install Spice from the repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl
+          sudo install -d -m 0755 /etc/apt/keyrings
+          sudo curl -fsSL https://www.chillibits.com/files/repo/gpg -o /etc/apt/keyrings/chillibits.asc
+          . /etc/os-release
+          echo "deb [signed-by=/etc/apt/keyrings/chillibits.asc] https://repo.chillibits.com/${ID}-${VERSION_CODENAME} ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/chillibits.list
+          sudo apt-get update
+          sudo apt-get install -y spice
+
+      - name: Check the installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          spice --version
+          command -v spice-shaker
+          # The package pulls in clang and lld, so a program has to compile, link and run
+          mkdir hello && cd hello
+          cat > hello.spice <<'SPICE'
+          f<int> main() {
+              printf("Hello, Spice!\n");
+              return 0;
+          }
+          SPICE
+          spice build hello.spice -o hello
+          output=$(./hello)
+          test "$output" = "Hello, Spice!"
+
+  install-rpm:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions: {}
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ amd64, arm64 ]
+        # The repository file of each distribution, as the 'Fedora' and 'CentOS' tabs of the installation guide name it
+        image: [ fedora:latest, 'quay.io/centos/centos:stream9' ]
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { image: 'fedora:latest', repo: fedora }
+          - { image: 'quay.io/centos/centos:stream9', repo: centos }
+    steps:
+      # The images are minimal and run as root. This is what the installation guide expects to be there already: sudo and curl
+      # (curl is part of the Fedora and CentOS images)
+      - name: Install the prerequisites of the guide
+        run: dnf install -y sudo
+
+      # The commands of the 'Fedora' and 'CentOS' tabs of the installation guide
+      - name: Install Spice from the repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL "https://www.chillibits.com/files/repo/${{ matrix.repo }}.repo" -o /etc/yum.repos.d/chillibits.repo
+          sudo dnf install -y spice
+
+      - name: Check the installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          spice --version
+          command -v spice-shaker
+          # The package pulls in clang and lld, so a program has to compile, link and run
+          mkdir hello && cd hello
+          cat > hello.spice <<'SPICE'
+          f<int> main() {
+              printf("Hello, Spice!\n");
+              return 0;
+          }
+          SPICE
+          spice build hello.spice -o hello
+          output=$(./hello)
+          test "$output" = "Hello, Spice!"
