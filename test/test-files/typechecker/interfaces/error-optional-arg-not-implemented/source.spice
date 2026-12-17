@@ -1,0 +1,14 @@
+type IGreeter interface {
+    p greet(int times, int excl = 1);
+}
+type Mandatory struct : IGreeter {
+    int id
+}
+p Mandatory.ctor(int id) { this.id = id; }
+p Mandatory.greet(int times, int excl) {
+    printf("m %d %d\n", times, excl);
+}
+f<int> main() {
+    Mandatory m = Mandatory(1);
+    return 0;
+}

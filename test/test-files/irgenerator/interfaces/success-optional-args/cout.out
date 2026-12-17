@@ -1,0 +1,17 @@
+plain greet 5 1
+plain greet 5 6
+custom greet 7 1 none
+custom greet 7 8 none
+default score 1 10 100
+default score 1 2 100
+default score 1 2 3
+111 103 6
+1220 1202 1005
+11 20
+custom greet 9 9 direct
+default score 4 10 100
+114
+20 30
+put 7 0
+put 8 1
+16

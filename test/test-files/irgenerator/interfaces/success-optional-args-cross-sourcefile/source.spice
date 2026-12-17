@@ -1,0 +1,43 @@
+import "source2";
+
+type Logger struct : ILogger {
+    int calls
+}
+
+p Logger.ctor() {
+    this.calls = 0;
+}
+
+p Logger.log(string message, int level = 1) {
+    this.calls++;
+    printf("%s %d\n", message, level);
+}
+
+type Store struct : IStore<int> {
+    int base
+}
+
+p Store.ctor(int base) {
+    this.base = base;
+}
+
+f<int> Store.load(int fallback, bool verbose = false) {
+    if verbose {
+        printf("load %d\n", fallback);
+    }
+    return this.base + fallback;
+}
+
+f<int> main() {
+    Logger logger = Logger();
+    ILogger* il = &logger;
+    logTwice(il);
+    il.log("main");
+    printf("%d %d\n", il.count(1), countOf(il));
+
+    Store store = Store(100);
+    IStore<int>* is = &store;
+    printf("%d %d\n", is.load(5), loadOf(is));
+    printf("%d\n", logger.calls);
+    return 0;
+}

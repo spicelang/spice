@@ -7,7 +7,7 @@
 - [x] Add semantic checks
 - [x] Add tests for semantic checks
 - [x] Allow template types for interface methods
-- [ ] Allow optional args for interface methods
+- [x] Allow optional args for interface methods
 - [x] Default methods for interfaces
 - [x] Default methods for generic interfaces
 
@@ -70,6 +70,36 @@ the non-virtual thunks of the Itanium C++ ABI). It subtracts the offset of the s
 Inherited default methods expect a pointer to the interface subobject anyway, so their slots refer to the default method
 directly. A method, that implements a method of multiple interfaces, appears in the segment of each of these interfaces.
 
+## Optional parameters
+A parameter of a signature can have a default value, which makes it optional (`p log(string message, int level = 1);`). The
+parameters behind an optional one have to be optional as well.
+
+```spice
+type ILogger interface {
+    p log(string message, int level = 1);
+}
+
+p FileLogger.log(string message, int level = 1) { /* ... */ }
+```
+
+- **Parser:** The `TYPE_LST` of a signature holds the default value expression of each parameter (`paramDefaults`, a node id or
+  no node), next to the names. The collector turns the parameters with a default value into optional `ParamDecl`s.
+- **Type checker (prepare):** A signature gets one instance per arity, like a function (`getParamArities`). The default value is
+  checked against the declared type with the same code as for a function (`getOptionalParamType`), a `dyn` parameter takes the
+  type of the value. Every instance is virtual and has a vtable slot of its own, namely its position in the methods of the
+  interface, so a signature with `n` optional parameters takes `n + 1` slots. A call through the interface resolves to the
+  instance with the number of arguments, like a call of a function with optional parameters.
+- **Conformance:** A struct has to implement every instance. A method with optional parameters has an instance per arity as
+  well, so it implements all of them at once. A method, that has mandatory parameters where the signature has optional ones,
+  lacks the shorter instances and does not implement the interface. A method may have more optional parameters.
+- **Default values:** Every arity of a method has a body of its own, in which the omitted parameters are initialized with their
+  default value. A call through the interface ends up in the instance of the implementation for the number of arguments, so
+  the default value of the implementation is used. The default value of the signature only marks the parameter as optional,
+  its text is not evaluated (the syntax of the interface is not at hand when a struct of another source file is checked, so
+  it cannot be compared to the one of the implementation).
+- **Default methods:** A default method can have optional parameters. Each of its arities implements the signature instance
+  with the same parameter types and is inherited by structs, that do not implement it.
+
 ## Default methods
 
 ### Motivation
@@ -115,7 +145,7 @@ Default methods keep the purpose of an interface intact, because they follow the
    a default method for it, the struct has to implement the method itself. Otherwise, the compiler reports an error.
 4. **Exact signature:** A default method has to implement a method signature of its interface with exactly the same parameter
    and return types. If the signature names its parameters, the default method has to use the same names, like any other
-   implementation of the signature. Default methods cannot be constructors or destructors and cannot have optional parameters.
+   implementation of the signature. Default methods cannot be constructors or destructors.
 5. **No accidental fallback:** If a struct declares a method with the name of a default method, but with a signature that
    does not match the interface method, the struct does not inherit the default method. Instead, the compiler reports that
    the interface method is not implemented.

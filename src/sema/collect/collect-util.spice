@@ -95,7 +95,8 @@ public f<Vector<ParamDecl>> collectParamDecls(const AstStore& store, NodeId para
 }
 
 /**
- * The parameters of an external function or a signature, from a `TYPE_LST` whose entries may have names
+ * The parameters of an external function or a signature, from a `TYPE_LST` whose entries may have names. A parameter of a signature with a default value is
+ * optional
  *
  * @param store The syntax of the module
  * @param typeLst A `TYPE_LST` node, or no node
@@ -109,7 +110,8 @@ public f<Vector<ParamDecl>> collectTypeLstParamDecls(const AstStore& store, Node
     for unsigned int i = 0u; i < list.dataTypes.count; i++ {
         const Symbol name = i < list.paramNames.size() ? list.paramNames.get(i) : noSymbol();
         const NodeId dataType = store.getChild(list.dataTypes, i);
-        ParamDecl decl = ParamDecl(name, dataType);
+        const NodeId defaultValue = i < list.paramDefaults.size() ? list.paramDefaults.get(i) : noNodeId();
+        ParamDecl decl = ParamDecl(name, dataType, isNodeId(defaultValue), defaultValue);
         if isNodeId(dataType) {
             decl.typeSpan = getHeader(store, dataType).span;
         }

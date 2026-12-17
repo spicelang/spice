@@ -327,29 +327,8 @@ public f<NodeId> TypeParser.parseTypeLstWithEllipsis() {
     return this.state.store.addTypeLstWithEllipsis(node, this.state.finishSpan(start));
 }
 
-/**
- * paramTypeLst: dataType IDENTIFIER? (COMMA dataType IDENTIFIER?)*
- *
- * @return TYPE_LST
- */
-public f<NodeId> TypeParser.parseParamTypeLst() {
-    const NodeId id = this.state.store.reserveNode();
-    const unsigned int start = this.state.startOffset();
-    TypeLstNode node;
-    node.header.id = id;
-
-    Vector<NodeId> dataTypes;
-    this.parseParamType(node, dataTypes);
-    while this.state.consumeIf(TokenType::COMMA) && !this.state.failed {
-        this.parseParamType(node, dataTypes);
-    }
-    node.dataTypes = this.state.store.addChildren(dataTypes);
-
-    return this.state.store.addTypeLst(node, this.state.finishSpan(start));
-}
-
 // Parse the data type of a parameter in a signature or an external declaration, followed by its optional name
-p TypeParser.parseParamType(TypeLstNode& typeLst, Vector<NodeId>& dataTypes) {
+public p TypeParser.parseParamType(TypeLstNode& typeLst, Vector<NodeId>& dataTypes) {
     const unsigned int paramStart = this.state.startOffset();
     const NodeId paramDataType = this.parseDataType();
     if !this.state.failed {

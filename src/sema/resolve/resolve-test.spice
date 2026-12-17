@@ -541,7 +541,8 @@ f<bool> testTestFunctionsAreRegistered() {
 #[test]
 f<bool> testDefaultMethodErrors() {
     assert ResolveRun("type I interface {\n    p run();\n}\np I.dtor() {}\n").hasError("./source.spice:4:1:", "Interfaces cannot have constructors or destructors");
-    assert ResolveRun("type I interface {\n    p run();\n}\np I.run(int a = 1) {}\n").hasError("./source.spice:4:9:", "Default methods cannot have optional parameters");
+    // The arities of a default method have to implement signatures, which the body checker verifies
+    assert ResolveRun("type I interface {\n    p run(int a = 1);\n}\np I.run(int a = 1) {}\n").ok;
     assert ResolveRun("type T dyn;\ntype I interface {\n    f<T> get<T>();\n}\nf<T> I.get<T>() {}\n").hasError("./source.spice:5:1:", "Default methods cannot have template types of their own yet");
     return true;
 }
@@ -564,6 +565,36 @@ f<bool> testDefaultMethodOfGenericInterfaceIsPrepared() {
         defaultMethods++;
     }
     assert defaultMethods == 1ul;
+    return true;
+}
+
+// A signature with optional parameters has an instance per arity, each one with a vtable slot of its own
+#[test]
+f<bool> testSignatureWithOptionalParams() {
+    ResolveRun run = ResolveRun("type I interface {\n    p run(int a, int b = 1, int c = 2);\n    f<int> get();\n}\n");
+    assert run.ok;
+    for unsigned long i = 0ul; i < run.sema.decls.size(); i++ {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        if run.sema.decls.get(id).kind != DeclKind::INTERFACE {
+            continue;
+        }
+        const InterfaceInstance& preset = run.sema.instances.interfaces.get(Id<InterfaceInstance>(run.sema.instances.getInstanceIndex(id, 0ul)));
+        assert preset.methods.getSize() == 4ul;
+        const unsigned long[4] arities = [1ul, 2ul, 3ul, 0ul];
+        for unsigned long j = 0ul; j < 4ul; j++ {
+            const FunctionInstance& method = run.sema.instances.functions.get(preset.methods.get(j));
+            assert method.arity == arities[j] && method.paramTypes.getSize() == arities[j] && method.vtableIndex == j && method.isVirtual;
+        }
+        return true;
+    }
+    return false;
+}
+
+#[test]
+f<bool> testSignatureOptionalParamErrors() {
+    assert ResolveRun("type I interface {\n    p run(int a = \"x\");\n}\n").hasError("./source.spice:2:11:", "Cannot apply '=' operator on types int and string");
+    assert ResolveRun("type I interface {\n    p run(int a = 1, int b);\n}\n").hasError("./source.spice:2:22:", "Mandatory parameters must go before any optional parameters");
+    assert ResolveRun("type I interface {\n    p run(int a);\n    p run(int a, int b = 1);\n}\n").hasError("./source.spice:3:5:", "'p run(int)' is declared twice");
     return true;
 }
 
