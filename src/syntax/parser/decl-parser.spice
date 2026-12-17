@@ -9,6 +9,7 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-type";
 import "@/syntax/lexer/token";
 import "@/syntax/parser/attr-parser";
 import "@/syntax/parser/expr-parser";
@@ -663,7 +664,34 @@ f<NodeId> DeclParser.parseField() {
 }
 
 /**
- * signature: qualifierLst? (F LESS dataType GREATER | P) IDENTIFIER (LESS typeLst GREATER)? LPAREN paramTypeLst? RPAREN SEMICOLON
+ * signatureParamLst: signatureParam (COMMA signatureParam)*
+ * signatureParam: dataType IDENTIFIER? (ASSIGN ternaryExpr)?
+ * A parameter with a default value is optional, so a call can omit it. The list has a default value (or no node) per parameter
+ *
+ * @return TYPE_LST
+ */
+f<NodeId> DeclParser.parseSignatureParamLst() {
+    const NodeId id = this.state.store.reserveNode();
+    const unsigned int start = this.state.startOffset();
+    TypeLstNode node;
+    node.header.id = id;
+
+    Vector<NodeId> dataTypes;
+    do {
+        this.types.parseParamType(node, dataTypes);
+        NodeId defaultValue = noNodeId();
+        if this.state.consumeIf(TokenType::ASSIGN) && !this.state.failed {
+            defaultValue = this.exprs.parseTernaryExpr();
+        }
+        node.paramDefaults.pushBack(defaultValue);
+    } while this.state.consumeIf(TokenType::COMMA) && !this.state.failed;
+    node.dataTypes = this.state.store.addChildren(dataTypes);
+
+    return this.state.store.addTypeLst(node, this.state.finishSpan(start));
+}
+
+/**
+ * signature: qualifierLst? (F LESS dataType GREATER | P) IDENTIFIER (LESS typeLst GREATER)? LPAREN signatureParamLst? RPAREN SEMICOLON
  * Unlike a function definition, the return type is not marked as a return type.
  *
  * @return SIGNATURE
@@ -693,7 +721,7 @@ f<NodeId> DeclParser.parseSignature() {
     }
     this.state.expect(TokenType::LPAREN);
     if !this.state.currentTokenIs(TokenType::RPAREN) {
-        node.paramTypeLst = this.types.parseParamTypeLst();
+        node.paramTypeLst = this.parseSignatureParamLst();
     }
     this.state.expect(TokenType::RPAREN);
     this.state.expect(TokenType::SEMICOLON);

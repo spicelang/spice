@@ -1,10 +1,14 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports
+import "@/diag/codes";
 import "@/sema/resolve/type-resolver";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
+import "@/source/span";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
@@ -45,4 +49,39 @@ public f<NodeId> getConstantOfExpr(const AstStore& store, NodeId expr) {
         return noNodeId();
     }
     return store.getAtomicExpr(expr).constant;
+}
+
+/**
+ * The type of an optional parameter: the declared type. A `dyn` type takes the type of the default value, if that is a constant. A default value that does
+ * not fit the declared type ends the compilation with an error
+ *
+ * @param store The syntax of the module that declares the parameter
+ * @param resolver Resolver of the module
+ * @param types The type store
+ * @param paramType The resolved declared type of the parameter
+ * @param defaultValue The expression of the default value
+ * @param span The span for the error
+ */
+public f<QualType> getOptionalParamType(const AstStore& store, TypeResolver& resolver, TypeStore& types, const QualType& paramType, NodeId defaultValue,
+    const Span& span) {
+    const NodeId constant = getConstantOfExpr(store, defaultValue);
+    if !isNodeId(constant) {
+        return paramType;
+    }
+    const QualType defaultType = getConstantType(store, resolver, constant);
+    if is(types, paramType, TypeKind::DYN) {
+        // The inferred type keeps the declared `const`
+        QualType inferred = defaultType;
+        inferred.quals.set(QUAL_CONST, paramType.quals.isConst() || defaultType.quals.isConst());
+        return inferred;
+    }
+    // A reference takes a value of its contained type, a `char*` takes a string
+    const QualType target = is(types, paramType, TypeKind::REF) ? getContained(types, paramType) : paramType;
+    const bool isCharPtr = isPtrTo(types, target, TypeKind::CHAR) && is(types, defaultType, TypeKind::STRING);
+    if !isCharPtr && !matchesQual(types, target, defaultType, true, true, true) {
+        resolver.abortWithError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span,
+            "Cannot apply '=' operator on types " + resolver.printer.getName(paramType, true) + " and " + resolver.printer.getName(defaultType, true));
+        return resolver.getUnresolved();
+    }
+    return paramType;
 }

@@ -251,6 +251,22 @@ f<bool> testParserDeclarations() {
     return true;
 }
 
+// The parameters of a signature can have default values
+#[test]
+f<bool> testSignatureParamDefaults() {
+    ParseRun run = ParseRun("type I interface { p m(int a, int b = 1, int = -2); p n(int); }\n");
+    assert run.ok();
+    const Vector<NodeId> signatures = run.nodesOf(AstNodeKind::SIGNATURE);
+    assert signatures.getSize() == 2l;
+    const TypeLstNode& params = run.store.getTypeLst(run.store.getSignature(signatures.get(0l)).paramTypeLst);
+    assert params.dataTypes.count == 3u && params.paramDefaults.size() == 3u;
+    assert !isNodeId(params.paramDefaults.get(0u)) && isNodeId(params.paramDefaults.get(1u)) && isNodeId(params.paramDefaults.get(2u));
+    assert String(run.interner.get(params.paramNames.get(1u))) == "b" && String(run.interner.get(params.paramNames.get(2u))) == "";
+    const TypeLstNode& plain = run.store.getTypeLst(run.store.getSignature(signatures.get(1l)).paramTypeLst);
+    assert plain.paramDefaults.size() == 1u && !isNodeId(plain.paramDefaults.get(0u));
+    return true;
+}
+
 #[test]
 f<bool> testParserOperatorFunctions() {
     // The operator names are mangled

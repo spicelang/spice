@@ -1,0 +1,27 @@
+type T dyn;
+
+public type ILogger interface {
+    public p log(string message, int level = 1);
+    public f<int> count(int from, int step = 2);
+}
+
+public type IStore<T> interface {
+    public f<T> load<T>(T fallback, bool verbose = false);
+}
+
+public f<int> ILogger.count(int from, int step = 2) {
+    return from + step;
+}
+
+public p logTwice(ILogger* logger) {
+    logger.log("twice");
+    logger.log("twice", 3);
+}
+
+public f<int> countOf(ILogger* logger) {
+    return logger.count(10) + logger.count(10, 5);
+}
+
+public f<int> loadOf(IStore<int>* store) {
+    return store.load(1) + store.load(2, true);
+}

@@ -1,0 +1,5 @@
+type IGreeter interface {
+    p greet(int times);
+    p greet(int times, int excl = 1);
+}
+f<int> main() { return 0; }

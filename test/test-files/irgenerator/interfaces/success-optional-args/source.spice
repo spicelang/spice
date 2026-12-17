@@ -1,0 +1,100 @@
+type T dyn;
+
+type IGreeter interface {
+    p greet(int times, int excl = 1);
+    f<int> score(int base, int bonus = 10, int extra = 100);
+    f<int> plain(int value);
+}
+
+// A default method with optional parameters is inherited for each arity
+f<int> IGreeter.score(int base, int bonus = 10, int extra = 100) {
+    printf("default score %d %d %d\n", base, bonus, extra);
+    return base + bonus + extra;
+}
+
+type Plain struct : IGreeter {
+    int id
+}
+
+p Plain.ctor(int id) {
+    this.id = id;
+}
+
+p Plain.greet(int times, int excl = 1) {
+    printf("plain greet %d %d\n", times, excl);
+}
+
+f<int> Plain.plain(int value) {
+    return value + this.id;
+}
+
+type Custom struct : IGreeter {
+    int id
+}
+
+p Custom.ctor(int id) {
+    this.id = id;
+}
+
+// The implementation has more optional parameters than the signature
+p Custom.greet(int times, int excl = 1, string tag = "none") {
+    printf("custom greet %d %d %s\n", times, excl, tag);
+}
+
+// The default value of the implementation is the one that is used
+f<int> Custom.score(int base, int bonus = 20, int extra = 200) {
+    return base * 1000 + bonus + extra;
+}
+
+f<int> Custom.plain(int value) {
+    return value * 2;
+}
+
+type IBox<T> interface {
+    f<T> scaled<T>(int scale = 2);
+    p put<T>(T value, bool loud = false);
+}
+
+type IntBox struct : IBox<int> {
+    int value
+}
+
+p IntBox.ctor(int value) {
+    this.value = value;
+}
+
+f<int> IntBox.scaled(int scale = 2) {
+    return this.value * scale;
+}
+
+p IntBox.put(int value, bool loud = false) {
+    printf("put %d %d\n", value, loud ? 1 : 0);
+    this.value = value;
+}
+
+f<int> main() {
+    Plain plain = Plain(1);
+    Custom custom = Custom(2);
+    IGreeter* ip = &plain;
+    IGreeter* ic = &custom;
+
+    ip.greet(5);
+    ip.greet(5, 6);
+    ic.greet(7);
+    ic.greet(7, 8);
+    printf("%d %d %d\n", ip.score(1), ip.score(1, 2), ip.score(1, 2, 3));
+    printf("%d %d %d\n", ic.score(1), ic.score(1, 2), ic.score(1, 2, 3));
+    printf("%d %d\n", ip.plain(10), ic.plain(10));
+
+    // Direct calls of the methods of the structs
+    custom.greet(9, 9, "direct");
+    printf("%d\n", plain.score(4));
+
+    IntBox box = IntBox(10);
+    IBox<int>* ib = &box;
+    printf("%d %d\n", ib.scaled(), ib.scaled(3));
+    ib.put(7);
+    ib.put(8, true);
+    printf("%d\n", box.scaled());
+    return 0;
+}

@@ -434,7 +434,7 @@ p AggregatePreparer.prepareInterface(NodeId def) {
     Vector<FunctionInstanceId> methods;
     Vector<String> signatureTexts;
     for unsigned int i = 0u; i < node.signatures.count; i++ {
-        if !this.prepareSignature(this.store.getChild(node.signatures, i), interfaceType, templateTypes, cast<unsigned long>(i), methods, signatureTexts) {
+        if !this.prepareSignature(this.store.getChild(node.signatures, i), interfaceType, templateTypes, methods, signatureTexts) {
             return;
         }
     }
@@ -462,13 +462,53 @@ public p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTem
 }
 
 /**
- * A signature of an interface: the types of its return value and parameters, as a virtual method instance
+ * The instance of one arity of a signature of an interface
  *
+ * @param arity The number of parameters of the instance, the first ones of `paramTypes`
  * @param methods The methods of the interface so far. The new instance is added
+ * @param signatureTexts The signatures of the methods so far
+ * @return Whether the instance was added, false ends the preparation of the interface
+ */
+f<bool> AggregatePreparer.addSignatureInstance(NodeId signature, DeclId signatureDecl, const QualType& interfaceType, const Vector<QualType>& interfaceTemplateTypes,
+    const Vector<QualType>& templateTypes, bool isFunction, const QualType& returnType, const Vector<QualType>& paramTypes, unsigned long arity,
+    Vector<FunctionInstanceId>& methods, Vector<String>& signatureTexts) {
+    const SignatureNode& node = this.store.getSignature(signature);
+    const FunctionInstanceId instanceId = this.sema.instances.addFunction(signatureDecl, templateTypes, arity);
+    FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
+    instance.returnType = isFunction ? returnType : QualType();
+    for unsigned long i = 0ul; i < arity; i++ {
+        instance.paramTypes.pushBack(paramTypes.get(i));
+    }
+    instance.isVirtual = true;
+    instance.vtableIndex = methods.getSize();
+    const String text = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, node.methodName, instance, false, true, false, true);
+    for unsigned long i = 0ul; i < signatureTexts.getSize(); i++ {
+        if signatureTexts.get(i) == text {
+            const String shown = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, node.methodName, instance, false, false);
+            this.resolver.abortWithError(isFunction ? SemanticErrorType::FUNCTION_DECLARED_TWICE : SemanticErrorType::PROCEDURE_DECLARED_TWICE,
+                this.getSpan(signature), "'" + shown + "' is declared twice");
+            return false;
+        }
+    }
+    signatureTexts.pushBack(text);
+
+    // Then the method gets the interface as `this` and its template types
+    this.addInterfaceTemplateTypes(instance.templateTypes, interfaceTemplateTypes);
+    instance.thisType = interfaceType;
+    methods.pushBack(instanceId);
+    this.sema.analysis.functionState(instanceId).used = true;
+    return true;
+}
+
+/**
+ * A signature of an interface: the types of its return value and parameters, as a virtual method instance. A signature with optional parameters has an
+ * instance per arity, like a function (`InstanceTable.addFunctionArities`), and each one has a vtable slot of its own
+ *
+ * @param methods The methods of the interface so far. The new instances are added, their vtable index is their position in the list
  * @param signatureTexts The signatures of the methods so far
  * @return Whether the signature was prepared, false ends the preparation of the interface
  */
-f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& interfaceType, const Vector<QualType>& interfaceTemplateTypes, unsigned long vtableIndex,
+f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& interfaceType, const Vector<QualType>& interfaceTemplateTypes,
     Vector<FunctionInstanceId>& methods, Vector<String>& signatureTexts) {
     const SignatureNode& node = this.store.getSignature(signature);
     Vector<Symbol> generics;
@@ -491,12 +531,20 @@ f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& int
         }
     }
 
-    // The parameters. One that has a generic type outside of the list is dropped
+    // The parameters. One that has a generic type outside of the list is dropped, and so is a mandatory one behind an optional one
+    const DeclId signatureDecl = this.sema.decls.findByNode(this.module, signature);
+    Vector<ParamDecl> declaredParams; // A copy: resolving a type can grow the table
+    if isDeclId(signatureDecl) {
+        declaredParams = this.sema.decls.getFunction(signatureDecl).params;
+    }
     Vector<QualType> paramTypes;
+    Vector<ParamDecl> paramDecls;
     if isNodeId(node.paramTypeLst) {
         const TypeLstNode& list = this.store.getTypeLst(node.paramTypeLst);
+        bool metOptional = false;
         for unsigned int i = 0u; i < list.dataTypes.count; i++ {
-            const QualType paramType = this.resolver.resolveDataType(this.store.getChild(list.dataTypes, i));
+            const NodeId paramNode = this.store.getChild(list.dataTypes, i);
+            QualType paramType = this.resolver.resolveDataType(paramNode);
             if this.resolver.isUnresolved(paramType) {
                 return false;
             }
@@ -505,34 +553,31 @@ f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& int
                     String("Generic param type not included in the template type list of the function"));
                 continue;
             }
+            const ParamDecl param = i < declaredParams.getSize() ? declaredParams.get(cast<unsigned long>(i)) : ParamDecl(noSymbol(), paramNode);
+            if param.isOptional {
+                paramType = getOptionalParamType(*this.store, *this.resolver, this.sema.types, paramType, param.defaultValue, this.getSpan(paramNode));
+                if this.resolver.isUnresolved(paramType) {
+                    return false;
+                }
+                metOptional = true;
+            } else if metOptional {
+                this.resolver.softError(SemanticErrorType::INVALID_PARAM_ORDER, this.getSpan(paramNode),
+                    String("Mandatory parameters must go before any optional parameters"));
+                continue;
+            }
             paramTypes.pushBack(paramType);
+            paramDecls.pushBack(param);
         }
     }
 
-    // A signature may be declared once per interface.
-    const DeclId signatureDecl = this.sema.decls.findByNode(this.module, signature);
-    const FunctionInstanceId instanceId = this.sema.instances.addFunction(signatureDecl, templateTypes, paramTypes.getSize());
-    FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
-    instance.returnType = isFunction ? returnType : QualType();
-    instance.paramTypes = paramTypes;
-    instance.isVirtual = true;
-    instance.vtableIndex = vtableIndex;
-    const String text = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, node.methodName, instance, false, true, false, true);
-    for unsigned long i = 0ul; i < signatureTexts.getSize(); i++ {
-        if signatureTexts.get(i) == text {
-            const String shown = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, node.methodName, instance, false, false);
-            this.resolver.abortWithError(isFunction ? SemanticErrorType::FUNCTION_DECLARED_TWICE : SemanticErrorType::PROCEDURE_DECLARED_TWICE,
-                this.getSpan(signature), "'" + shown + "' is declared twice");
+    // One instance per arity. A signature may be declared once per interface
+    const Vector<unsigned long> arities = getParamArities(paramDecls);
+    for unsigned long a = 0ul; a < arities.getSize(); a++ {
+        if !this.addSignatureInstance(signature, signatureDecl, interfaceType, interfaceTemplateTypes, templateTypes, isFunction, returnType, paramTypes, arities.get(a),
+            methods, signatureTexts) {
             return false;
         }
     }
-    signatureTexts.pushBack(text);
-
-    // Then the method gets the interface as `this` and its template types
-    this.addInterfaceTemplateTypes(instance.templateTypes, interfaceTemplateTypes);
-    instance.thisType = interfaceType;
-    methods.pushBack(instanceId);
-    this.sema.analysis.functionState(instanceId).used = true;
 
     // The type of the signature
     Vector<QualType> functionTypes;

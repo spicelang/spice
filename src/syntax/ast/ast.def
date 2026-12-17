@@ -85,6 +85,7 @@ node TYPE_LST type
   list dataTypes: DATA_TYPE
   field paramNames: SmallVec<Symbol>
   field paramSpans: Vector<Span>
+  field paramDefaults: SmallVec<NodeId>
 
 node MAIN_FCT_DEF decl
   child attrs?: TOP_LEVEL_DEF_ATTR

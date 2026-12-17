@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:28:
+Invalid argument order: Mandatory parameters must go before any optional parameters
+
+2  greet(int times = 1, int excl);
+                        ^^^

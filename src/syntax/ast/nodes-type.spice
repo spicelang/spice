@@ -73,6 +73,7 @@ public type TypeLstNode struct {
     public ChildRange dataTypes // DATA_TYPE
     public SmallVec<Symbol> paramNames
     public Vector<Span> paramSpans
+    public SmallVec<NodeId> paramDefaults
 }
 
 public p TypeLstNode.ctor() {

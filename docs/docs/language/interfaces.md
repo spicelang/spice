@@ -24,6 +24,37 @@ a signature have to be named, and the names have to be unique within the signatu
 the implementing methods have to use the same names. A leading underscore marks a parameter, that a method does not use,
 so `p Car.drive(int _speed)` implements `p drive(int speed);` as well.
 
+### Optional parameters
+
+The parameters of a signature can have default values, like the parameters of a [function](functions.md). A parameter with
+a default value is optional, and all parameters behind it have to be optional as well:
+
+```spice
+type Logger interface {
+    p log(string message, int level = 1);
+}
+```
+
+A call through the interface can omit an optional argument: `logger.log("started")` and `logger.log("started", 3)` are both
+valid. As for functions, a signature with optional parameters declares one method per number of arguments, so the
+signature above declares `p log(string)` and `p log(string, int)`. A struct has to implement all of them, which a method
+with the same optional parameters does at once:
+
+```spice
+p FileLogger.log(string message, int level = 1) {
+    // ...
+}
+```
+
+A method, that declares the optional parameter as mandatory (`p FileLogger.log(string message, int level)`), does not
+implement the signature, because it lacks the method without the second argument. A method may have more optional
+parameters than the signature.
+
+!!! note
+    The method of the struct supplies the default value of an omitted argument, so a call through the interface uses the
+    default value of the implementation. The default value in the signature marks the parameter as optional and documents
+    the value that implementations are expected to use.
+
 ## Implementing an interface
 
 Attach the interface to a struct with `: InterfaceName` in the struct declaration. The compiler then requires that
@@ -193,7 +224,8 @@ A few rules apply to default methods:
 
 - A default method must implement a method signature of its interface, with exactly the same parameter and return types.
   If the signature names its parameters, the default method has to use the same names.
-- Default methods cannot be constructors or destructors and cannot have optional parameters.
+- Default methods cannot be constructors or destructors. A default method can have optional parameters, if the signature has
+  them: it implements the signature for each number of arguments.
 - If a struct declares a method with the same name as a default method, but with another signature, it does not inherit
   the default method and has to implement the interface method itself.
 - If a struct implements multiple interfaces, that declare the same method, and one of them provides a default method for
