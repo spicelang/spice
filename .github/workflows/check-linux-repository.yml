@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL "https://server.chillibits.com/files/repo/${{ matrix.repo }}.repo" -o /etc/yum.repos.d/chillibits.repo
+          curl -fsSL "https://www.chillibits.com/files/repo/${{ matrix.repo }}.repo" -o /etc/yum.repos.d/chillibits.repo
           dnf install -y spice
 
       - name: Check the installation

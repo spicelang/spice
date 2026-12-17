@@ -26,14 +26,14 @@ that.
     To install Spice on Fedora, execute the following commands in your terminal:
     ```sh
     sudo dnf -y install dnf-plugins-core
-	sudo dnf config-manager --add-repo https://server.chillibits.com/files/repo/fedora.repo
+	sudo dnf config-manager --add-repo https://www.chillibits.com/files/repo/fedora.repo
 	sudo dnf install spice
     ```
 === ":fontawesome-brands-centos: CentOS"
     To install Spice on CentOS, execute the following commands in your terminal:
     ```sh
     sudo yum install -y yum-utils
-	sudo yum-config-manager --add-repo https://server.chillibits.com/files/repo/centos.repo
+	sudo yum-config-manager --add-repo https://www.chillibits.com/files/repo/centos.repo
 	sudo yum install spice
     ```
 
