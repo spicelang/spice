@@ -75,7 +75,8 @@ jobs:
           }
           SPICE
           spice build hello.spice -o hello
-          test "$(./hello)" = "Hello, Spice!"
+          output=$(./hello)
+          test "$output" = "Hello, Spice!"
 
   install-rpm:
     name: ${{ matrix.image }} (${{ matrix.arch }})
@@ -96,15 +97,18 @@ jobs:
           - { image: 'fedora:latest', repo: fedora }
           - { image: 'quay.io/centos/centos:stream9', repo: centos }
     steps:
-      # The guide adds the repository file with 'dnf config-manager --add-repo' (Fedora) and 'yum-config-manager --add-repo'
-      # (CentOS), which saves the file in /etc/yum.repos.d. 'dnf config-manager' of Fedora 41 and newer has no --add-repo
-      # anymore, so the file is downloaded directly, which is the same on every version
+      # The images are minimal and run as root. This is what the installation guide expects to be there already: sudo and curl
+      # (curl is part of the Fedora and CentOS images)
+      - name: Install the prerequisites of the guide
+        run: dnf install -y sudo
+
+      # The commands of the 'Fedora' and 'CentOS' tabs of the installation guide
       - name: Install Spice from the repository
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL "https://www.chillibits.com/files/repo/${{ matrix.repo }}.repo" -o /etc/yum.repos.d/chillibits.repo
-          dnf install -y spice
+          sudo curl -fsSL "https://www.chillibits.com/files/repo/${{ matrix.repo }}.repo" -o /etc/yum.repos.d/chillibits.repo
+          sudo dnf install -y spice
 
       - name: Check the installation
         shell: bash
@@ -121,4 +125,5 @@ jobs:
           }
           SPICE
           spice build hello.spice -o hello
-          test "$(./hello)" = "Hello, Spice!"
+          output=$(./hello)
+          test "$output" = "Hello, Spice!"
