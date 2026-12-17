@@ -2,7 +2,7 @@
 
 Reads src/diag/diagnostics.def and writes src/diag/codes.spice: one enum per family, the prefix of every code,
 and a unit test per family that visits every code, with the number of codes in a helper of the tests (codes-test-util.spice).
-The Spice text comes from tools/gen/templates/diagnostics-codes*.spice.j2.
+The Spice text comes from src/gen/templates/diagnostics-codes*.spice.j2.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ DEF_PATH = "src/diag/diagnostics.def"
 OUT_PATH = "src/diag/codes.spice"
 TEST_OUT_PATH = "src/diag/codes-test.spice"
 TEST_UTIL_OUT_PATH = "src/diag/codes-test-util.spice"
-GENERATOR = "tools/gen/gen_diagnostics.py"
+GENERATOR = "src/gen/gen_diagnostics.py"
 
 
 def parse(text: str) -> list[tuple[str, str, list[tuple[str, str]]]]:

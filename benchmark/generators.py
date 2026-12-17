@@ -2,7 +2,7 @@
 returns the path of its main source file. The output only depends on the scale, so that the benchmarks are reproducible.
 
 The Spice code is rendered from the Jinja2 templates in benchmark/templates/ (the same setup as the code generators in
-tools/gen/templating.py; Jinja2 is pinned in tools/gen/requirements.txt). Jinja2 is imported on first use, so that
+src/gen/templating.py; Jinja2 is pinned in src/gen/requirements.txt). Jinja2 is imported on first use, so that
 run-benchmarks.py also works without it, as long as no generated benchmark is run.
 
 Settings of the environment:
@@ -23,7 +23,7 @@ def _environment():
     try:
         import jinja2
     except ImportError:
-        raise SystemExit("The benchmark generators need Jinja2: pip install -r tools/gen/requirements.txt") from None
+        raise SystemExit("The benchmark generators need Jinja2: pip install -r src/gen/requirements.txt") from None
     return jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(TEMPLATE_DIR)),
         autoescape=False,

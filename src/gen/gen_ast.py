@@ -20,7 +20,7 @@ from templating import render  # noqa: E402
 NAME = "ast"
 DEF_PATH = "src/syntax/ast/ast.def"
 OUT_DIR = "src/syntax/ast/"
-GENERATOR = "tools/gen/gen_ast.py"
+GENERATOR = "src/gen/gen_ast.py"
 GROUPS = ("misc", "decl", "stmt", "expr", "type")
 KEYWORDS = {"type", "struct", "enum", "interface", "alias", "const", "signed", "unsigned", "public", "inline", "heap", "compose",
             "import", "as", "unsafe", "assert", "default", "case", "switch", "return", "nil", "true", "false", "this", "f", "p",

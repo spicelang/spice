@@ -1,5 +1,5 @@
 # Definition of the Spice IR (SIR) of the compiler re-implementation.
-# tools/gen/gen_sir.py generates the node kinds, the node structs, the SirStore, the child traversal, the one-line text printer and the attributes of the tree form of the dump
+# src/gen/gen_sir.py generates the node kinds, the node structs, the SirStore, the child traversal, the one-line text printer and the attributes of the tree form of the dump
 # (src/sema/dump/sir-text.spice) from it.
 #
 #   enum <Name>: <MEMBER> ...          enum of a field. The members are used unchanged

@@ -15,7 +15,7 @@ emits (runtime, memory usage, executable size). The design is described in `medi
 Linux, Python 3.11+, `valgrind` (instruction counts), GNU `time` (peak memory usage) and `setarch` (disables ASLR). The
 compilers under test need the `--dump-stats` option. The runner uses the std of the checkout, each compiler was built
 from, and the LLVM installation like `build.py`. The generated compile benchmarks (`generators.py`) additionally need Jinja2
-(`pip install -r tools/gen/requirements.txt`).
+(`pip install -r src/gen/requirements.txt`).
 
 ## Usage
 

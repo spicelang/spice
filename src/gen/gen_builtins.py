@@ -3,7 +3,7 @@
 Reads src/sema/check/builtins.def (the format is described in its header) and writes src/sema/check/builtin-data.spice: the number of builtins,
 `BuiltinInfo`, the name of each builtin and its counts of template types and arguments. The members of the definition have to be the ones of `enum
 BuiltinKind` in src/sema/sir/sir.def, in the same order, because the SIR stores that enum. The Spice text comes from
-tools/gen/templates/builtin-data.spice.j2.
+src/gen/templates/builtin-data.spice.j2.
 """
 import re
 import sys
@@ -18,7 +18,7 @@ NAME = "builtins"
 DEF_PATH = "src/sema/check/builtins.def"
 SIR_DEF_PATH = "src/sema/sir/sir.def"
 OUT_PATH = "src/sema/check/builtin-data.spice"
-GENERATOR = "tools/gen/gen_builtins.py"
+GENERATOR = "src/gen/gen_builtins.py"
 FLAGS = ("either", "terminator")
 UNLIMITED = "unlimited"
 
