@@ -1,0 +1,43 @@
+type T dyn;
+
+public type IProducer<T> interface {
+    public f<T> produce<T>();
+    public f<T> produceTwice<T>();
+    public p show<T>();
+}
+
+// Default methods of a public generic interface
+public f<T> IProducer.produceTwice() {
+    const T first = this.produce();
+    return first + this.produce();
+}
+
+public p IProducer.show() {
+    printf("Produced %d\n", cast<int>(this.produceTwice()));
+}
+
+// A default method of an interface that is not public: only this file can use it
+type IPrivate<T> interface {
+    f<T> value<T>();
+    f<T> doubled<T>();
+}
+
+f<T> IPrivate.doubled() {
+    return this.value() + this.value();
+}
+
+public type Base struct : IPrivate<int> {
+    int base
+}
+
+public p Base.ctor(int base) {
+    this.base = base;
+}
+
+f<int> Base.value() {
+    return this.base;
+}
+
+public f<int> Base.getDoubled() {
+    return this.doubled();
+}

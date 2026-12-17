@@ -118,7 +118,7 @@ public p InterfaceConformanceChecker.check(StructInstanceId structId) {
             const Symbol name = this.sema.decls.get(signature.decl).name;
             FunctionInstanceId found = this.methods.lookupStrict(this.sema.instances.structs.get(structId), name, signature.paramTypes);
             if !isFunctionInstanceId(found) {
-                found = this.methods.inheritDefaultMethod(structId, interfaceInstance.decl, signature);
+                found = this.methods.inheritDefaultMethod(structId, interfaceId, interfaceInstance.methods.get(j));
             }
             const String signatureText = this.getSignatureText(signature);
             if !isFunctionInstanceId(found) {

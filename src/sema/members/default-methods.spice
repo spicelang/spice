@@ -107,12 +107,13 @@ public f<FunctionInstanceId> DefaultMethods.lookupStrict(const StructInstance& o
 }
 
 /**
- * Find the default method of an interface that has the name, the parameter types and the return type
+ * Find the default method of an interface declaration that has the name, the parameter types and the return type. It is an instance of the declaration itself,
+ * the one that the preset of the interface has: the types of a generic interface are its generic ones
  *
  * @param interfaceDecl The declaration of the interface
  * @return The instance of the default method, `noFunctionInstanceId()` if there is none
  */
-public f<FunctionInstanceId> DefaultMethods.findDefaultMethod(DeclId interfaceDecl, Symbol name, const Vector<QualType>& params, const QualType& returnType) {
+public f<FunctionInstanceId> DefaultMethods.findPresetDefaultMethod(DeclId interfaceDecl, Symbol name, const Vector<QualType>& params, const QualType& returnType) {
     const Vector<DeclId> methods = this.sema.decls.getInterface(interfaceDecl).methods;
     for unsigned long i = 0ul; i < methods.getSize(); i++ {
         const DeclId method = methods.get(i);
@@ -123,10 +124,78 @@ public f<FunctionInstanceId> DefaultMethods.findDefaultMethod(DeclId interfaceDe
         for unsigned long position = 0ul; position < count; position++ {
             const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(method, position));
             const FunctionInstance& instance = this.sema.instances.functions.get(id);
-            if haveSameTypes(instance.paramTypes, params) && instance.returnType.id == returnType.id {
+            if !instance.isSubstantiation && haveSameTypes(instance.paramTypes, params) && instance.returnType.id == returnType.id {
                 return id;
             }
         }
+    }
+    return noFunctionInstanceId();
+}
+
+/**
+ * The instance of a default method of a generic interface for a manifestation of the interface, like `Source<int>`. It is made if it does not exist: a copy of the
+ * default method with the types of the signature that it implements, so the body is checked for the template types of the manifestation, like the method of a
+ * generic struct
+ *
+ * @param presetDefault The default method of the preset of the interface
+ * @param interfaceInstance The manifestation
+ * @param signature The signature of the manifestation that the default method implements
+ * @return The instance of the default method for the manifestation
+ */
+f<FunctionInstanceId> DefaultMethods.getDefaultMethodOfManifestation(FunctionInstanceId presetDefault, const InterfaceInstance& interfaceInstance, const FunctionInstance& signature) {
+    const FunctionInstance preset = this.sema.instances.functions.get(presetDefault); // A copy: the table grows with the instance
+    const unsigned long count = this.sema.instances.getInstanceCount(preset.decl);
+    for unsigned long position = 0ul; position < count; position++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(preset.decl, position));
+        const FunctionInstance& existing = this.sema.instances.functions.get(id);
+        if existing.isSubstantiation && existing.thisType.id == interfaceInstance.typeId && existing.arity == preset.arity {
+            return id;
+        }
+    }
+    const FunctionInstanceId id = this.sema.instances.addFunction(preset.decl, interfaceInstance.templateTypes, preset.arity);
+    FunctionInstance& instance = this.sema.instances.functions.get(id);
+    instance = preset;
+    instance.templateTypes = interfaceInstance.templateTypes;
+    instance.thisType = QualType(interfaceInstance.typeId, preset.thisType.quals);
+    instance.returnType = signature.returnType;
+    instance.paramTypes = signature.paramTypes;
+    instance.isSubstantiation = true;
+    instance.body = noSirBodyId();
+    FunctionInstanceState& state = this.sema.analysis.functionState(id);
+    state.used = true;
+    state.alreadyTypeChecked = false;
+    // The module of the interface checks the body, also if it is done with its bodies
+    this.sema.analysis.requestRevisit(this.sema.decls.get(preset.decl).module.index);
+    return id;
+}
+
+/**
+ * Find the default method that implements a signature of an interface instance. The default method of a non-generic interface is the one that the interface has. A
+ * manifestation of a generic interface gets an instance of the default method of its own: the default method is found by the signature of the preset at the same
+ * position, and the manifestation holds the same signatures in the same order
+ *
+ * @param interfaceId The interface instance
+ * @param signatureId A signature of the interface instance
+ * @return The instance of the default method, `noFunctionInstanceId()` if there is none
+ */
+public f<FunctionInstanceId> DefaultMethods.findDefaultMethod(InterfaceInstanceId interfaceId, FunctionInstanceId signatureId) {
+    const InterfaceInstance interfaceInstance = this.sema.instances.interfaces.get(interfaceId); // Copies: the tables grow with the instance of a default method
+    const FunctionInstance signature = this.sema.instances.functions.get(signatureId);
+    const Symbol name = this.sema.decls.get(signature.decl).name;
+    if interfaceInstance.templateTypes.isEmpty() {
+        return this.findPresetDefaultMethod(interfaceInstance.decl, name, signature.paramTypes, signature.returnType);
+    }
+    const InterfaceInstance preset = this.sema.instances.interfaces.get(Id<InterfaceInstance>(this.sema.instances.getInstanceIndex(interfaceInstance.decl, 0ul)));
+    for unsigned long i = 0ul; i < interfaceInstance.methods.getSize() && i < preset.methods.getSize(); i++ {
+        if interfaceInstance.methods.get(i) != signatureId {
+            continue;
+        }
+        const FunctionInstance presetSignature = this.sema.instances.functions.get(preset.methods.get(i));
+        const FunctionInstanceId presetDefault = this.findPresetDefaultMethod(interfaceInstance.decl, name, presetSignature.paramTypes, presetSignature.returnType);
+        if !isFunctionInstanceId(presetDefault) {
+            return noFunctionInstanceId();
+        }
+        return this.getDefaultMethodOfManifestation(presetDefault, interfaceInstance, signature);
     }
     return noFunctionInstanceId();
 }
@@ -151,14 +220,14 @@ public f<bool> DefaultMethods.hasUserMethodWithName(const StructInstance& struct
  * the struct refers to it
  *
  * @param structId The struct
- * @param interfaceDecl The declaration of the interface
- * @param signature The signature of the interface to implement
+ * @param interfaceId The interface instance
+ * @param signatureId The signature of the interface instance to implement
  * @return The inherited method, `noFunctionInstanceId()` if the interface has no default method for the signature or the struct declares one with the name
  */
 #[ignoreUnusedReturnValue]
-public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceId structId, DeclId interfaceDecl, const FunctionInstance& signature) {
-    const Symbol name = this.sema.decls.get(signature.decl).name;
-    const FunctionInstanceId defaultId = this.findDefaultMethod(interfaceDecl, name, signature.paramTypes, signature.returnType);
+public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceId structId, InterfaceInstanceId interfaceId, FunctionInstanceId signatureId) {
+    const Symbol name = this.sema.decls.get(this.sema.instances.functions.get(signatureId).decl).name;
+    const FunctionInstanceId defaultId = this.findDefaultMethod(interfaceId, signatureId);
     if !isFunctionInstanceId(defaultId) {
         return noFunctionInstanceId();
     }
@@ -175,7 +244,8 @@ public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceI
     // Like an implicit member, it is a declaration of the struct without a syntax node: `addFunction` puts it into the method list of the struct declaration, which
     // the scans over the declarations skip because of the missing node
     const DeclId member = this.sema.decls.addFunction(name, this.sema.decls.get(structInstance.decl).module, noNodeId(), defaultHeader.isPublic, decl);
-    const FunctionInstanceId id = this.sema.instances.addFunction(member, defaultInstance.templateTypes, defaultInstance.arity);
+    // A method of a struct has no template types of its own, also if the default method has the ones of its generic interface
+    const FunctionInstanceId id = this.sema.instances.addFunction(member, Vector<QualType>(), defaultInstance.arity);
     FunctionInstance& inherited = this.sema.instances.functions.get(id);
     inherited.thisType = this.getStructType(structInstance);
     inherited.returnType = defaultInstance.returnType;
@@ -190,8 +260,7 @@ public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceI
 
 /**
  * Let a struct inherit the default methods of its interfaces for all the signatures that it does not implement itself. That happens as early as possible, with the
- * decision about the implicit members, so that the calls of the inherited methods can be checked before the struct is checked to implement its interfaces. A
- * generic interface has no default methods
+ * decision about the implicit members, so that the calls of the inherited methods can be checked before the struct is checked to implement its interfaces
  *
  * @param structId The struct
  */
@@ -208,16 +277,13 @@ public p DefaultMethods.inheritDefaultMethods(StructInstanceId structId) {
             continue;
         }
         const InterfaceInstance interfaceInstance = this.sema.instances.interfaces.get(interfaceId);
-        if !interfaceInstance.templateTypes.isEmpty() {
-            continue;
-        }
         for unsigned long j = 0ul; j < interfaceInstance.methods.getSize(); j++ {
             const FunctionInstance signature = this.sema.instances.functions.get(interfaceInstance.methods.get(j));
             const Symbol name = this.sema.decls.get(signature.decl).name;
             if isFunctionInstanceId(this.lookupStrict(this.sema.instances.structs.get(structId), name, signature.paramTypes)) {
                 continue;
             }
-            this.inheritDefaultMethod(structId, interfaceInstance.decl, signature);
+            this.inheritDefaultMethod(structId, interfaceId, interfaceInstance.methods.get(j));
         }
     }
 }

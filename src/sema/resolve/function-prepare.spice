@@ -254,16 +254,15 @@ f<bool> FunctionPreparer.getThisType(DeclId owner, QualType& thisType, Vector<Qu
  *
  * @return Whether the method is valid. The hard error ended the compilation otherwise
  */
-f<bool> FunctionPreparer.checkDefaultMethod(NodeId def, DeclId decl, NodeId paramLst, bool ownerIsGeneric) {
+f<bool> FunctionPreparer.checkDefaultMethod(NodeId def, DeclId decl, NodeId paramLst) {
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
     const string name = this.interner.get(this.sema.decls.get(decl).name);
     if name == "ctor" || name == "dtor" {
         this.resolver.abortWithError(SemanticErrorType::INVALID_DEFAULT_METHOD, this.getSpan(def), String("Interfaces cannot have constructors or destructors"));
         return false;
     }
-    if !fctDecl.templateParams.isEmpty() || ownerIsGeneric {
-        this.resolver.abortWithError(SemanticErrorType::INVALID_DEFAULT_METHOD, this.getSpan(def),
-            String("Default methods of generic interfaces are not supported yet"));
+    if !fctDecl.templateParams.isEmpty() {
+        this.resolver.abortWithError(SemanticErrorType::INVALID_DEFAULT_METHOD, this.getSpan(def), String("Default methods cannot have template types of their own yet"));
         return false;
     }
     for unsigned long i = 0ul; i < fctDecl.params.getSize(); i++ {
@@ -305,14 +304,12 @@ p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, No
     // The type of `this` and the template types of the owner
     QualType thisType;
     bool isInterfaceMethod = false;
-    bool ownerIsGeneric = false;
     if fctDecl.isMethod() {
         Vector<QualType> ownerTemplateTypes;
         if !this.getThisType(fctDecl.owner, thisType, ownerTemplateTypes) {
             return;
         }
         isInterfaceMethod = this.sema.decls.get(fctDecl.owner).kind == DeclKind::INTERFACE;
-        ownerIsGeneric = !ownerTemplateTypes.isEmpty();
         this.aggregates.addInterfaceTemplateTypes(templateTypes, ownerTemplateTypes);
         generics.clear();
         for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
@@ -356,7 +353,7 @@ p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, No
 
     // A method of an interface has a body, so it is a default method
     if isInterfaceMethod {
-        if !this.checkDefaultMethod(def, decl, paramLst, ownerIsGeneric) {
+        if !this.checkDefaultMethod(def, decl, paramLst) {
             return;
         }
         this.sema.decls.getFunction(decl).flags.isInterfaceDefaultMethod = true;

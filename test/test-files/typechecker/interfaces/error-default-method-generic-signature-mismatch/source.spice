@@ -1,0 +1,21 @@
+type T dyn;
+
+type ISource<T> interface {
+    f<T> next<T>();
+}
+
+// Implements no signature of the interface: the return type differs from the one of the signature
+f<int> ISource.next() {
+    return 1;
+}
+
+type Counter struct : ISource<int> {}
+
+f<int> Counter.next() {
+    return 2;
+}
+
+f<int> main() {
+    Counter counter;
+    printf("%d\n", counter.next());
+}

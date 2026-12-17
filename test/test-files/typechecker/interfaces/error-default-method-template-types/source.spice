@@ -1,0 +1,13 @@
+type T dyn;
+
+type IValue interface {
+    f<int> getValue();
+    f<T> convert<T>(T);
+}
+
+// A default method cannot have template types of its own yet
+f<T> IValue.convert<T>(T value) {
+    return value;
+}
+
+f<int> main() {}

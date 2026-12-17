@@ -542,6 +542,28 @@ f<bool> testTestFunctionsAreRegistered() {
 f<bool> testDefaultMethodErrors() {
     assert ResolveRun("type I interface {\n    p run();\n}\np I.dtor() {}\n").hasError("./source.spice:4:1:", "Interfaces cannot have constructors or destructors");
     assert ResolveRun("type I interface {\n    p run();\n}\np I.run(int a = 1) {}\n").hasError("./source.spice:4:9:", "Default methods cannot have optional parameters");
+    assert ResolveRun("type T dyn;\ntype I interface {\n    f<T> get<T>();\n}\nf<T> I.get<T>() {}\n").hasError("./source.spice:5:1:", "Default methods cannot have template types of their own yet");
+    return true;
+}
+
+// A default method of a generic interface has the template types of the interface
+#[test]
+f<bool> testDefaultMethodOfGenericInterfaceIsPrepared() {
+    ResolveRun run = ResolveRun("type T dyn;\ntype I<T> interface {\n    f<T> get<T>();\n}\nf<T> I.get() {\n    T value;\n    return value;\n}\n");
+    assert run.ok;
+    // The interface has the signature `get` and the default method of the same name
+    unsigned long defaultMethods = 0ul;
+    for unsigned long i = 0ul; i < run.sema.decls.size(); i++ {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader header = run.sema.decls.get(id);
+        if header.name != run.sym("get") || header.kind != DeclKind::FUNCTION || !run.sema.decls.getFunction(id).flags.isInterfaceDefaultMethod {
+            continue;
+        }
+        const FunctionInstance& preset = run.sema.instances.functions.get(Id<FunctionInstance>(run.sema.instances.getInstanceIndex(id, 0ul)));
+        assert preset.templateTypes.getSize() == 1ul;
+        defaultMethods++;
+    }
+    assert defaultMethods == 1ul;
     return true;
 }
 

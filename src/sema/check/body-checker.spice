@@ -221,6 +221,11 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             continue;
         }
         const bool isGeneric = this.isGenericDecl(function);
+        // The body of a default method of a generic interface is checked for the manifestations of the interface, which a struct needs. Whether it implements a
+        // signature of the interface is checked once with the generic types, so that a default method that is not used reports it as well
+        if first && isGeneric && function.flags.isInterfaceDefaultMethod {
+            this.checkGenericDefaultMethod(def, decl);
+        }
         // The count is taken before the pass over the instances: one that a body of this declaration adds is for the next pass
         const unsigned long count = this.sema.instances.getInstanceCount(decl);
         for unsigned long position = 0ul; position < count; position++ {
@@ -539,11 +544,34 @@ f<bool> BodyChecker.isCheckedOwner(DeclId owner) {
     return kind == DeclKind::STRUCT || kind == DeclKind::INTERFACE;
 }
 
-// Whether the declaration has template types of its own or of its owner, so its instances are made by the calls
+// Check that a default method of a generic interface implements a signature of the interface, with the generic types of the preset
+p BodyChecker.checkGenericDefaultMethod(NodeId def, DeclId decl) {
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long position = 0ul; position < count; position++ {
+        const FunctionInstanceId instance = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, position));
+        if this.sema.instances.functions.get(instance).isSubstantiation {
+            continue;
+        }
+        InterfaceMethodChecker interfaces = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
+        interfaces.checkDefaultMethod(def, instance);
+        this.hardErrorReported = this.hardErrorReported || interfaces.hardErrorReported;
+    }
+}
+
+// Whether the declaration has template types of its own or of its owner, so its instances are made by the calls, or by the structs that inherit a default method
+// of a generic interface. A default method has none of its own: the preparation reports them
 f<bool> BodyChecker.isGenericDecl(const FunctionDecl& function) {
-    // A default method of an interface is never generic: the preparation reports the generic ones
-    return !function.templateParams.isEmpty() ||
-        (function.isMethod() && this.sema.decls.get(function.owner).kind == DeclKind::STRUCT && !this.sema.decls.getStruct(function.owner).templateParams.isEmpty());
+    if !function.templateParams.isEmpty() {
+        return true;
+    }
+    if !function.isMethod() {
+        return false;
+    }
+    const DeclKind ownerKind = this.sema.decls.get(function.owner).kind;
+    if ownerKind == DeclKind::INTERFACE {
+        return !this.sema.decls.getInterface(function.owner).templateParams.isEmpty();
+    }
+    return ownerKind == DeclKind::STRUCT && !this.sema.decls.getStruct(function.owner).templateParams.isEmpty();
 }
 
 // Whether the body of the instance is checked. The instances of a declaration that is not generic are all checked

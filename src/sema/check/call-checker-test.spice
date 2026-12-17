@@ -111,12 +111,12 @@ public type CallRun struct {
     DefaultMembers members // The decisions about the implicit members, like the pipeline takes them behind the preparation
     SourceManager sourceManager
     CallSink sink
-    Interner interner
+    public Interner interner
     AstStore store
-    SemaContext sema
+    public SemaContext sema
     FakeFileSystem fs
     OpRuleTable ops
-    SirBodyTable bodies
+    public SirBodyTable bodies
     ConstPool consts
     CallServices services
     CallLocations locations
