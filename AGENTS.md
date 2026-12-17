@@ -29,7 +29,8 @@ for the Spice language.
         - `src/link/`: linker command builders and runner
         - `src/tools/`: the `format` and `lint` commands, the dependency graph visualizer
         - `src/driver/`: CLI, option resolver, the pipeline `Scheduler`, commands, stats
-    - `tools/`: generators for the generated sources (`src/gen/generate.py`), the layering check, doc example checks
+        - `src/gen/`: generators for the generated sources (`src/gen/generate.py`) and their templates
+    - `tools/`: the layering check, doc example checks
     - `test/`: tests
         - `test/run-tests.py`: test runner
         - `test/test-files/`: test input files for various reference integration tests

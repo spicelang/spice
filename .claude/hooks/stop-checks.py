@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 
-CHECKED_PATHS = ("src/", "src/gen/", "tools/check_layering.py")
+CHECKED_PATHS = ("src/", "tools/check_layering.py")
 
 
 def run(args, cwd):
@@ -34,7 +34,7 @@ def main():
         return 0
 
     checks = [
-        (os.path.join("tools", "gen", "generate.py"), ["--check"], "Generated files are out of date"),
+        (os.path.join("src", "gen", "generate.py"), ["--check"], "Generated files are out of date"),
         (os.path.join("tools", "check_layering.py"), ["src"], "Layering violations in src/"),
     ]
     failures = []
