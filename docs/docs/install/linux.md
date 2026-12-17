@@ -11,12 +11,16 @@ The recommended installation method on Linux is to set up the ChilliBits reposit
 that.
 
 === ":fontawesome-brands-debian: Debian / Ubuntu"
-    To install Spice on Debian, execute the following commands in your terminal:
+    To install Spice on Debian or Ubuntu, execute the following commands in your terminal:
     ```sh
-    sudo apt-get install ca-certificates software-properties-common
-    curl -fsSL https://server.chillibits.com/files/repo/gpg | sudo tee /etc/apt/trusted.gpg.d/chillibits.asc
-	sudo add-apt-repository "deb https://repo.chillibits.com/$(lsb_release -is | awk '{print tolower($0)}')-$(lsb_release -cs) $(lsb_release -cs) main"
-	sudo apt-get install spice
+    sudo apt-get update
+    sudo apt-get install -y ca-certificates curl
+    sudo install -d -m 0755 /etc/apt/keyrings
+    sudo curl -fsSL https://server.chillibits.com/files/repo/gpg -o /etc/apt/keyrings/chillibits.asc
+    . /etc/os-release
+    echo "deb [signed-by=/etc/apt/keyrings/chillibits.asc] https://repo.chillibits.com/${ID}-${VERSION_CODENAME} ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/chillibits.list
+    sudo apt-get update
+    sudo apt-get install -y spice
     ```
 === ":fontawesome-brands-fedora: Fedora"
     To install Spice on Fedora, execute the following commands in your terminal:

@@ -14,6 +14,7 @@ on:
       - main
     paths:
       - .github/workflows/check-linux-repository.yml
+      - docs/docs/install/linux.md
 
 # A later run replaces an earlier one that is still going
 concurrency:
@@ -38,24 +39,25 @@ jobs:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
-      # The images are minimal. This is what the installation guide expects to be there already: curl, sudo and package lists.
-      # The images delete the lists after every apt call (docker-clean), which the guide, written for a real system, does not
-      # expect, so that hook is removed
+      # The images are minimal and run as root. This is what the installation guide expects to be there already: sudo
       - name: Install the prerequisites of the guide
         shell: sh
         run: |
-          rm -f /etc/apt/apt.conf.d/docker-clean
           apt-get update
-          apt-get install -y sudo curl lsb-release
+          apt-get install -y sudo
 
-      # The commands of the 'Debian / Ubuntu' tab of the installation guide (add-apt-repository gets -y, there is no terminal)
+      # The commands of the 'Debian / Ubuntu' tab of the installation guide
       - name: Install Spice from the repository
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get install -y ca-certificates software-properties-common
-          curl -fsSL https://server.chillibits.com/files/repo/gpg | sudo tee /etc/apt/trusted.gpg.d/chillibits.asc
-          sudo add-apt-repository -y "deb https://repo.chillibits.com/$(lsb_release -is | awk '{print tolower($0)}')-$(lsb_release -cs) $(lsb_release -cs) main"
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl
+          sudo install -d -m 0755 /etc/apt/keyrings
+          sudo curl -fsSL https://server.chillibits.com/files/repo/gpg -o /etc/apt/keyrings/chillibits.asc
+          . /etc/os-release
+          echo "deb [signed-by=/etc/apt/keyrings/chillibits.asc] https://repo.chillibits.com/${ID}-${VERSION_CODENAME} ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/chillibits.list
+          sudo apt-get update
           sudo apt-get install -y spice
 
       - name: Check the installation
