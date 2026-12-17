@@ -38,10 +38,13 @@ jobs:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
-      # The images are minimal. This is what the installation guide expects to be there already
+      # The images are minimal. This is what the installation guide expects to be there already: curl, sudo and package lists.
+      # The images delete the lists after every apt call (docker-clean), which the guide, written for a real system, does not
+      # expect, so that hook is removed
       - name: Install the prerequisites of the guide
         shell: sh
         run: |
+          rm -f /etc/apt/apt.conf.d/docker-clean
           apt-get update
           apt-get install -y sudo curl lsb-release
 
@@ -65,7 +68,7 @@ jobs:
           mkdir hello && cd hello
           cat > hello.spice <<'SPICE'
           f<int> main() {
-              println("Hello, Spice!");
+              printf("Hello, Spice!\n");
               return 0;
           }
           SPICE
@@ -111,7 +114,7 @@ jobs:
           mkdir hello && cd hello
           cat > hello.spice <<'SPICE'
           f<int> main() {
-              println("Hello, Spice!");
+              printf("Hello, Spice!\n");
               return 0;
           }
           SPICE
