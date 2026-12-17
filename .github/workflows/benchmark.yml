@@ -152,7 +152,7 @@ jobs:
           git -C base submodule update --init --recursive
 
       - name: Setup Linux toolchain
-        uses: ./head/.github/actions/setup-linux-toolchain
+        uses: ./head/.github/actions/setup-toolchain-linux
         with:
           # valgrind counts the instructions, GNU time measures the peak memory usage of the executables
           extra-packages: valgrind time

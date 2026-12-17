@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Linux toolchain
-        uses: ./.github/actions/setup-linux-toolchain
+        uses: ./.github/actions/setup-toolchain-linux
 
       - name: Setup LLVM
         uses: ./.github/actions/setup-llvm

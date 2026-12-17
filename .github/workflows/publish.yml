@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Linux toolchain
-        uses: ./.github/actions/setup-linux-toolchain
+        uses: ./.github/actions/setup-toolchain-linux
         with:
           # clang compiles TPDE's encoding templates (deps/tpde/tpde-llvm), the GCC toolchain builds everything else.
           # zlib, zstd and ncurses provide the static archives for linking the compiler (see the llvm package)
@@ -151,7 +151,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Windows toolchain
-        uses: ./.github/actions/setup-windows-toolchain
+        uses: ./.github/actions/setup-toolchain-windows
         with:
           packages: ninja
           use-ccache: "false"
@@ -259,7 +259,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup macOS toolchain
-        uses: ./.github/actions/setup-macos-toolchain
+        uses: ./.github/actions/setup-toolchain-macos
         with:
           # Homebrew's libzstd, that the stage0 compiler loads
           packages: zstd
