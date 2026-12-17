@@ -612,9 +612,9 @@ f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId d
         if isTypeId(signature.returnType.id) && hasAnyGenericParts(store, signature.returnType) {
             signature.returnType = this.substituteNested(signature.returnType, mapping, span);
         }
-        // A parameter whose base type is generic
+        // A parameter with generic parts: a generic type, or a type that has one in its template types (`const Box<T>&`)
         for unsigned long j = 0ul; j < signature.paramTypes.getSize(); j++ {
-            if isBase(store, signature.paramTypes.get(j), TypeKind::GENERIC) {
+            if hasAnyGenericParts(store, signature.paramTypes.get(j)) {
                 signature.paramTypes[j] = this.substituteNested(signature.paramTypes.get(j), mapping, span);
             }
         }

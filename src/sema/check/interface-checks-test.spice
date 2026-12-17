@@ -44,6 +44,20 @@ f<bool> testDefaultMethodReturnTypeMustMatch() {
     return true;
 }
 
+// The default methods of a generic interface implement a signature with the generic types, which is checked without a struct that inherits them
+#[test]
+f<bool> testDefaultMethodOfGenericInterface() {
+    BuiltinRunOptions options;
+    const String header = String("type T dyn;\n\ntype IGetter<T> interface {\n    f<T> get<T>();\n}\n\n");
+    const String matching = header + "f<T> IGetter.get() {\n    T value;\n    return value;\n}\n";
+    BuiltinRun ok = BuiltinRun(matching.getRaw(), options);
+    assert ok.isClean();
+    const String mismatching = header + "f<int> IGetter.get() {\n    return 1;\n}\n";
+    BuiltinRun run = BuiltinRun(mismatching.getRaw(), options);
+    assert run.reported("The default method 'f<int> IGetter<T>.get<T>()' does not implement any method of the interface 'IGetter'");
+    return true;
+}
+
 // The qualifiers of the top level do not count for the match: `const int` implements `int`
 #[test]
 f<bool> testQualifiersOfTheTopLevelDoNotCount() {

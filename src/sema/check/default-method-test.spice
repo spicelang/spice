@@ -1,0 +1,83 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/call-checker-test";
+import "@/sema/model/instances";
+
+// Tests of the default methods of generic interfaces: the instance of the default method that a struct inherits for the manifestation of the interface that it
+// implements. The expectations are the cases interfaces/success-default-methods-generic-interface* of test/test-files/irgenerator.
+
+// The text of a generic interface with a default method, which the structs of the tests implement
+const string GENERIC_DEFAULT_METHOD_INTERFACE = "type T dyn;\n\ntype IGetter<T> interface {\n    f<T> get<T>();\n    f<T> twice<T>();\n}\n\nf<T> IGetter.twice() {\n    return this.get() + this.get();\n}\n\n";
+
+// The struct with the name. The tests only look for structs that they declare
+f<StructInstanceId> findStructOf(CallRun& run, const string name) {
+    for unsigned long i = 0ul; i < run.sema.instances.structs.size(); i++ {
+        const StructInstanceId id = Id<StructInstance>(cast<unsigned int>(i));
+        if String(run.interner.get(run.sema.decls.get(run.sema.instances.structs.get(id).decl).name)) == String(name) {
+            return id;
+        }
+    }
+    assert false;
+    return Id<StructInstance>(0u);
+}
+
+// The method of a struct that implements the second method of its first interface: the inherited default method `twice`
+f<FunctionInstanceId> inheritedTwiceOf(CallRun& run, const string structName) {
+    const StructInstance& owner = run.sema.instances.structs.get(findStructOf(run, structName));
+    assert owner.interfaceMethods.getSize() == 1ul && owner.interfaceMethods.get(0ul).getSize() == 2ul;
+    return owner.interfaceMethods.get(0ul).get(1ul);
+}
+
+// A struct that implements a manifestation of a generic interface inherits the default method of the manifestation: an instance of the default method of its own,
+// whose body is checked with the template types
+#[test]
+f<bool> testDefaultMethodOfAGenericInterfaceIsInherited() {
+    CallRun run = CallRun(String(GENERIC_DEFAULT_METHOD_INTERFACE) + "type Box struct : IGetter<int> {}\n\nf<int> Box.get() {\n    return 1;\n}\n");
+    assert run.isClean();
+    const FunctionInstance& inherited = run.sema.instances.functions.get(inheritedTwiceOf(run, "Box"));
+    assert isFunctionInstanceId(inherited.defaultMethod) && inherited.isVirtual && inherited.templateTypes.isEmpty();
+    // The default method of the manifestation has the template types and the interface of it
+    const FunctionInstance& twice = run.sema.instances.functions.get(inherited.defaultMethod);
+    const StructInstance& box = run.sema.instances.structs.get(findStructOf(run, "Box"));
+    assert twice.isSubstantiation && twice.templateTypes.getSize() == 1ul && twice.thisType.id == box.interfaceTypes.get(0ul).id;
+    assert twice.returnType.id == inherited.returnType.id && run.sema.analysis.getFunctionState(inherited.defaultMethod).used;
+    assert isSirBodyId(twice.body) && run.isComplete(twice.body.index);
+    return true;
+}
+
+// The structs of the same manifestation share the instance of the default method, the ones of another manifestation have an instance of their own
+#[test]
+f<bool> testDefaultMethodOfAGenericInterfaceIsSharedPerManifestation() {
+    const String source = String(GENERIC_DEFAULT_METHOD_INTERFACE) + "type First struct : IGetter<int> {}\n\nf<int> First.get() {\n    return 1;\n}\n\n" +
+        "type Second struct : IGetter<int> {}\n\nf<int> Second.get() {\n    return 2;\n}\n\ntype Third struct : IGetter<long> {}\n\nf<long> Third.get() {\n    return 3l;\n}\n";
+    CallRun run = CallRun(source);
+    assert run.isClean();
+    const FunctionInstanceId first = run.sema.instances.functions.get(inheritedTwiceOf(run, "First")).defaultMethod;
+    const FunctionInstanceId second = run.sema.instances.functions.get(inheritedTwiceOf(run, "Second")).defaultMethod;
+    const FunctionInstanceId third = run.sema.instances.functions.get(inheritedTwiceOf(run, "Third")).defaultMethod;
+    assert isFunctionInstanceId(first) && first == second && isFunctionInstanceId(third) && third != first;
+    return true;
+}
+
+// A generic struct inherits the default method for each manifestation, and the call of the inherited method is complete
+#[test]
+f<bool> testDefaultMethodOfAGenericInterfaceOnAGenericStruct() {
+    CallRun run = CallRun(String(GENERIC_DEFAULT_METHOD_INTERFACE) + "type Box<T> struct : IGetter<T> {\n    T value\n}\n\nf<T> Box.get() {\n    return this.value;\n}\n\n" +
+        "f<int> test() {\n    Box<int> box;\n    Box<long> big;\n    return box.twice() + cast<int>(big.twice());\n}\n");
+    assert run.isClean();
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        assert run.isComplete(cast<unsigned int>(i));
+    }
+    return true;
+}
+
+// A method of the struct wins over the default method of a generic interface: no instance of the default method is made
+#[test]
+f<bool> testMethodOfTheStructWinsOverTheDefaultMethodOfAGenericInterface() {
+    CallRun run = CallRun(String(GENERIC_DEFAULT_METHOD_INTERFACE) + "type Box struct : IGetter<int> {}\n\nf<int> Box.get() {\n    return 1;\n}\n\nf<int> Box.twice() {\n    return 2;\n}\n");
+    assert run.isClean();
+    assert !isFunctionInstanceId(run.sema.instances.functions.get(inheritedTwiceOf(run, "Box")).defaultMethod);
+    return true;
+}

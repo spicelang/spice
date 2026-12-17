@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:8:1:
+Invalid default method: The default method 'f<int> ISource<T>.next<T>()' does not implement any method of the interface 'ISource'
+
+8  f<int> ISource.next() {
+   ^^^^^^^^^^^^^^^^^^^^^^^

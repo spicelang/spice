@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:9:1:
+Invalid default method: Default methods cannot have template types of their own yet
+
+9  f<T> IValue.convert<T>(T value) {
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,132 @@
+type T dyn;
+
+type ISource<T> interface {
+    f<T> next<T>();
+    f<T> pair<T>();
+    f<T> sumOf<T>(int);
+    f<T> sumOfPairs<T>(int);
+}
+
+// The default methods of a generic interface use its template type
+f<T> ISource.pair() {
+    const T first = this.next();
+    return first + this.next();
+}
+
+f<T> ISource.sumOf(int count) {
+    T sum = this.next();
+    for int i = 1; i < count; i++ {
+        sum += this.next();
+    }
+    return sum;
+}
+
+// A default method calls the others of the interface, which end up in the implementation of the struct
+f<T> ISource.sumOfPairs(int count) {
+    T sum = this.pair();
+    for int i = 1; i < count; i++ {
+        sum += this.pair();
+    }
+    return sum;
+}
+
+type Holder<T> struct {
+    T value
+}
+
+// A signature with a generic type nested in another type: the default method of a manifestation gets the substituted type
+type IReader<T> interface {
+    f<T> read<T>(const Holder<T>&);
+    f<T> readTwice<T>(const Holder<T>&);
+}
+
+f<T> IReader.readTwice(const Holder<T>& holder) {
+    return this.read(holder) + holder.value;
+}
+
+type Reader struct : IReader<int> {}
+
+f<int> Reader.read(const Holder<int>& holder) {
+    return holder.value;
+}
+
+type Counter struct : ISource<int> {
+    int n
+}
+
+p Counter.ctor() {
+    this.n = 0;
+}
+
+f<int> Counter.next() {
+    this.n++;
+    return this.n;
+}
+
+type Stepper struct : ISource<long> {
+    long value
+    long step
+}
+
+p Stepper.ctor(long step) {
+    this.value = 0l;
+    this.step = step;
+}
+
+f<long> Stepper.next() {
+    this.value += this.step;
+    return this.value;
+}
+
+// Replaces a default method
+f<long> Stepper.pair() {
+    return 1000l;
+}
+
+// A generic struct inherits the default methods for each of its manifestations
+type Sequence<T> struct : ISource<T> {
+    T current
+    T step
+}
+
+p Sequence.ctor(T start, T step) {
+    this.current = start;
+    this.step = step;
+}
+
+f<T> Sequence.next() {
+    this.current += this.step;
+    return this.current;
+}
+
+f<T> total<T>(ISource<T>* source) {
+    return source.sumOf(3);
+}
+
+f<int> main() {
+    Counter counter = Counter();
+    printf("%d\n", counter.pair());
+    printf("%d\n", counter.sumOf(3));
+    ISource<int>* source = &counter;
+    printf("%d\n", source.pair());
+
+    Stepper stepper = Stepper(10l);
+    printf("%ld\n", stepper.pair());
+    printf("%ld\n", stepper.sumOf(2));
+    ISource<long>* stepSource = &stepper;
+    printf("%ld\n", stepSource.sumOfPairs(2));
+
+    Sequence<int> ints = Sequence<int>(0, 5);
+    Sequence<double> doubles = Sequence<double>(0.0, 0.5);
+    printf("%d\n", ints.sumOfPairs(2));
+    printf("%.1f\n", doubles.pair());
+    ISource<int>* intSource = &ints;
+    ISource<double>* doubleSource = &doubles;
+    printf("%d\n", total<int>(intSource));
+    printf("%.1f\n", total<double>(doubleSource));
+
+    Reader reader;
+    Holder<int> holder;
+    holder.value = 21;
+    printf("%d\n", reader.readTwice(holder));
+}

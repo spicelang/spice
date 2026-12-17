@@ -1,0 +1,43 @@
+import "source2";
+
+type Counter struct : IProducer<int> {
+    int n
+}
+
+p Counter.ctor() {
+    this.n = 0;
+}
+
+f<int> Counter.produce() {
+    this.n++;
+    return this.n;
+}
+
+type Halves struct : IProducer<double> {
+    double n
+}
+
+p Halves.ctor() {
+    this.n = 0.0;
+}
+
+f<double> Halves.produce() {
+    this.n += 0.5;
+    return this.n;
+}
+
+f<int> main() {
+    Counter counter = Counter();
+    printf("%d\n", counter.produceTwice());
+    counter.show();
+    IProducer<int>* producer = &counter;
+    producer.show();
+
+    Halves halves = Halves();
+    printf("%.1f\n", halves.produceTwice());
+    IProducer<double>* halvesProducer = &halves;
+    halvesProducer.show();
+
+    Base base = Base(21);
+    printf("%d\n", base.getDoubled());
+}

@@ -9,7 +9,7 @@
 - [x] Allow template types for interface methods
 - [ ] Allow optional args for interface methods
 - [x] Default methods for interfaces
-- [ ] Default methods for generic interfaces
+- [x] Default methods for generic interfaces
 
 ## Syntax
 
@@ -140,8 +140,52 @@ implementation of the concrete struct, regardless of whether it is the implement
   the mangled name of the default method. The vtable slot of an inherited method points to the default method and direct calls
   pass a pointer to the interface part of the struct as `this`.
 
+### Default methods of generic interfaces
+A default method of a generic interface has the template types of the interface, like a method of a generic struct. The
+interface does not declare them again on the method definition:
+
+```spice
+type T dyn;
+
+type Source<T> interface {
+    f<T> next<T>();
+    f<T> nextTwo<T>();
+}
+
+f<T> Source.nextTwo() {
+    const T first = this.next();
+    return first + this.next();
+}
+```
+
+The default method of the interface itself (the preset) has the generic types and is only checked to implement a signature
+of the interface (with the generic types of the signature, so that an unused default method reports it as well). Its body is
+not checked: like the body of a generic function it is checked for each manifestation, that a struct needs.
+
+A struct that implements the manifestation `Source<int>` and does not implement `nextTwo` inherits the default method for
+that manifestation:
+
+- The default method gets an instance for the manifestation (`FunctionInstance.isSubstantiation`, the template types of the
+  manifestation, `this` of the manifestation). It is made on demand, when the first struct inherits it, and shared by all
+  structs of the same manifestation. Its parameter and return types are the ones of the signature of the manifestation, so
+  the match with the vtable slot holds by construction. The signature is found by its position: the manifestation holds the
+  signatures of the preset in the same order.
+- The inherited method of the struct refers to this instance (`FunctionInstance.defaultMethod`), like the one of a
+  non-generic interface does. It has no template types, because the struct is concrete.
+- The body checker checks the instance with the template types bound to the generic names of the default method, like an
+  instance of a method of a generic struct. The module of the interface visits its bodies again, if the instance is made by
+  another module.
+- The IR generator emits the instances with the other instances of the default method. Their name is the one of the
+  method of the manifestation (`_ZN7SourceIiE7nextTwoEv`). Like for a non-generic interface, the vtable slots of the structs
+  point to it and the default method is exported if the interface is public.
+
+A generic struct inherits the default method of its interface for each of its manifestations, because the interface of the
+manifestation has the concrete template types (`Box<int>` implements `Source<int>`). The preset of a generic struct inherits
+nothing.
+
 ### Limitations
-- Default methods of generic interfaces and generic default methods are not supported yet.
+- Default methods with template types of their own are not supported yet. A virtual method has a vtable slot per signature,
+  which a method with template types of its own does not have.
 
 ### Usage in the compiler
 Default methods are implemented in `symbol-table-builder.spice`, `type-checker.spice`, `function-manager.spice` and

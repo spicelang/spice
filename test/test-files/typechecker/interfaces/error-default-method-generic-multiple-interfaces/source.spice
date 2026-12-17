@@ -1,0 +1,20 @@
+type T dyn;
+
+type ISource<T> interface {
+    f<T> next<T>();
+}
+
+type IOther interface {
+    f<int> next();
+}
+
+f<T> ISource.next() {
+    return this.next();
+}
+
+type Counter struct : ISource<int>, IOther {}
+
+f<int> main() {
+    Counter counter;
+    printf("%d\n", counter.next());
+}

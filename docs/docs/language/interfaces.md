@@ -198,7 +198,8 @@ A few rules apply to default methods:
   the default method and has to implement the interface method itself.
 - If a struct implements multiple interfaces, that declare the same method, and one of them provides a default method for
   it, the struct has to implement the method itself.
-- Default methods of generic interfaces are not supported yet.
+- A default method cannot have template types of its own. [Generic interfaces](#generic-interfaces) can have default methods
+  that use the template types of the interface.
 
 ## Generic interfaces
 
@@ -229,6 +230,60 @@ f<int> main() {
     Temperature cold = Temperature(0.0);
     Temperature warm = Temperature(25.0);
     printf("%d\n", cold.compareTo(warm)); // -1
+}
+```
+
+A generic interface can have default methods as well. A default method of a generic interface uses the template types of the
+interface, without declaring them again. Each struct that implements the interface for certain template types inherits a
+default method for exactly these types, which is checked like a method of a generic struct. The body of a default method
+is therefore only checked, when a struct inherits it.
+
+```spice
+type T dyn;
+
+type Source<T> interface {
+    f<T> next<T>();
+    f<T> nextTwo<T>();
+}
+
+// T is the template type of the interface
+f<T> Source.nextTwo() {
+    const T first = this.next();
+    return first + this.next();
+}
+
+type Counter struct : Source<int> {
+    int value
+}
+
+p Counter.ctor() {
+    this.value = 0;
+}
+
+f<int> Counter.next() {
+    this.value++;
+    return this.value;
+}
+
+type Halves struct : Source<double> {
+    double value
+}
+
+p Halves.ctor() {
+    this.value = 0.0;
+}
+
+f<double> Halves.next() {
+    this.value += 0.5;
+    return this.value;
+}
+
+f<int> main() {
+    Counter counter;
+    printf("%d\n", counter.nextTwo()); // 3
+    Halves halves;
+    Source<double>* source = &halves;
+    printf("%.1f\n", source.nextTwo()); // 1.5
 }
 ```
 
