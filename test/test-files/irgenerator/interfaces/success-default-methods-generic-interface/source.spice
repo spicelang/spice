@@ -30,6 +30,26 @@ f<T> ISource.sumOfPairs(int count) {
     return sum;
 }
 
+type Holder<T> struct {
+    T value
+}
+
+// A signature with a generic type nested in another type: the default method of a manifestation gets the substituted type
+type IReader<T> interface {
+    f<T> read<T>(const Holder<T>&);
+    f<T> readTwice<T>(const Holder<T>&);
+}
+
+f<T> IReader.readTwice(const Holder<T>& holder) {
+    return this.read(holder) + holder.value;
+}
+
+type Reader struct : IReader<int> {}
+
+f<int> Reader.read(const Holder<int>& holder) {
+    return holder.value;
+}
+
 type Counter struct : ISource<int> {
     int n
 }
@@ -104,4 +124,9 @@ f<int> main() {
     ISource<double>* doubleSource = &doubles;
     printf("%d\n", total<int>(intSource));
     printf("%.1f\n", total<double>(doubleSource));
+
+    Reader reader;
+    Holder<int> holder;
+    holder.value = 21;
+    printf("%d\n", reader.readTwice(holder));
 }
