@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Linux toolchain
-        uses: ./.github/actions/setup-linux-toolchain
+        uses: ./.github/actions/setup-toolchain-linux
         with:
           # The libcurl example in docs/docs/how-to/cpp-interop.md links against libcurl
           extra-packages: libcurl4-openssl-dev

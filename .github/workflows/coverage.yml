@@ -28,7 +28,7 @@ jobs:
 
       - name: Setup Linux toolchain
         id: toolchain
-        uses: ./.github/actions/setup-linux-toolchain
+        uses: ./.github/actions/setup-toolchain-linux
         with:
           extra-packages: pipx
           ccache-key-suffix: -coverage

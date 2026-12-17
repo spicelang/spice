@@ -35,7 +35,7 @@ jobs:
 
       - name: Setup Linux toolchain
         id: toolchain
-        uses: ./.github/actions/setup-linux-toolchain
+        uses: ./.github/actions/setup-toolchain-linux
 
       - name: Setup LLVM
         uses: ./.github/actions/setup-llvm
@@ -93,7 +93,7 @@ jobs:
 
       - name: Setup Windows toolchain
         id: toolchain
-        uses: ./.github/actions/setup-windows-toolchain
+        uses: ./.github/actions/setup-toolchain-windows
 
       - name: Setup LLVM
         uses: ./.github/actions/setup-llvm
@@ -161,7 +161,7 @@ jobs:
 
       - name: Setup macOS toolchain
         id: toolchain
-        uses: ./.github/actions/setup-macos-toolchain
+        uses: ./.github/actions/setup-toolchain-macos
 
       - name: Setup LLVM
         uses: ./.github/actions/setup-llvm
