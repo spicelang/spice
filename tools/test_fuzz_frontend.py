@@ -87,6 +87,25 @@ class MutationTest(unittest.TestCase):
         self.assertNotEqual(same(b'"a b"'), same(b'"ab"'))  # Whitespace in a literal is no layout
         self.assertNotEqual(same(b"a b"), same(b"ab"))  # Merged tokens
 
+    def test_significant_tokens_find_merged_and_split_operators(self):
+        same = ff.significant_tokens
+        self.assertNotEqual(same(b"- -x"), same(b"--x"))
+        self.assertNotEqual(same(b"a < < b"), same(b"a << b"))
+        self.assertNotEqual(same(b"a > = b"), same(b"a >= b"))
+        self.assertNotEqual(same(b"a & & b"), same(b"a && b"))
+        self.assertEqual(same(b"a>=b"), same(b"a >= b"))
+        self.assertEqual(same(b"a->b"), same(b"a -> b"))
+        # The parser splits the closing brackets of nested generics, so the formatter may write them with or without a space
+        self.assertEqual(same(b"List<List<int>> l;"), same(b"List<List<int> > l;"))
+
+    def test_number_suffix_is_only_a_suffix_at_the_end_of_the_word(self):
+        self.assertEqual([b"7", b"double"], ff.tokenize(b"7double"))
+        self.assertEqual([b"1ul", b";"], ff.tokenize(b"1ul;"))
+        self.assertEqual([b"2l"], ff.tokenize(b"2l"))
+        self.assertEqual([b"12", b"abc"], ff.tokenize(b"12abc"))
+        self.assertNotEqual(ff.significant_tokens(b"x = 12;"), ff.significant_tokens(b"x = 1 2;"))
+        self.assertEqual(ff.significant_tokens(b"int x = 7double y"), ff.significant_tokens(b"int x = 7 double y"))
+
     def test_numbers_do_not_swallow_a_member_access(self):
         self.assertEqual([b"1.5e10", b".", b"insert"], ff.tokenize(b"1.5e10.insert"))
         self.assertEqual(ff.significant_tokens(b"309.insert(1)"), ff.significant_tokens(b"309 .insert(1)"))

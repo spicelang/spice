@@ -80,7 +80,10 @@ SPECIAL_BYTES = (b"\x00", b"\xff", b"\xc0\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\
 
 TOKEN = re.compile(
     rb'//[^\n]*|/\*(?:.*?\*/|.*)|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_][A-Za-z0-9_]*'
-    rb"|0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?[a-zA-Z]?|\s+|.",
+    rb"|0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?:(?:ul|[a-zA-Z])(?![A-Za-z0-9_]))?|\s+"
+    # Operators of more than one character, so that a formatter that merges or splits them (`- -x` and `--x`) is found. Every `>` is a
+    # token on its own, because the parser splits `>>` in nested generics, e.g. `List<List<int>>`
+    rb"|<<=|\.\.\.|<<|<=|>=|==|!=|&&|\|\||\+\+|--|[-+*/%&|^]=|->|=>|::|#\[|.",
     re.DOTALL,
 )
 IDENTIFIER = re.compile(rb"[A-Za-z_][A-Za-z0-9_]{0,40}")
