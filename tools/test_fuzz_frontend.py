@@ -6,7 +6,6 @@ The tests need no Spice compiler. A small Python script stands in for it and mis
 import argparse
 import contextlib
 import io
-import os
 import random
 import stat
 import sys
