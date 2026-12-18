@@ -89,6 +89,9 @@ The helper scripts are Python-based and cross-platform.
     - `python test/run-tests.py --compiler build/spice --filter '...' --update-refs`
 - Build the compiler under test with AddressSanitizer, failing every test case that produces a sanitizer report:
     - `python test/run-tests.py --instrument asan`
+- Fuzz the lexer, the parser and the formatter of a built compiler with mutants of the test files and std (reports crashes,
+  hangs, sanitizer reports and formatter bugs, saves them to `build/fuzz/`; `--target format` fuzzes the formatter):
+    - `python tools/fuzz_frontend.py --compiler build/spice --count 10000 --minimize`
 - See `python test/run-tests.py --help` for all options.
 - Compile all complete programs in the docs (`spice` code blocks with `f<int> main(`) with a built compiler. A
   `<!-- doc-test: skip <reason> -->` or `<!-- doc-test: expect-error <message> -->` comment in front of a code block
