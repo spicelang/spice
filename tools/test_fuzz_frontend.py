@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import random
+import re
 import stat
 import sys
 import subprocess
@@ -24,6 +25,7 @@ import fuzz_frontend as ff  # noqa: E402
 
 FAKE_COMPILER = """#!{python}
 import os, signal, sys, time
+time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
 args = sys.argv[1:]
 if args[0] == "format":
     source = sys.stdin.buffer.read()
@@ -226,6 +228,20 @@ class RunTest(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 ff.fuzz(args)
         self.assertTrue(any((directory / "input.spice").is_file() for directory in out.iterdir()))
+
+    def test_fuzz_does_not_start_mutants_after_the_time_limit(self):
+        seeds = self.tmp / "seeds"
+        seeds.mkdir()
+        (seeds / "a.spice").write_bytes(b"f<int> main() {}\n")
+        args = argparse.Namespace(compiler=self.compiler, target="parse", count=0, time_limit=0.3, jobs=2, seed=1, timeout=5,
+                                  seeds=[seeds], out=self.tmp / "out", minimize=False, minimize_time=10, check_tokens=False)
+        output = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"FAKE_SLEEP": "0.3"}), contextlib.redirect_stdout(output):
+            self.assertEqual(0, ff.fuzz(args))
+        executed = int(re.search(r"Done: (\d+) mutants", output.getvalue()).group(1))
+        # A batch has jobs * 8 = 16 mutants. Without the skipping, all of them would run, 0.3 seconds each
+        self.assertGreater(executed, 0)
+        self.assertLess(executed, 16)
 
     def test_fuzz_without_findings_exits_0(self):
         seeds = self.tmp / "seeds"
