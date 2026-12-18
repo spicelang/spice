@@ -125,3 +125,75 @@ f<bool> testCarriageReturnAndTabCountAsOneColumn() {
     assert tab.line == 2l && tab.col == 1l && b.col == 2l;
     return true;
 }
+
+#[test]
+f<bool> testLineAndColumnMatchesAByteScanAcrossTheBlocksOfTheContinuationTable() {
+    // Lines of different lengths, with multibyte characters spread over the block boundaries of the table: a 2 byte 'é' and a
+    // 3 byte '€'. The columns are compared with the ones that a scan from the start of the line counts
+    String text;
+    for unsigned long i = 0l; i < 2000l; i++ {
+        text += i % 7l == 0l ? "é" : (i % 11l == 0l ? "€" : "x");
+        if i % 700l == 699l {
+            text += "\n";
+        }
+    }
+    text += "\n\n";
+    for unsigned long i = 0l; i < 600l; i++ {
+        text += "é";
+    }
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("blocks.spice"), text);
+    const unsigned long length = text.getLength();
+    unsigned long line = 1l;
+    unsigned long col = 0l;
+    for unsigned long offset = 0l; offset <= length; offset++ {
+        const bool newline = offset < length && text[offset] == '\n';
+        const int byteValue = offset < length ? cast<int>(cast<byte>(text[offset])) : 0;
+        if newline {
+            line++;
+            col = 0l;
+        } else if (byteValue & 0xC0) != 0x80 {
+            col++;
+        }
+        const LineAndColumn actual = sourceManager.getLineAndColumn(file, cast<unsigned int>(offset));
+        assert actual.line == line && actual.col == col;
+    }
+    return true;
+}
+
+#[test]
+f<bool> testLineAndColumnOfTheEndOfATextAtABlockBoundary() {
+    SourceManager sourceManager;
+    // The length of the text is a multiple of the block size, so the table has an entry for the end of the file
+    String text;
+    for unsigned long i = 0l; i < cast<unsigned long>(CONTINUATION_BLOCK_SIZE) - 2l; i++ {
+        text += "a";
+    }
+    text += "é";
+    assert text.getLength() == cast<unsigned long>(CONTINUATION_BLOCK_SIZE);
+    const FileId file = sourceManager.addString(String("boundary.spice"), text);
+    const LineAndColumn end = sourceManager.getLineAndColumn(file, CONTINUATION_BLOCK_SIZE);
+    // 255 characters, and the virtual '\0' of the end of the file
+    assert end.line == 1l && end.col == cast<unsigned long>(CONTINUATION_BLOCK_SIZE);
+    return true;
+}
+
+#[test]
+f<bool> testLineAndColumnOfALongLineIsFast() {
+    // Looking up every byte of a line of 4 MB is a few ms with a table, and hours with a scan from the start of the line
+    String text;
+    for unsigned long i = 0l; i < 500000l; i++ {
+        text += "x = 1; ";
+    }
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("long.spice"), text);
+    const unsigned long length = text.getLength();
+    unsigned long sum = 0l;
+    for unsigned long offset = 0l; offset < length; offset += 3l {
+        sum += sourceManager.getLineAndColumn(file, cast<unsigned int>(offset)).col;
+    }
+    assert sum > 0l;
+    const LineAndColumn last = sourceManager.getLineAndColumn(file, cast<unsigned int>(length - 1l));
+    assert last.line == 1l && last.col == length;
+    return true;
+}
