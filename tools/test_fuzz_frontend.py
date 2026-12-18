@@ -14,8 +14,8 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 TOOLS_DIR = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -203,7 +203,7 @@ class RunTest(unittest.TestCase):
         (seeds / "a.spice").write_bytes(b"f<int> main() { SEGV; }\n")
         args = argparse.Namespace(compiler=self.compiler, target="parse", count=20, time_limit=0, jobs=2, seed=1, timeout=2,
                                   seeds=[seeds], out=out, minimize=True, minimize_time=10, check_tokens=False)
-        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ff, "minimize", side_effect=KeyboardInterrupt):
+        with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.object(ff, "minimize", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 ff.fuzz(args)
         self.assertTrue(any((directory / "input.spice").is_file() for directory in out.iterdir()))
