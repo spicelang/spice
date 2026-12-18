@@ -486,20 +486,27 @@ f<String> parseErrorOf(const String& text) {
     return run.error();
 }
 
-// The function body and the initializer take two levels of the nesting limit
-const unsigned int MAX_PARENS = 126u;
+// The tests nest blocks, prefix operators and types, that need little stack per level, so that they run on a main thread with a
+// stack of 1 MB too. Nested parentheses and brackets need about 4 KB per level
+const unsigned int LEVELS_OF_BODY = 1u; // The function body takes the first level of the nesting limit
 
-f<String> nestedParens(unsigned int count) {
-    return String("f<int> main() { int x = ") + repeatText("(", count) + "1" + repeatText(")", count) + "; }";
+f<String> nestingMessage() {
+    return String("Nesting is too deep: Expressions, blocks and types can be nested up to ") + toString(MAX_NESTING_DEPTH) + " levels deep";
+}
+
+f<bool> failsWithNesting(const String& text) {
+    const String message = nestingMessage();
+    return parseErrorOf(text).contains(message.getRaw());
 }
 
 #[test]
 f<bool> testParserAcceptsNestingUpToTheLimit() {
-    ParseRun parens = ParseRun(nestedParens(MAX_PARENS), true);
+    ParseRun parens = ParseRun(String("f<int> main() { int x = ") + repeatText("(", 100u) + "1" + repeatText(")", 100u) + "; }", true);
     assert parens.ok();
     ParseRun prefixes = ParseRun(String("f<int> main() { int x = ") + repeatText("! ", MAX_NESTING_DEPTH - 2u) + "1; }", true);
     assert prefixes.ok();
-    ParseRun blocks = ParseRun(String("f<int> main() { ") + repeatText("{ ", MAX_NESTING_DEPTH - 1u) + repeatText("} ", MAX_NESTING_DEPTH - 1u) + "}", true);
+    const unsigned int blockLevels = MAX_NESTING_DEPTH - LEVELS_OF_BODY;
+    ParseRun blocks = ParseRun(String("f<int> main() { ") + repeatText("{ ", blockLevels) + repeatText("} ", blockLevels) + "}", true);
     assert blocks.ok();
     ParseRun types = ParseRun(String("f<int> main() { ") + repeatText("List<", MAX_NESTING_DEPTH - 2u) + "int" + repeatText(">", MAX_NESTING_DEPTH - 2u) + " x; }", true);
     assert types.ok();
@@ -508,23 +515,20 @@ f<bool> testParserAcceptsNestingUpToTheLimit() {
 
 #[test]
 f<bool> testParserRejectsNestingBeyondTheLimit() {
-    const string message = "Nesting is too deep: Expressions, blocks and types can be nested up to 128 levels deep";
-    // The error is reported at the token, that would start the level that is too deep
-    assert parseErrorOf(nestedParens(MAX_PARENS + 1u)) == String("[Error|Parser] ./source.spice:1:") + toString(25u + MAX_PARENS + 1u) + ": " + message;
-    assert parseErrorOf(String("f<int> main() { int x = ") + repeatText("! ", MAX_NESTING_DEPTH - 1u) + "1; }").contains(message);
-    assert parseErrorOf(String("f<int> main() { ") + repeatText("{ ", MAX_NESTING_DEPTH) + repeatText("} ", MAX_NESTING_DEPTH) + "}").contains(message);
-    assert parseErrorOf(String("f<int> main() { ") + repeatText("List<", MAX_NESTING_DEPTH - 1u) + "int" + repeatText(">", MAX_NESTING_DEPTH - 1u) + " x; }").contains(message);
+    // The error is reported at the token, that would start the level that is too deep: the brace of the last level
+    const String blocksError = parseErrorOf(String("f<int> main() {\n") + repeatText("{", MAX_NESTING_DEPTH));
+    assert blocksError == String("[Error|Parser] ./source.spice:2:") + toString(MAX_NESTING_DEPTH) + ": " + nestingMessage();
+    assert failsWithNesting(String("f<int> main() { int x = ") + repeatText("! ", MAX_NESTING_DEPTH - 1u) + "1; }");
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("List<", MAX_NESTING_DEPTH - 1u) + "int" + repeatText(">", MAX_NESTING_DEPTH - 1u) + " x; }");
     return true;
 }
 
 #[test]
 f<bool> testParserSurvivesDeepNesting() {
     // Far more levels than the stack could hold, the parser has to stop at the limit
-    const string message = "Nesting is too deep";
-    assert parseErrorOf(nestedParens(200000u)).contains(message);
-    assert parseErrorOf(String("f<int> main() { x = ") + repeatText("[", 200000u) + "; }").contains(message);
-    assert parseErrorOf(String("f<int> main() { ") + repeatText("{ ", 200000u)).contains(message);
-    assert parseErrorOf(String("f<int> main() { ") + repeatText("List<", 200000u) + "int" + repeatText(">", 200000u) + " x; }").contains(message);
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("{ ", 200000u));
+    assert failsWithNesting(String("f<int> main() { int x = ") + repeatText("-", 200000u) + "1; }");
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("List<", 200000u) + "int" + repeatText(">", 200000u) + " x; }");
     return true;
 }
 

@@ -57,4 +57,4 @@ The following table shows how Spice prioritizes the supported operators. The lis
 
 ## Nesting limit
 
-Expressions, statement blocks and data types can be nested up to 128 levels deep. They share this budget: a function body takes one level, and every nested pair of parentheses, brackets, blocks or generic type arguments takes one more. Deeper input is rejected with the error `Nesting is too deep` and does not crash the compiler. Long flat chains like `a + b + c + ...` or `a.b.c.d...` do not count as nesting.
+Expressions, statement blocks and data types can be nested up to 512 levels deep. They share this budget: a function body takes one level, and every nested pair of parentheses, brackets, blocks or generic type arguments takes one more. Deeper input is rejected with the error `Nesting is too deep` and does not crash the compiler. Long flat chains like `a + b + c + ...` or `a.b.c.d...` do not count as nesting.

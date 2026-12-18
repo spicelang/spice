@@ -16,11 +16,12 @@ import "@/syntax/lexer/token-stream";
 
 /**
  * The maximum nesting of expressions, statement blocks and data types. The rules are recursive descent, so the nesting is as deep
- * as the call stack. A level of nested parentheses costs about 4 KB of stack, and the stack of the main thread can be as small as
- * 1 MB (Windows), so a deeper nesting would crash the compiler instead of reporting an error. Real code nests far less. For
- * comparison, rustc limits the recursion to 128 levels, clang the nesting of brackets to 256.
+ * as the call stack. A level of nested parentheses costs about 4 KB of stack, so the limit needs about 2 MB for them. The main
+ * thread has 8 MB on Linux and macOS, but only 1 MB on Windows by default: there, parentheses nested more than about 250 levels
+ * deep can still overflow the stack before the limit is reached. Blocks, types and prefix operators need much less per level.
+ * Real code nests far less. For comparison, rustc limits the recursion to 128 levels, clang the nesting of brackets to 256.
  */
-public const unsigned int MAX_NESTING_DEPTH = 128u;
+public const unsigned int MAX_NESTING_DEPTH = 512u;
 
 /**
  * The state that all parser structs share: the token cursor with the splitting of `>>` and `<<`, the AstStore that receives the

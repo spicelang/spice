@@ -1,1 +1,1 @@
-[Error|Parser] ./source.spice:2:140: Nesting is too deep: Expressions, blocks and types can be nested up to 128 levels deep
+[Error|Parser] ./source.spice:2:512: Nesting is too deep: Expressions, blocks and types can be nested up to 512 levels deep
