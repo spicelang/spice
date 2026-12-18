@@ -74,9 +74,19 @@ public f<FileId> SourceManager.addString(const String& path, const String& text)
     file.lineStarts.pushBack(0u);
     const unsigned long length = text.getLength();
     assert length < cast<unsigned long>(UINT_MAX_VALUE); // Offsets have to fit into the 4 bytes of a Span
-    for unsigned long i = 0l; i < length; i++ {
+    unsigned int continuations = 0u;
+    for unsigned long i = 0l; i <= length; i++ {
+        if i % cast<unsigned long>(CONTINUATION_BLOCK_SIZE) == 0l {
+            file.continuationCounts.pushBack(continuations);
+        }
+        if i == length {
+            break;
+        }
         if text[i] == '\n' {
             file.lineStarts.pushBack(cast<unsigned int>(i + 1l));
+        }
+        if isContinuationByte(text[i]) {
+            continuations++;
         }
     }
     return this.files.push(file);
@@ -142,6 +152,33 @@ public const f<String> SourceManager.getText(const Span& span) {
 }
 
 /**
+ * @param value Byte of a text
+ * @return Whether the byte is the second or a later byte of a multibyte UTF-8 character (0b10xxxxxx)
+ */
+inline f<bool> isContinuationByte(char value) {
+    return (cast<int>(cast<byte>(value)) & 0xC0) == 0x80;
+}
+
+/**
+ * Count the continuation bytes before an offset: the ones of the block table up to the last block start, and the ones of the
+ * rest of the block, which are less than CONTINUATION_BLOCK_SIZE bytes to scan
+ *
+ * @param source File to count in
+ * @param stop Offset, at most the length of the text
+ * @return Number of continuation bytes in [0, stop)
+ */
+f<unsigned long> countContinuationBytes(const SourceFile& source, unsigned long stop) {
+    const unsigned long block = stop / cast<unsigned long>(CONTINUATION_BLOCK_SIZE);
+    unsigned long count = cast<unsigned long>(source.continuationCounts.get(block));
+    for unsigned long i = block * cast<unsigned long>(CONTINUATION_BLOCK_SIZE); i < stop; i++ {
+        if isContinuationByte(source.text[i]) {
+            count++;
+        }
+    }
+    return count;
+}
+
+/**
  * Compute line and column of the byte at the offset, with the numbers that the Reader compiler attached to the
  * character:
  * - Lines and columns start at 1. The column counts code points: every byte except a UTF-8 continuation byte (0b10xxxxxx),
@@ -172,15 +209,12 @@ public const f<LineAndColumn> SourceManager.getLineAndColumn(FileId file, unsign
     if cast<unsigned long>(offset) < length && source.text[offset] == '\n' {
         return LineAndColumn(low + 2l, 0l);
     }
-    unsigned long col = 0l;
-    for unsigned long i = cast<unsigned long>(source.lineStarts.get(low)); i <= cast<unsigned long>(offset); i++ {
-        // The virtual character at the end of the file is '\0', which is no continuation byte
-        const int byteValue = i < length ? cast<int>(cast<byte>(source.text[i])) : 0;
-        if (byteValue & 0xC0) != 0x80 {
-            col++;
-        }
-    }
-    return LineAndColumn(low + 1l, col);
+    // Every byte up to and including the offset is a column, except the continuation bytes. The virtual character at the end of
+    // the file is '\0', which is no continuation byte
+    const unsigned long lineStart = cast<unsigned long>(source.lineStarts.get(low));
+    const unsigned long stop = cast<unsigned long>(offset) < length ? cast<unsigned long>(offset) + 1l : length;
+    const unsigned long continuations = countContinuationBytes(source, stop) - countContinuationBytes(source, lineStart);
+    return LineAndColumn(low + 1l, cast<unsigned long>(offset) - lineStart + 1l - continuations);
 }
 
 /**

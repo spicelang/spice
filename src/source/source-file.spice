@@ -10,7 +10,7 @@ import "@/base/id";
 /**
  * A source file or string, that the SourceManager holds. The text is read once and never changes afterwards. The line table
  * lets the SourceManager find the line of an offset by binary search, instead of the Reader, which
- * counted lines and columns while it consumed the characters.
+ * counted lines and columns while it consumed the characters. The continuation table does the same for the columns.
  */
 public type SourceFile struct {
     public String path // Path as it was passed to the SourceManager. Empty for a source without a path
@@ -19,7 +19,13 @@ public type SourceFile struct {
     // Offset of the first byte of every line. Line n (1-based) starts at lineStarts[n - 1]. The first entry is always 0 and a
     // line starts after every '\n', also after the last byte
     public Vector<unsigned int> lineStarts
+    // Number of UTF-8 continuation bytes (0b10xxxxxx) in the text before every CONTINUATION_BLOCK_SIZE-th offset: entry k counts
+    // the continuation bytes in [0, k * CONTINUATION_BLOCK_SIZE). It gives the column of an offset in the time of one block, also
+    // on a very long line, instead of the time of the line
+    public Vector<unsigned int> continuationCounts
 }
+
+public const unsigned int CONTINUATION_BLOCK_SIZE = 256u;
 
 /**
  * Id of a source file within the SourceManager
