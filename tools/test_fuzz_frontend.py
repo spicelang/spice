@@ -254,5 +254,144 @@ class RunTest(unittest.TestCase):
         self.assertFalse((self.tmp / "out").exists())
 
 
+class StressTest(unittest.TestCase):
+    """The stress mode. The logic runs on a measure function with a made-up time, so that the tests are fast and exact"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.args = argparse.Namespace(stress_start=64, stress_max_size=100000, stress_exponent=1.5, stress_min_time=0.05)
+
+    @staticmethod
+    def shape(name="x"):
+        """A shape of n bytes"""
+        return ff.Shape(name, lambda n: b"x" * n)
+
+    @staticmethod
+    def measure(timing, crash_from=None, signature="signal-11"):
+        """A run of a program of n bytes: it takes timing(n) seconds, or it ends with the finding if n is at least crash_from"""
+        calls = []
+
+        def measure(data):
+            calls.append(len(data))
+            if crash_from is not None and len(data) >= crash_from:
+                return (signature, ff.RunResult(["fake"], -11)), 0.01
+            return None, timing(len(data))
+
+        measure.calls = calls
+        return measure
+
+    def test_shape_names_are_unique_and_the_programs_grow_with_the_size(self):
+        self.assertEqual(len(ff.SHAPES), len(set(ff.SHAPE_NAMES)))
+        for shape in ff.SHAPES:
+            self.assertTrue(shape.build(1), shape.name)
+            self.assertLess(len(shape.build(10)), len(shape.build(100)), shape.name)
+            self.assertLess(len(shape.build(100)), len(shape.build(1000)), shape.name)
+
+    def test_the_shapes_cover_nesting_chains_and_long_tokens(self):
+        names = set(ff.SHAPE_NAMES)
+        self.assertLessEqual({"paren", "blocks", "generics", "else-if", "member", "additive", "statements", "long-string", "long-line"}, names)
+        self.assertEqual(b"(((1)))", ff.SHAPES[ff.SHAPE_NAMES.index("paren")].build(3)[len(b"f<int> main() {\n    int x = "):][:7])
+
+    def test_sizes_grow_by_the_factor(self):
+        self.assertEqual([64, 256, 1024], ff.stress_sizes(64, 1500))
+        self.assertEqual([], ff.stress_sizes(64, 10))
+
+    def test_growth_exponent(self):
+        self.assertAlmostEqual(1.0, ff.growth_exponent(1.0, 4.0, 100, 400))
+        self.assertAlmostEqual(2.0, ff.growth_exponent(1.0, 16.0, 100, 400))
+
+    def test_linear_time_is_no_finding(self):
+        measure = self.measure(lambda size: 0.01 + size / 1000 * 0.02)
+        scan = ff.scan_shape(self.shape(), measure, self.args)
+        self.assertIsNone(scan.finding)
+        self.assertIsNone(scan.growth)
+        self.assertEqual(65536, scan.largest)
+
+    def test_a_constant_startup_time_is_not_a_growth(self):
+        measure = self.measure(lambda size: 0.3 + size / 1000 * 0.001)
+        self.assertIsNone(ff.scan_shape(self.shape(), measure, self.args).growth)
+
+    def test_quadratic_time_is_found_at_the_first_pair_above_the_noise(self):
+        measure = self.measure(lambda size: 0.01 + (size / 1000) ** 2 * 0.1)
+        scan = ff.scan_shape(self.shape(), measure, self.args)
+        self.assertIsNone(scan.finding)
+        self.assertEqual((1024, 4096), scan.growth)
+        self.assertNotIn(16384, measure.calls)  # The scan stops at the growth
+
+    def test_confirm_growth_reports_a_real_growth_only(self):
+        quadratic = self.measure(lambda size: 0.01 + (size / 1000) ** 2 * 0.1)
+        exponent, small, large = ff.confirm_growth(self.shape(), quadratic, (1024, 4096), self.args)
+        self.assertAlmostEqual(2.0, exponent, places=1)
+        self.assertGreater(large, small)
+        # A noisy run: slow once, fast when it is repeated
+        runs = iter([0.01, 0.01, 0.01, 0.2, 0.01, 0.01, 0.01, 0.011, 0.01, 0.01])
+        noisy = lambda data: (None, next(runs))
+        self.assertIsNone(ff.confirm_growth(self.shape(), noisy, (1024, 4096), self.args))
+
+    def test_a_crash_is_reduced_to_the_smallest_size(self):
+        measure = self.measure(lambda size: 0.01, crash_from=500)
+        scan = ff.scan_shape(self.shape("deep"), measure, self.args)
+        finding = scan.finding
+        self.assertEqual("stress-deep-signal-11", finding.signature)
+        self.assertEqual(500, finding.iteration)
+        self.assertEqual(b"x" * 500, finding.data)
+        self.assertIn("size: 500 (no finding with 499)", finding.note)
+
+    def test_a_hang_is_not_reduced(self):
+        measure = self.measure(lambda size: 0.01, crash_from=500, signature="hang")
+        finding = ff.scan_shape(self.shape(), measure, self.args).finding
+        self.assertEqual("stress-x-hang", finding.signature)
+        self.assertEqual(1024, finding.iteration)
+
+    def test_inputs_over_the_size_limit_are_not_run(self):
+        measure = self.measure(lambda size: 0.01)
+        scan = ff.scan_shape(self.shape(), measure, argparse.Namespace(**{**vars(self.args), "stress_max_size": 10 ** 9}))
+        self.assertLessEqual(max(measure.calls), ff.MAX_INPUT_SIZE)
+        self.assertEqual(ff.MAX_INPUT_SIZE, scan.largest)  # 64 * 4^7 is exactly the limit
+
+    def test_unknown_shapes_are_rejected(self):
+        compiler = make_compiler(self.tmp)
+        with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+            ff.parse_args(["--compiler", str(compiler), "--mode", "stress", "--shapes", "paren", "nope"])
+        self.assertIn("unknown shape: nope", error.getvalue())
+
+    def stress_args(self, **overrides):
+        values = dict(compiler=make_compiler(self.tmp), target="parse", timeout=5, jobs=2, shapes=[], out=self.tmp / "out",
+                      stress_start=64, stress_max_size=300, stress_exponent=1.5, stress_min_time=0.05)
+        values.update(overrides)
+        return argparse.Namespace(**values)
+
+    def test_stress_saves_the_smallest_crash(self):
+        shapes = (ff.Shape("fine", lambda n: b"x" * n), ff.Shape("crashy", lambda n: b"SEGV" if n >= 200 else b"x" * n))
+        output = io.StringIO()
+        with unittest.mock.patch.object(ff, "SHAPES", shapes), contextlib.redirect_stdout(output):
+            exit_code = ff.stress(self.stress_args())
+        self.assertEqual(1, exit_code)
+        self.assertRegex(output.getvalue(), r"fine\s+ok")
+        self.assertRegex(output.getvalue(), r"crashy\s+FINDING\s+signal-11 at size 200")
+        saved = [path for path in (self.tmp / "out").iterdir()]
+        self.assertEqual(1, len(saved))
+        self.assertTrue(saved[0].name.startswith("parse-stress-crashy-signal-11-"), saved[0].name)
+        self.assertEqual(b"SEGV", (saved[0] / "input.spice").read_bytes())
+        info = (saved[0] / "info.txt").read_text()
+        self.assertIn("shape: crashy", info)
+        self.assertIn("size: 200", info)
+
+    def test_stress_without_findings_exits_0(self):
+        shapes = (ff.Shape("fine", lambda n: b"x" * n),)
+        with unittest.mock.patch.object(ff, "SHAPES", shapes), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, ff.stress(self.stress_args(shapes=["fine"])))
+        self.assertFalse((self.tmp / "out").exists())
+
+    def test_stress_runs_only_the_selected_shapes(self):
+        shapes = (ff.Shape("a", lambda n: b"x" * n), ff.Shape("b", lambda n: b"SEGV"))
+        output = io.StringIO()
+        with unittest.mock.patch.object(ff, "SHAPES", shapes), contextlib.redirect_stdout(output):
+            self.assertEqual(0, ff.stress(self.stress_args(shapes=["a"])))
+        self.assertNotIn("FINDING", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
