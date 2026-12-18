@@ -396,6 +396,52 @@ f<bool> testParserStatements() {
 }
 
 #[test]
+f<bool> testParserElseIfChains() {
+    ParseRun run = ParseRun("f<int> main() { if a { x; } else if b { y; } else { z; } }");
+    assert run.ok();
+    const Vector<NodeId> ifs = run.nodesOf(AstNodeKind::IF_STMT);
+    const Vector<NodeId> elses = run.nodesOf(AstNodeKind::ELSE_STMT);
+    assert ifs.getSize() == 2l && elses.getSize() == 2l;
+    // The ids are reserved when a rule starts: if, else, if, else
+    assert ifs.get(0l).index < elses.get(0l).index && elses.get(0l).index < ifs.get(1l).index && ifs.get(1l).index < elses.get(1l).index;
+    // Every span covers the rest of the chain
+    assert run.textOf(ifs.get(0l)) == "if a { x; } else if b { y; } else { z; }";
+    assert run.textOf(elses.get(0l)) == "else if b { y; } else { z; }";
+    assert run.textOf(ifs.get(1l)) == "if b { y; } else { z; }";
+    assert run.textOf(elses.get(1l)) == "else { z; }";
+    // The tree is IF -> ELSE -> IF -> ELSE, also if the chain ends without an else
+    assert getHeader(run.store, elses.get(0l)).parent == ifs.get(0l);
+    assert getHeader(run.store, ifs.get(1l)).parent == elses.get(0l);
+    assert getHeader(run.store, elses.get(1l)).parent == ifs.get(1l);
+    assert run.store.getIfStmt(ifs.get(0l)).elseStmt == elses.get(0l) && run.store.getElseStmt(elses.get(0l)).ifStmt == ifs.get(1l);
+    assert run.store.getIfStmt(ifs.get(1l)).elseStmt == elses.get(1l) && isNodeId(run.store.getElseStmt(elses.get(1l)).body);
+    ParseRun open = ParseRun("f<int> main() { if a { } else if b { } else if c { } }");
+    assert open.ok() && open.nodesOf(AstNodeKind::IF_STMT).getSize() == 3l && open.nodesOf(AstNodeKind::ELSE_STMT).getSize() == 2l;
+    const NodeId last = open.nodesOf(AstNodeKind::IF_STMT).get(2l);
+    assert !isNodeId(open.store.getIfStmt(last).elseStmt) && open.textOf(last) == "if c { }";
+    return true;
+}
+
+#[test]
+f<bool> testParserElseIfChainErrors() {
+    assert parseError("f<int> main() {\nif a { } else if\n}\n") == "[Error|Parser] ./source.spice:3:1: Parsing failed: Unexpected token '}'";
+    assert parseError("f<int> main() {\nif a { } else if { }\n}\n") == "[Error|Parser] ./source.spice:2:18: Parsing failed: Unexpected token '{'";
+    assert parseError("f<int> main() {\nif a { } else if b { } else x\n}\n") == "[Error|Parser] ./source.spice:2:29: Parsing failed: Unexpected token 'x'";
+    return true;
+}
+
+#[test]
+f<bool> testParserLongElseIfChainDoesNotOverflowTheStack() {
+    // The rules of a chain used to call each other: 5000 branches crashed on a stack of 1 MB, 41000 on one of 8 MB (#2149)
+    const unsigned int branches = 100000u;
+    ParseRun run = ParseRun(String("f<int> main() { if a { }") + repeatText(" else if a { }", branches) + " else { } }", true);
+    assert run.ok();
+    assert run.nodesOf(AstNodeKind::IF_STMT).getSize() == cast<unsigned long>(branches + 1u);
+    assert run.nodesOf(AstNodeKind::ELSE_STMT).getSize() == cast<unsigned long>(branches + 1u);
+    return true;
+}
+
+#[test]
 f<bool> testParserSpansAndClosingBrace() {
     ParseRun run = ParseRun("f<int> main() { return 1; assert true; x = 5; }");
     assert run.ok();

@@ -263,30 +263,73 @@ f<NodeId> StmtParser.parseDoWhileLoop() {
     return this.state.store.addDoWhileLoop(node, this.state.finishSpan(start));
 }
 
-f<NodeId> StmtParser.parseIfStmt() {
-    const unsigned int start = this.state.startOffset();
-    IfStmtNode node;
-    node.header.id = this.state.store.reserveNode();
-    this.state.expect(TokenType::IF);
-    node.condition = this.exprs.parseAssignExpr();
-    node.thenBody = this.parseStmtLst();
-    if this.state.currentTokenIs(TokenType::ELSE) {
-        node.elseStmt = this.parseElseStmt();
-    }
-    return this.state.store.addIfStmt(node, this.state.finishSpan(start));
+/**
+ * A branch of an if statement, that has its condition and body, but waits for the else statement, whose if statement is the next
+ * branch of the chain
+ */
+type PendingBranch struct {
+    NodeId ifId
+    NodeId condition
+    NodeId thenBody
+    unsigned int ifStart
+    NodeId elseId
+    unsigned int elseStart
 }
 
-f<NodeId> StmtParser.parseElseStmt() {
-    const unsigned int start = this.state.startOffset();
-    ElseStmtNode node;
-    node.header.id = this.state.store.reserveNode();
-    this.state.expect(TokenType::ELSE);
-    if this.state.currentTokenIs(TokenType::IF) { // Else if
-        node.ifStmt = this.parseIfStmt();
-    } else { // Else
-        node.body = this.parseStmtLst();
+/**
+ * The tree of an else-if chain is IF_STMT -> ELSE_STMT -> IF_STMT -> ..., but the rule is no recursion (parseIfStmt calling
+ * itself through the else statement), because a chain of a few thousand branches overflowed the stack (#2149). The branches are
+ * parsed in a loop and the nodes are added from the last branch to the first, behind their children, like the recursion did. The
+ * ids are reserved in the order of the recursion too, so the ids, spans and the tree are the same.
+ */
+f<NodeId> StmtParser.parseIfStmt() {
+    Vector<PendingBranch> pending; // The branches before the current one
+    NodeId lastIf;
+    while true {
+        PendingBranch branch;
+        branch.ifStart = this.state.startOffset();
+        branch.ifId = this.state.store.reserveNode();
+        this.state.expect(TokenType::IF);
+        branch.condition = this.exprs.parseAssignExpr();
+        branch.thenBody = this.parseStmtLst();
+        IfStmtNode ifNode;
+        ifNode.header.id = branch.ifId;
+        ifNode.condition = branch.condition;
+        ifNode.thenBody = branch.thenBody;
+        if !this.state.currentTokenIs(TokenType::ELSE) {
+            lastIf = this.state.store.addIfStmt(ifNode, this.state.finishSpan(branch.ifStart));
+            break;
+        }
+        branch.elseStart = this.state.startOffset();
+        branch.elseId = this.state.store.reserveNode();
+        this.state.expect(TokenType::ELSE);
+        if this.state.currentTokenIs(TokenType::IF) && !this.state.failed { // Else if: the next branch is the else statement
+            pending.pushBack(branch);
+            continue;
+        }
+        // Else
+        ElseStmtNode elseNode;
+        elseNode.header.id = branch.elseId;
+        elseNode.body = this.parseStmtLst();
+        ifNode.elseStmt = this.state.store.addElseStmt(elseNode, this.state.finishSpan(branch.elseStart));
+        lastIf = this.state.store.addIfStmt(ifNode, this.state.finishSpan(branch.ifStart));
+        break;
     }
-    return this.state.store.addElseStmt(node, this.state.finishSpan(start));
+    // Close the branches before, from the innermost to the outermost
+    while !pending.isEmpty() {
+        const PendingBranch branch = pending.get(pending.getSize() - 1l);
+        pending.popBack();
+        ElseStmtNode elseNode;
+        elseNode.header.id = branch.elseId;
+        elseNode.ifStmt = lastIf;
+        IfStmtNode ifNode;
+        ifNode.header.id = branch.ifId;
+        ifNode.condition = branch.condition;
+        ifNode.thenBody = branch.thenBody;
+        ifNode.elseStmt = this.state.store.addElseStmt(elseNode, this.state.finishSpan(branch.elseStart));
+        lastIf = this.state.store.addIfStmt(ifNode, this.state.finishSpan(branch.ifStart));
+    }
+    return lastIf;
 }
 
 f<NodeId> StmtParser.parseSwitchStmt() {
