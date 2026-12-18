@@ -40,9 +40,15 @@ public p StmtParser.ctor(ParserState* state, Lookahead* lookahead, TypeParser* t
  * @return STMT_LST
  */
 public f<NodeId> StmtParser.parseStmtLst() {
-    if this.state.failed {
+    if !this.state.enterNesting() {
         return noNodeId(); // After an error the rules only unwind, the nodes are not used
     }
+    const NodeId stmtLst = this.parseStmtLstAtThisLevel();
+    this.state.leaveNesting();
+    return stmtLst;
+}
+
+f<NodeId> StmtParser.parseStmtLstAtThisLevel() {
     const unsigned int start = this.state.startOffset();
     StmtLstNode node;
     node.header.id = this.state.store.reserveNode();

@@ -3,6 +3,7 @@
 // Std imports
 import "std/data/vector";
 import "std/io/file";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -82,6 +83,14 @@ f<String> parseError(const string text) {
     ParseRun run = ParseRun(text);
     assert !run.ok();
     return run.error();
+}
+
+f<String> repeatText(const string unit, unsigned int count) {
+    String text;
+    for unsigned int i = 0u; i < count; i++ {
+        text += unit;
+    }
+    return text;
 }
 
 // -------------------------------------------------- Structure --------------------------------------------------
@@ -456,6 +465,73 @@ f<bool> testParserDotOutputMatches() {
     return true;
 }
 
+#[test]
+f<bool> testParserDotOutputOfALongChainIsLinear() {
+    // The nodes of a chain start at the same location. The search of a free node id used to take quadratic time for them
+    ParseRun run = ParseRun(String("f<int> main() { x") + repeatText(".y", 20000u) + "; }", true);
+    assert run.ok();
+    const String dot = printAstDot(run.store, run.sourceManager, run.root);
+    assert dot.contains(" L1C17_PostfixUnaryExprNode [");
+    assert dot.contains(" L1C17_PostfixUnaryExprNode_2 [");
+    assert dot.contains(" L1C17_PostfixUnaryExprNode_20000 [");
+    assert !dot.contains(" L1C17_PostfixUnaryExprNode_20001 [");
+    return true;
+}
+
+// -------------------------------------------------- Nesting --------------------------------------------------
+
+f<String> parseErrorOf(const String& text) {
+    ParseRun run = ParseRun(text, true);
+    assert !run.ok();
+    return run.error();
+}
+
+// The tests nest blocks, prefix operators and types, that need little stack per level, so that they run on a main thread with a
+// stack of 1 MB too. Nested parentheses and brackets need about 4 KB per level
+const unsigned int LEVELS_OF_BODY = 1u; // The function body takes the first level of the nesting limit
+
+f<String> nestingMessage() {
+    return String("Nesting is too deep: Expressions, blocks and types can be nested up to ") + toString(MAX_NESTING_DEPTH) + " levels deep";
+}
+
+f<bool> failsWithNesting(const String& text) {
+    const String message = nestingMessage();
+    return parseErrorOf(text).contains(message.getRaw());
+}
+
+#[test]
+f<bool> testParserAcceptsNestingUpToTheLimit() {
+    ParseRun parens = ParseRun(String("f<int> main() { int x = ") + repeatText("(", 100u) + "1" + repeatText(")", 100u) + "; }", true);
+    assert parens.ok();
+    ParseRun prefixes = ParseRun(String("f<int> main() { int x = ") + repeatText("! ", MAX_NESTING_DEPTH - 2u) + "1; }", true);
+    assert prefixes.ok();
+    const unsigned int blockLevels = MAX_NESTING_DEPTH - LEVELS_OF_BODY;
+    ParseRun blocks = ParseRun(String("f<int> main() { ") + repeatText("{ ", blockLevels) + repeatText("} ", blockLevels) + "}", true);
+    assert blocks.ok();
+    ParseRun types = ParseRun(String("f<int> main() { ") + repeatText("List<", MAX_NESTING_DEPTH - 2u) + "int" + repeatText(">", MAX_NESTING_DEPTH - 2u) + " x; }", true);
+    assert types.ok();
+    return true;
+}
+
+#[test]
+f<bool> testParserRejectsNestingBeyondTheLimit() {
+    // The error is reported at the token, that would start the level that is too deep: the brace of the last level
+    const String blocksError = parseErrorOf(String("f<int> main() {\n") + repeatText("{", MAX_NESTING_DEPTH));
+    assert blocksError == String("[Error|Parser] ./source.spice:2:") + toString(MAX_NESTING_DEPTH) + ": " + nestingMessage();
+    assert failsWithNesting(String("f<int> main() { int x = ") + repeatText("! ", MAX_NESTING_DEPTH - 1u) + "1; }");
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("List<", MAX_NESTING_DEPTH - 1u) + "int" + repeatText(">", MAX_NESTING_DEPTH - 1u) + " x; }");
+    return true;
+}
+
+#[test]
+f<bool> testParserSurvivesDeepNesting() {
+    // Far more levels than the stack could hold, the parser has to stop at the limit
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("{ ", 200000u));
+    assert failsWithNesting(String("f<int> main() { int x = ") + repeatText("-", 200000u) + "1; }");
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("List<", 200000u) + "int" + repeatText(">", 200000u) + " x; }");
+    return true;
+}
+
 // -------------------------------------------------- Lookahead --------------------------------------------------
 
 /**
@@ -685,6 +761,7 @@ f<bool> testParserSuiteCases() {
     checkSuiteCase("error-invalid-hex-escape-sequence-char");
     checkSuiteCase("error-invalid-hex-escape-sequence-string");
     checkSuiteCase("error-long-literal-missing-digits");
+    checkSuiteCase("error-nesting-too-deep");
     checkSuiteCase("error-octal-escape-sequence-out-of-range-char");
     checkSuiteCase("error-octal-escape-sequence-out-of-range-string");
     checkSuiteCase("error-parsing-error");

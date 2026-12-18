@@ -91,9 +91,15 @@ f<NodeId> TypeParser.parseQualifier() {
  * @return DATA_TYPE
  */
 public f<NodeId> TypeParser.parseDataType() {
-    if this.state.failed {
+    if !this.state.enterNesting() {
         return noNodeId(); // After an error the rules only unwind, the nodes are not used
     }
+    const NodeId dataType = this.parseDataTypeAtThisLevel();
+    this.state.leaveNesting();
+    return dataType;
+}
+
+f<NodeId> TypeParser.parseDataTypeAtThisLevel() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
     DataTypeNode node;

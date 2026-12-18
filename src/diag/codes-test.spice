@@ -17,12 +17,12 @@ f<bool> testLexerErrorTypeCodes() {
 
 #[test]
 f<bool> testParserErrorTypeCodes() {
-    assert getParserErrorTypeCount() == 9u;
+    assert getParserErrorTypeCount() == 10u;
     for unsigned int i = 0u; i < getParserErrorTypeCount(); i++ {
         assert len(getParserErrorTypePrefix(cast<ParserErrorType>(i))) > 0l;
     }
     assert String(getParserErrorTypePrefix(ParserErrorType::PARSING_FAILED)) == "Parsing failed";
-    assert String(getParserErrorTypePrefix(ParserErrorType::RESERVED_TYPENAME)) == "Usage of reserved typename";
+    assert String(getParserErrorTypePrefix(ParserErrorType::NESTING_TOO_DEEP)) == "Nesting is too deep";
     return true;
 }
 
