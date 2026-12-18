@@ -6,12 +6,16 @@ The tests need no Spice compiler. A small Python script stands in for it and mis
 import argparse
 import contextlib
 import io
+import os
 import random
 import stat
 import sys
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS_DIR = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -37,6 +41,9 @@ if b"ASAN" in source:
     sys.exit(86)
 if b"ERROR" in source:
     sys.stderr.write("[Error|Parser] fuzz.spice:1:1: Parsing failed\\n")
+    sys.exit(1)
+if mode == "format" and b"TOKENS" in source:
+    sys.stdout.write("[Error|Compiler] Internal compiler error: the tokens changed\\n")
     sys.exit(1)
 if b"WEIRDEXIT" in source:
     sys.exit(7)
@@ -64,6 +71,34 @@ class MutationTest(unittest.TestCase):
         samples += [bytes(rng.randrange(256) for _ in range(200)) for _ in range(20)]
         for sample in samples:
             self.assertEqual(sample, b"".join(ff.tokenize(sample)))
+
+    def test_unterminated_block_comments_are_tokenized_in_linear_time(self):
+        data = b"/* " * 40000
+        started = time.monotonic()
+        tokens = ff.tokenize(data)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(data, b"".join(tokens))
+        self.assertEqual([b"/* " * 40000], tokens)  # The rest of the file is the comment
+
+    def test_significant_tokens(self):
+        same = ff.significant_tokens
+        self.assertEqual(same(b"int  x=1;\n"), same(b"int x=1; "))
+        self.assertEqual(same(b"// a   b\n"), same(b"//    a b\n"))
+        self.assertNotEqual(same(b'"a b"'), same(b'"ab"'))  # Whitespace in a literal is no layout
+        self.assertNotEqual(same(b"a b"), same(b"ab"))  # Merged tokens
+
+    def test_numbers_do_not_swallow_a_member_access(self):
+        self.assertEqual([b"1.5e10", b".", b"insert"], ff.tokenize(b"1.5e10.insert"))
+        self.assertEqual(ff.significant_tokens(b"309.insert(1)"), ff.significant_tokens(b"309 .insert(1)"))
+
+    def test_dictionary_and_mutants_do_not_depend_on_the_hash_seed_of_the_process(self):
+        script = ("import sys, random; sys.path.insert(0, %r); import fuzz_frontend as ff; "
+                  "seed = b' '.join(b'name%%d' %% i for i in range(500)); "
+                  "print(ff.build_dictionary(seed)[-200:]); "
+                  "print([ff.mutate(random.Random('1:%%d' %% i), [seed]).hex() for i in range(30)])" % str(TOOLS_DIR))
+        outputs = {subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True,
+                                  env={**os.environ, "PYTHONHASHSEED": str(hash_seed)}).stdout for hash_seed in (1, 2, 3)}
+        self.assertEqual(1, len(outputs))
 
     def test_mutants_are_reproducible_and_bounded(self):
         corpus = [b"f<int> main() { return 0; }\n", b"type S struct { int x }\n"]
@@ -130,6 +165,10 @@ class RunTest(unittest.TestCase):
         self.assertEqual("signal-11", self.signature("format", b"SEGV"))
         self.assertEqual("format-not-idempotent", self.signature("format", b"GROW"))
 
+    def test_format_target_finds_internal_error_on_stdout(self):
+        # The formatter prints its controlled internal errors to stdout and exits with 1
+        self.assertTrue(self.signature("format", b"TOKENS").startswith("internal-"))
+
     def test_format_target_token_check_is_optional(self):
         self.assertIsNone(self.signature("format", b"DROP drop_me"))
         self.assertEqual("format-changes-tokens", self.signature("format", b"DROP drop_me", check_tokens=True))
@@ -157,6 +196,17 @@ class RunTest(unittest.TestCase):
         for directory in out.iterdir():
             self.assertTrue((directory / "input.spice").is_file())
             self.assertIn("occurrences:", (directory / "info.txt").read_text())
+
+    def test_fuzz_saves_findings_before_minimizing(self):
+        seeds, out = self.tmp / "seeds", self.tmp / "out"
+        seeds.mkdir()
+        (seeds / "a.spice").write_bytes(b"f<int> main() { SEGV; }\n")
+        args = argparse.Namespace(compiler=self.compiler, target="parse", count=20, time_limit=0, jobs=2, seed=1, timeout=2,
+                                  seeds=[seeds], out=out, minimize=True, minimize_time=10, check_tokens=False)
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(ff, "minimize", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                ff.fuzz(args)
+        self.assertTrue(any((directory / "input.spice").is_file() for directory in out.iterdir()))
 
     def test_fuzz_without_findings_exits_0(self):
         seeds = self.tmp / "seeds"

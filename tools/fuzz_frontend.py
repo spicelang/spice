@@ -53,6 +53,7 @@ OK_EXIT_CODES = {0, 1}  # Success, and the error that ended the compilation (pri
 MINIMIZE_MAX_RUNS = 400
 
 # Output of a compiler that crashed in a controlled way, which is as much a finding as a crash. Matches the first line
+INTERNAL_ERROR_STDOUT = re.compile(r"^.*Internal compiler error.*$", re.IGNORECASE | re.MULTILINE)
 INTERNAL_ERROR = re.compile(
     r"^.*(SUMMARY: \w*Sanitizer|ERROR: \w*Sanitizer|Internal compiler error|Assertion .* failed|terminate called"
     r"|Stack dump|PLEASE submit a bug report).*$",
@@ -78,8 +79,8 @@ SPECIAL_BYTES = (b"\x00", b"\xff", b"\xc0\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\
                  b"\xef\xbb\xbf", b"\t", b"\x0b\x0c", b"\x7f", b"\xe2\x80\xae", b"\x01", b"\x1a")
 
 TOKEN = re.compile(
-    rb'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_][A-Za-z0-9_]*'
-    rb"|0[xXbBoO][0-9a-fA-F_]+|\d[\d_.]*[a-zA-Z]?|\s+|.",
+    rb'//[^\n]*|/\*(?:.*?\*/|.*)|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_][A-Za-z0-9_]*'
+    rb"|0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?[a-zA-Z]?|\s+|.",
     re.DOTALL,
 )
 IDENTIFIER = re.compile(rb"[A-Za-z_][A-Za-z0-9_]{0,40}")
@@ -197,7 +198,7 @@ class MutationContext:
 
 
 def build_dictionary(seed: bytes) -> list[bytes]:
-    identifiers = list({match for match in IDENTIFIER.findall(seed)})[:200]
+    identifiers = sorted(set(IDENTIFIER.findall(seed)))[:200]  # Sorted: the order of a set of bytes differs between processes
     return [word.encode() for word in KEYWORDS + OPERATORS + LITERALS] + identifiers
 
 
@@ -263,6 +264,10 @@ def classify_crash(result: RunResult) -> str | None:
     if result.exit_code is None:
         return "hang"
     match = INTERNAL_ERROR.search(result.error_output)
+    if match is None and result.exit_code != 0:
+        # The formatter prints its controlled internal errors (e.g. changed tokens) to stdout. The stdout of a successful run is
+        # the formatted source, which can quote anything
+        match = INTERNAL_ERROR_STDOUT.search(result.stdout.decode("utf-8", errors="replace"))
     if match:
         # The sanitizer summary names the kind and the function. Everything else is unstable between runs of the same finding
         summary = re.search(r"^.*SUMMARY: .*$", result.error_output, re.MULTILINE)
@@ -274,8 +279,12 @@ def classify_crash(result: RunResult) -> str | None:
     return None
 
 
-def strip_whitespace(data: bytes) -> bytes:
-    return re.sub(rb"\s+", b"", data)
+def significant_tokens(data: bytes) -> list[bytes]:
+    """The tokens without the whitespace between them. Whitespace in comments is normalized, since the formatter may reindent
+    them. Whitespace in literals is kept, so that a formatter that changes the text of a string is found, as well as one that
+    merges two tokens"""
+    tokens = [token for token in tokenize(data) if not token.isspace()]
+    return [b" ".join(token.split()) if token.startswith((b"//", b"/*")) else token for token in tokens]
 
 
 class Target:
@@ -328,7 +337,7 @@ class FormatTarget(Target):
             return "format-output-rejected", second
         if second.stdout != first.stdout:
             return "format-not-idempotent", second
-        if self.check_tokens and strip_whitespace(first.stdout) != strip_whitespace(data):
+        if self.check_tokens and significant_tokens(first.stdout) != significant_tokens(data):
             return "format-changes-tokens", first
         return None
 
@@ -428,7 +437,9 @@ def fuzz(args: argparse.Namespace) -> int:
     executed = 0
     started = time.monotonic()
 
-    def run_one(iteration: int) -> tuple[int, bytes, tuple[str, RunResult] | None]:
+    def run_one(iteration: int) -> tuple[int, bytes, tuple[str, RunResult] | None] | None:
+        if deadline and time.monotonic() > deadline:
+            return None  # Submitted before the time limit, but not started
         data = mutate(random.Random(f"{args.seed}:{iteration}"), corpus)
         return iteration, data, target.check(data)
 
@@ -441,7 +452,10 @@ def fuzz(args: argparse.Namespace) -> int:
             pending = [pool.submit(run_one, i) for i in batch]
             iteration += len(batch)
             for future in pending:
-                index, data, found = future.result()
+                outcome = future.result()
+                if outcome is None:
+                    continue
+                index, data, found = outcome
                 executed += 1
                 if found is None:
                     continue
@@ -451,6 +465,8 @@ def fuzz(args: argparse.Namespace) -> int:
                     continue
                 print(f"[mutant {index}] new finding: {signature}", flush=True)
                 findings[signature] = Finding(signature, index, data, result)
+                # Save right away, so that an interrupted campaign keeps its reproducers. The minimized input replaces it later
+                save_finding(args.out, target, findings[signature])
             if executed % 1000 < len(batch):
                 rate = executed / max(time.monotonic() - started, 1e-9)
                 print(f"  {executed} mutants, {rate:.0f}/s, {len(findings)} unique findings", flush=True)
