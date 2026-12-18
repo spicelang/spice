@@ -84,6 +84,14 @@ f<String> parseError(const string text) {
     return run.error();
 }
 
+f<String> repeatText(const string unit, unsigned int count) {
+    String text;
+    for unsigned int i = 0u; i < count; i++ {
+        text += unit;
+    }
+    return text;
+}
+
 // -------------------------------------------------- Structure --------------------------------------------------
 
 #[test]
@@ -453,6 +461,19 @@ f<bool> testParserDotOutputMatches() {
     assert dot.contains(" L1C1_EntryNode [color=\"lightgreen\",label=\"EntryNode\"];\n L1C1_MainFctDefNode [color=\"lightgreen\",label=\"MainFctDefNode\"];\n L1C1_EntryNode -> L1C1_MainFctDefNode;\n");
     assert dot.contains(" L2C13_AdditiveExprNode -> L2C17_MultiplicativeExprNode;\n");
     assert dot.contains(" L3C5_ReturnStmtNode -> L3C12_AtomicExprNode;\n");
+    return true;
+}
+
+#[test]
+f<bool> testParserDotOutputOfALongChainIsLinear() {
+    // The nodes of a chain start at the same location. The search of a free node id used to take quadratic time for them
+    ParseRun run = ParseRun(String("f<int> main() { x") + repeatText(".y", 20000u) + "; }", true);
+    assert run.ok();
+    const String dot = printAstDot(run.store, run.sourceManager, run.root);
+    assert dot.contains(" L1C17_PostfixUnaryExprNode [");
+    assert dot.contains(" L1C17_PostfixUnaryExprNode_2 [");
+    assert dot.contains(" L1C17_PostfixUnaryExprNode_20000 [");
+    assert !dot.contains(" L1C17_PostfixUnaryExprNode_20001 [");
     return true;
 }
 

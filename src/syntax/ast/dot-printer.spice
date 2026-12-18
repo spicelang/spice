@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/unordered-set";
 import "std/data/vector";
 import "std/type/type-conversion";
@@ -17,10 +18,24 @@ import "@/syntax/ast/ast-store";
  * Prints the AST as the body of a dot graph, in the format of the ASTVisualizer. The driver adds the preamble
  * (`digraph {`, `rankdir`, `label`) and the closing brace, like SourceFile.runASTVisualizer.
  */
+/**
+ * A node that waits for its turn, with the id of the dot node of its parent
+ */
+type PendingNode struct {
+    NodeId id
+    String parentNodeId
+}
+
+p PendingNode.ctor(NodeId id, const String& parentNodeId) {
+    this.id = id;
+    this.parentNodeId = parentNodeId;
+}
+
 public type AstDotPrinter struct {
     const AstStore* store
     const SourceManager* sourceManager
     UnorderedSet<String> usedNodeIds
+    UnorderedMap<String, unsigned long> nextSuffixes // The suffix to try first for a node id that is taken, per node id without suffix
     String dot
 }
 
@@ -29,17 +44,30 @@ public p AstDotPrinter.ctor(const AstStore* store, const SourceManager* sourceMa
     this.sourceManager = sourceManager;
 }
 
-p AstDotPrinter.printNode(NodeId id, const String& parentNodeId) {
+/**
+ * Print one node and the edge from its parent
+ *
+ * @param id Id of the node
+ * @param parentNodeId Id of the dot node of its parent, empty for the root
+ * @return Id of the dot node
+ */
+f<String> AstDotPrinter.printNode(NodeId id, const String& parentNodeId) {
     const const AstHeader* header = getHeader(*this.store, id);
     // The id is the location and the node name. Nodes of the same kind that start at the same location, e.g. `a.b().c`, get a
     // suffix that counts from 2
     const String name = String(getAstNodeKindName(header.kind));
     const String baseNodeId = formatLineAndColumn(*this.sourceManager, header.span) + "_" + name;
     String nodeId = baseNodeId;
-    unsigned long suffix = 2l;
-    while this.usedNodeIds.contains(nodeId) {
+    if this.usedNodeIds.contains(nodeId) {
+        // The suffixes below the remembered one are taken already. Counting from 2 each time would make a chain of n nested nodes
+        // that start at the same location (`a.a.a.a`, `a + a + a`) take n^2 steps
+        unsigned long suffix = this.nextSuffixes.contains(baseNodeId) ? this.nextSuffixes.get(baseNodeId) : 2l;
         nodeId = baseNodeId + "_" + toString(suffix);
-        suffix++;
+        while this.usedNodeIds.contains(nodeId) {
+            suffix++;
+            nodeId = baseNodeId + "_" + toString(suffix);
+        }
+        this.nextSuffixes.upsert(baseNodeId, suffix + 1l);
     }
     this.usedNodeIds.insert(nodeId);
     // Every line carries one leading space.
@@ -47,11 +75,27 @@ p AstDotPrinter.printNode(NodeId id, const String& parentNodeId) {
     if !parentNodeId.isEmpty() {
         this.dot += " " + parentNodeId + " -> " + nodeId + ";\n";
     }
-    // The children are visited in the order of `children` in the AST
+    return nodeId;
+}
+
+/**
+ * Print a tree in pre-order. The tree is walked with a stack of its own and not with recursion: the trees of left-recursive rules
+ * (`a.a.a.a`, `a + a + a`) are as deep as the chain is long, which would overflow the call stack for a long chain.
+ */
+p AstDotPrinter.printTree(NodeId root) {
+    Vector<PendingNode> pending;
+    pending.pushBack(PendingNode(root, String("")));
     Vector<NodeId> children;
-    collectChildren(*this.store, id, children);
-    foreach NodeId child : children {
-        this.printNode(child, nodeId);
+    while !pending.isEmpty() {
+        const PendingNode node = pending.get(pending.getSize() - 1l);
+        pending.popBack();
+        const String nodeId = this.printNode(node.id, node.parentNodeId);
+        // The children are visited in the order of `children` in the AST, so they go onto the stack in reverse order
+        children.clear();
+        collectChildren(*this.store, node.id, children);
+        for unsigned long i = children.getSize(); i > 0l; i-- {
+            pending.pushBack(PendingNode(children.get(i - 1l), nodeId));
+        }
     }
 }
 
@@ -63,6 +107,6 @@ p AstDotPrinter.printNode(NodeId id, const String& parentNodeId) {
  */
 public f<String> printAstDot(const AstStore& store, const SourceManager& sourceManager, NodeId root) {
     AstDotPrinter printer = AstDotPrinter(&store, &sourceManager);
-    printer.printNode(root, String(""));
+    printer.printTree(root);
     return printer.dot;
 }
