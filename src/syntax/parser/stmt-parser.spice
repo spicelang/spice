@@ -282,7 +282,13 @@ f<NodeId> StmtParser.parseElseStmt() {
     node.header.id = this.state.store.reserveNode();
     this.state.expect(TokenType::ELSE);
     if this.state.currentTokenIs(TokenType::IF) { // Else if
+        // The branches of a chain are nested in the tree: IF_STMT -> ELSE_STMT -> IF_STMT -> ..., so every branch is a level of
+        // the nesting limit. The stages after the parser walk the chain recursively (#2149)
+        if !this.state.enterNesting() {
+            return noNodeId(); // After an error the rules only unwind, the nodes are not used
+        }
         node.ifStmt = this.parseIfStmt();
+        this.state.leaveNesting();
     } else { // Else
         node.body = this.parseStmtLst();
     }

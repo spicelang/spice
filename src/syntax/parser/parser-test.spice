@@ -491,7 +491,7 @@ f<String> parseErrorOf(const String& text) {
 const unsigned int LEVELS_OF_BODY = 1u; // The function body takes the first level of the nesting limit
 
 f<String> nestingMessage() {
-    return String("Nesting is too deep: Expressions, blocks and types can be nested up to ") + toString(MAX_NESTING_DEPTH) + " levels deep";
+    return String("Nesting is too deep: Expressions, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + " levels deep";
 }
 
 f<bool> failsWithNesting(const String& text) {
@@ -524,10 +524,26 @@ f<bool> testParserRejectsNestingBeyondTheLimit() {
 }
 
 #[test]
+f<bool> testParserCountsElseIfBranchesAsNesting() {
+    // The function body takes one level, every branch of the chain one more, and the body of the last branch one for a moment
+    const unsigned int branches = MAX_NESTING_DEPTH - 2u;
+    ParseRun accepted = ParseRun(String("f<int> main() { if a { }") + repeatText(" else if a { }", branches) + " else { } }", true);
+    assert accepted.ok();
+    assert failsWithNesting(String("f<int> main() { if a { }") + repeatText(" else if a { }", branches + 1u) + " else { } }");
+    // The error is reported at the condition of the first branch that is too deep
+    const String error = parseErrorOf(String("f<int> main() {\nif a { }\n") + repeatText("else if a { }\n", branches + 1u));
+    assert error == String("[Error|Parser] ./source.spice:") + toString(3u + branches) + ":9: " + nestingMessage();
+    // Chains in the blocks of a chain count together
+    assert failsWithNesting(String("f<int> main() { ") + repeatText("if a { } else ", MAX_NESTING_DEPTH) + "{ }");
+    return true;
+}
+
+#[test]
 f<bool> testParserSurvivesDeepNesting() {
     // Far more levels than the stack could hold, the parser has to stop at the limit
     assert failsWithNesting(String("f<int> main() { ") + repeatText("{ ", 200000u));
     assert failsWithNesting(String("f<int> main() { int x = ") + repeatText("-", 200000u) + "1; }");
+    assert failsWithNesting(String("f<int> main() { if a { }") + repeatText(" else if a { }", 200000u) + " }"); // #2149
     assert failsWithNesting(String("f<int> main() { ") + repeatText("List<", 200000u) + "int" + repeatText(">", 200000u) + " x; }");
     return true;
 }

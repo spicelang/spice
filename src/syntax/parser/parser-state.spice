@@ -15,8 +15,8 @@ import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 
 /**
- * The maximum nesting of expressions, statement blocks and data types. The rules are recursive descent, so the nesting is as deep
- * as the call stack. A level of nested parentheses costs about 4 KB of stack. The main thread has 8 MB on Linux and macOS, but only
+ * The maximum nesting of expressions, statement blocks, data types and else-if branches. The rules are recursive descent, so the
+ * nesting is as deep as the call stack, and the stages after the parser walk the tree recursively as well. A level of nested parentheses costs about 4 KB of stack. The main thread has 8 MB on Linux and macOS, but only
  * 1 MB on Windows by default. On 1 MB, nested parentheses overflow the stack at about 260 levels, brackets at about 250, `sizeof`
  * and struct initializers at about 230. Blocks, types and prefix operators need much less per level. Real code nests far less. For
  * comparison, rustc limits the recursion to 128 levels, clang the nesting of brackets to 256.
@@ -123,7 +123,7 @@ public f<bool> ParserState.enterNesting() {
     }
     if this.nestingDepth >= MAX_NESTING_DEPTH {
         this.fail(ParserErrorType::NESTING_TOO_DEEP, this.stream.getToken().span,
-            String("Expressions, blocks and types can be nested up to ") + toString(MAX_NESTING_DEPTH) + String(" levels deep"));
+            String("Expressions, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + String(" levels deep"));
         return false;
     }
     this.nestingDepth++;
