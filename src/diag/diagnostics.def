@@ -20,6 +20,7 @@ INVALID_INT_LITERAL = Invalid integer literal
 INVALID_ATTR_VALUE_TYPE = Invalid attribute value type
 RESERVED_KEYWORD = Usage of reserved keyword
 RESERVED_TYPENAME = Usage of reserved typename
+NESTING_TOO_DEEP = Nesting is too deep
 
 [Semantic]
 enum = SemanticErrorType

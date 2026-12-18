@@ -16,7 +16,7 @@ public f<string> getLexerErrorTypePrefix(const LexerErrorType code) {
     }
 }
 
-// Parser: 9 code(s)
+// Parser: 10 code(s)
 public type ParserErrorType enum {
     PARSING_FAILED,
     NUMBER_OUT_OF_RANGE,
@@ -26,7 +26,8 @@ public type ParserErrorType enum {
     INVALID_INT_LITERAL,
     INVALID_ATTR_VALUE_TYPE,
     RESERVED_KEYWORD,
-    RESERVED_TYPENAME
+    RESERVED_TYPENAME,
+    NESTING_TOO_DEEP
 }
 
 // Text before the message of a diagnostic with a code of ParserErrorType
@@ -41,6 +42,7 @@ public f<string> getParserErrorTypePrefix(const ParserErrorType code) {
         case ParserErrorType::INVALID_ATTR_VALUE_TYPE: { return "Invalid attribute value type"; }
         case ParserErrorType::RESERVED_KEYWORD: { return "Usage of reserved keyword"; }
         case ParserErrorType::RESERVED_TYPENAME: { return "Usage of reserved typename"; }
+        case ParserErrorType::NESTING_TOO_DEEP: { return "Nesting is too deep"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

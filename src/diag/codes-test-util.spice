@@ -13,7 +13,7 @@ public f<unsigned int> getLexerErrorTypeCount() {
 
 // Number of codes of ParserErrorType
 public f<unsigned int> getParserErrorTypeCount() {
-    return 9u;
+    return 10u;
 }
 
 // Number of codes of SemanticErrorType

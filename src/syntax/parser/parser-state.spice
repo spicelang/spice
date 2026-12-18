@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -12,6 +13,14 @@ import "@/source/span";
 import "@/syntax/ast/ast-store";
 import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
+
+/**
+ * The maximum nesting of expressions, statement blocks and data types. The rules are recursive descent, so the nesting is as deep
+ * as the call stack. A level of nested parentheses costs about 4 KB of stack, and the stack of the main thread can be as small as
+ * 1 MB (Windows), so a deeper nesting would crash the compiler instead of reporting an error. Real code nests far less. For
+ * comparison, rustc limits the recursion to 128 levels, clang the nesting of brackets to 256.
+ */
+public const unsigned int MAX_NESTING_DEPTH = 128u;
 
 /**
  * The state that all parser structs share: the token cursor with the splitting of `>>` and `<<`, the AstStore that receives the
@@ -37,6 +46,7 @@ public type ParserState struct {
     public bool pendingLess = false // A `<<` was split by the operator name parsing, the second `<` is still to be consumed
     public unsigned int pendingGreaters = 0u // A `>>` was split by consumeGenericClose, the second `>` is still to be consumed
     public bool isParsingFieldType = false // Data types are parsed for a struct or union field
+    unsigned int nestingDepth = 0u // Levels of nested expressions, statement blocks and data types that the rules are in
 }
 
 /**
@@ -97,6 +107,33 @@ public p ParserState.expect(TokenType tokenType) {
         return;
     }
     this.advance();
+}
+
+/**
+ * Enter one level of nesting. A rule, that can call itself through the rules of its operands, brackets or blocks, calls this before
+ * the recursion and `leaveNesting` behind it, so that a deeply nested input is an error and not a stack overflow.
+ *
+ * @return False if the nesting is too deep or the parse failed already. The error is reported and the rule has to return at once
+ * without calling `leaveNesting`. True if the rule may go on
+ */
+public f<bool> ParserState.enterNesting() {
+    if this.failed {
+        return false;
+    }
+    if this.nestingDepth >= MAX_NESTING_DEPTH {
+        this.fail(ParserErrorType::NESTING_TOO_DEEP, this.stream.getToken().span,
+            String("Expressions, blocks and types can be nested up to ") + toString(MAX_NESTING_DEPTH) + String(" levels deep"));
+        return false;
+    }
+    this.nestingDepth++;
+    return true;
+}
+
+/**
+ * Leave the level that the last successful `enterNesting` entered
+ */
+public p ParserState.leaveNesting() {
+    this.nestingDepth--;
 }
 
 /**

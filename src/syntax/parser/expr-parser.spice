@@ -66,9 +66,16 @@ public p ExprParser.ctor(ParserState* state, Lookahead* lookahead, LiteralChecke
  * @return Expression node
  */
 public f<NodeId> ExprParser.parseAssignExpr() {
-    if this.state.failed {
+    // Every nesting of expressions (parentheses, brackets, arguments, ...) and the right-hand side of an assignment come through here
+    if !this.state.enterNesting() {
         return noNodeId(); // After an error the rules only unwind, the nodes are not used
     }
+    const NodeId expr = this.parseAssignExprAtThisLevel();
+    this.state.leaveNesting();
+    return expr;
+}
+
+f<NodeId> ExprParser.parseAssignExprAtThisLevel() {
     const unsigned int start = this.state.startOffset();
     const NodeId lhs = this.parseTernaryExpr();
 
@@ -345,7 +352,11 @@ f<NodeId> ExprParser.parsePrefixUnaryExpr() {
         case TokenType::MUL: { node.op = PrefixUnaryOp::OP_DEREFERENCE; }
         case TokenType::BITWISE_AND: { node.op = PrefixUnaryOp::OP_ADDRESS_OF; }
     }
+    if !this.state.enterNesting() {
+        return noNodeId();
+    }
     node.operand = this.parsePrefixUnaryExpr();
+    this.state.leaveNesting();
     return this.state.store.addPrefixUnaryExpr(node, this.state.finishSpan(start));
 }
 
