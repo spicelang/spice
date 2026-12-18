@@ -17,18 +17,28 @@ is saved to the output directory (default ``build/fuzz``) as ``<target>-<signatu
 has the command, the exit code and the output. With ``--minimize``, the input is reduced first, as long as it still shows
 the same finding. All runs are reproducible: mutant ``i`` of a run only depends on ``--seed`` and ``i``.
 
+With ``--mode stress``, the fuzzer does not mutate the seeds. It generates programs, that scale with a size n (n nested
+parentheses, a chain of n member accesses, n statements, ...), and runs them with growing n. Mutations rarely find the bugs
+that only show at a large size: a crash on deep nesting (stack overflow of a recursive rule or tree walk) and a runtime that
+grows faster than linear with the size of the input (quadratic search, copy or lookup). A finding of the stress mode is
+a crash or hang at some size (reduced to the smallest size that crashes), or a time that grows with an exponent above
+``--stress-exponent``. The timings are only reliable on an idle machine, so a growth is measured again alone before it is reported.
+
 The exit code is 1 if there are findings, otherwise 0.
 
 Usage:
     python test/run-tests.py --instrument asan   # Optional: builds the compiler with ASAN to build/test-tmp/compiler/
     python tools/fuzz_frontend.py --compiler build/spice [--target parse|format] [--count N | --time-limit SECONDS]
                                   [--jobs N] [--seed N] [--minimize] [--check-tokens] [--seeds DIR...] [--out DIR]
+    python tools/fuzz_frontend.py --compiler build/spice --mode stress [--target parse|format] [--shapes NAME...]
+                                  [--stress-max-size N] [--stress-exponent X] [--timeout SECONDS]
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import os
 import random
 import re
@@ -38,6 +48,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from typing import Callable
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -301,6 +312,10 @@ class Target:
         self.check_tokens = check_tokens
         self.env = make_environment()
 
+    def command(self) -> list[str]:
+        """The command line of a run, as shown in the report of a finding"""
+        raise NotImplementedError
+
     def check(self, data: bytes) -> tuple[str, RunResult] | None:
         """Run the target on the input. Returns the signature of the finding and the run that shows it, or None"""
         raise NotImplementedError
@@ -309,11 +324,13 @@ class Target:
 class ParseTarget(Target):
     name = "parse"
 
+    def command(self) -> list[str]:
+        return [str(self.compiler), "build", "fuzz.spice", "--dump-ast", "--abort-after-dump"]
+
     def check(self, data: bytes) -> tuple[str, RunResult] | None:
         with tempfile.TemporaryDirectory(prefix="spice-fuzz-") as work_dir:
             (Path(work_dir) / "fuzz.spice").write_bytes(data)
-            command = [str(self.compiler), "build", "fuzz.spice", "--dump-ast", "--abort-after-dump"]
-            result = run_process(command, Path(work_dir), None, self.timeout, self.env)
+            result = run_process(self.command(), Path(work_dir), None, self.timeout, self.env)
         signature = classify_crash(result)
         return (signature, result) if signature else None
 
@@ -321,9 +338,11 @@ class ParseTarget(Target):
 class FormatTarget(Target):
     name = "format"
 
+    def command(self) -> list[str]:
+        return [str(self.compiler), "format", "--stdout", "-"]
+
     def format(self, data: bytes) -> RunResult:
-        command = [str(self.compiler), "format", "--stdout", "-"]
-        return run_process(command, Path(tempfile.gettempdir()), data, self.timeout, self.env)
+        return run_process(self.command(), Path(tempfile.gettempdir()), data, self.timeout, self.env)
 
     def check(self, data: bytes) -> tuple[str, RunResult] | None:
         first = self.format(data)
@@ -405,6 +424,7 @@ class Finding:
     data: bytes
     result: RunResult
     count: int = 1
+    note: str = ""  # What the finding shows, if the output of the compiler does not tell
 
 
 def slugify(signature: str) -> str:
@@ -420,9 +440,208 @@ def save_finding(out_dir: Path, target: Target, finding: Finding) -> Path:
     exit_code = "timeout" if finding.result.exit_code is None else finding.result.exit_code
     output = finding.result.output
     info = (f"signature: {finding.signature}\nmutant: {finding.iteration}\ncommand: {command}\nexit code: {exit_code}\n"
-            f"occurrences: {finding.count}\n\n{output[:20000]}\n")
+            f"occurrences: {finding.count}\n" + (f"{finding.note}\n" if finding.note else "") + f"\n{output[:20000]}\n")
     (directory / "info.txt").write_text(info, encoding="utf-8")
     return directory
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Stress mode: programs that scale with a size
+# ---------------------------------------------------------------------------------------------------------------------
+
+STRESS_FACTOR = 4  # Growth of the size from one run to the next. A quadratic time is 16 times longer, a linear one 4 times
+STRESS_BASELINE_RUNS = 3  # Runs of a tiny program, for the time that does not depend on the size (startup, reading the std)
+STRESS_CONFIRM_RUNS = 3  # Runs of each of the two sizes of a suspicious growth, the fastest counts
+BISECT_MAX_RUNS = 12  # Runs for the search of the smallest size of a crash
+
+
+@dataclass(frozen=True)
+class Shape:
+    """A family of programs of a size n: n levels of nesting, n elements of a chain or a list, n bytes of a literal"""
+
+    name: str
+    build: Callable[[int], bytes]
+
+
+def in_main(body: bytes) -> bytes:
+    return b"f<int> main() {\n    " + body + b"\n}\n"
+
+
+SHAPES = (
+    # Nesting. Every construct, that has a rule of its own that calls itself, can overflow the stack on its own
+    Shape("paren", lambda n: in_main(b"int x = " + b"(" * n + b"1" + b")" * n + b";")),
+    Shape("prefix-not", lambda n: in_main(b"bool x = " + b"! " * n + b"true;")),
+    Shape("prefix-neg", lambda n: in_main(b"int x = " + b"- " * n + b"1;")),
+    Shape("deref", lambda n: in_main(b"int x = " + b"*" * n + b"ptr;")),
+    Shape("cast", lambda n: in_main(b"int x = " + b"cast<int>(" * n + b"1" + b")" * n + b";")),
+    Shape("call", lambda n: in_main(b"int x = " + b"foo(" * n + b"1" + b")" * n + b";")),
+    Shape("index", lambda n: in_main(b"int x = " + b"a[" * n + b"1" + b"]" * n + b";")),
+    Shape("ternary", lambda n: in_main(b"int x = " + b"a ? (" * n + b"1" + b") : 2" * n + b";")),
+    Shape("sizeof", lambda n: in_main(b"int x = " + b"sizeof(" * n + b"1" + b")" * n + b";")),
+    Shape("lambda", lambda n: in_main(b"x = " + b"f<int>() { return " * n + b"1;" + b" };" * n)),
+    Shape("struct-init", lambda n: in_main(b"x = " + b"S { " * n + b"1" + b" }" * n + b";")),
+    Shape("array-lit", lambda n: in_main(b"int[3] x = " + b"[" * n + b"1" + b"]" * n + b";")),
+    Shape("blocks", lambda n: in_main(b"{ " * n + b"} " * n)),
+    Shape("if-blocks", lambda n: in_main(b"if x { " * n + b"} " * n)),
+    Shape("while-blocks", lambda n: in_main(b"while x { " * n + b"} " * n)),
+    Shape("else-if", lambda n: in_main(b"if x { }\n" + b"else if x { }\n" * n)),
+    Shape("generics", lambda n: in_main(b"List<" * n + b"int" + b">" * n + b" x;")),
+    Shape("pointers", lambda n: in_main(b"int" + b"*" * n + b" x;")),
+    # Chains and lists of a size. These are no nesting, but the tree gets as deep as the chain is long, or the lists are long. One
+    # element per line, so that a cost per column does not hide the other costs. That one has a shape of its own: long-line
+    Shape("member", lambda n: in_main(b"x = a" + b"\n.a" * n + b";")),
+    Shape("additive", lambda n: in_main(b"int x = 1" + b"\n+ 1" * n + b";")),
+    Shape("logical-and", lambda n: in_main(b"bool x = a" + b"\n&& a" * n + b";")),
+    Shape("assign", lambda n: in_main(b"a =\n" * n + b"1;")),
+    Shape("call-chain", lambda n: in_main(b"a" + b"\n()" * n + b";")),
+    Shape("index-chain", lambda n: in_main(b"a" + b"\n[0]" * n + b";")),
+    Shape("statements", lambda n: in_main(b"x = 1;\n" * n)),
+    Shape("arguments", lambda n: in_main(b"foo(" + b"1,\n" * n + b"1);")),
+    Shape("array-elems", lambda n: in_main(b"int[3] a = [" + b"1,\n" * n + b"1];")),
+    Shape("params", lambda n: b"f<int> g(" + b"int a,\n" * n + b"int b) {}\n"),
+    Shape("fields", lambda n: b"type S struct {\n" + b"    int a\n" * n + b"}\n"),
+    Shape("enum-items", lambda n: b"type E enum { " + b"A,\n" * n + b"B }\n"),
+    Shape("functions", lambda n: b"f<int> g() {}\n" * n),
+    Shape("constants", lambda n: b"const int A = 1;\n" * n),
+    Shape("switch-cases", lambda n: in_main(b"switch x {\n" + b"    case 1: { }\n" * n + b"}")),
+    # Long tokens and lines
+    Shape("long-string", lambda n: in_main(b'string s = "' + b"a" * n + b'";')),
+    Shape("long-identifier", lambda n: in_main(b"int " + b"a" * n + b" = 1;")),
+    Shape("long-comment", lambda n: in_main(b"/* " + b"x " * n + b"*/")),
+    Shape("newlines", lambda n: in_main(b"\n" * n + b"int x = 1;")),
+    Shape("long-line", lambda n: in_main(b"x = 1; " * n)),
+)
+SHAPE_NAMES = [shape.name for shape in SHAPES]
+
+# A run of a program and its duration: what the target found (None if the compiler behaved well) and the seconds
+Measure = Callable[[bytes], "tuple[tuple[str, RunResult] | None, float]"]
+
+
+def timed_check(target: Target) -> Measure:
+    def measure(data: bytes) -> tuple[tuple[str, RunResult] | None, float]:
+        started = time.monotonic()
+        found = target.check(data)
+        return found, time.monotonic() - started
+
+    return measure
+
+
+def stress_sizes(start: int, max_size: int) -> list[int]:
+    sizes = []
+    size = start
+    while size <= max_size:
+        sizes.append(size)
+        size *= STRESS_FACTOR
+    return sizes
+
+
+def growth_exponent(small_time: float, large_time: float, small_size: int, large_size: int) -> float:
+    """The exponent k of time ~ size^k between two runs: 1 is linear, 2 quadratic"""
+    return math.log(large_time / small_time) / math.log(large_size / small_size)
+
+
+def measure_baseline(shape: Shape, measure: Measure) -> float:
+    return min(measure(shape.build(1))[1] for _ in range(STRESS_BASELINE_RUNS))
+
+
+@dataclass
+class ShapeScan:
+    shape: Shape
+    finding: Finding | None = None  # A crash or hang
+    growth: tuple[int, int] | None = None  # The two sizes of a suspicious growth of the time, that has to be confirmed
+    largest: int = 0  # The largest size that ran well
+    largest_time: float = 0.0
+
+
+def reduce_crash(shape: Shape, measure: Measure, ok_size: int, bad_size: int, found: tuple[str, RunResult]) -> Finding:
+    """Search the smallest size, between a size that ran well and one that crashed, that still shows the finding"""
+    signature, result = found
+    data = shape.build(bad_size)
+    runs = 0
+    while bad_size - ok_size > 1 and runs < BISECT_MAX_RUNS and signature != "hang":  # A hang takes the whole timeout per run
+        middle = (ok_size + bad_size) // 2
+        candidate = shape.build(middle)
+        again, _ = measure(candidate)
+        runs += 1
+        if again is not None and again[0] == signature:
+            bad_size, data, result = middle, candidate, again[1]
+        else:
+            ok_size = middle
+    note = f"shape: {shape.name}\nsize: {bad_size} (no finding with {ok_size})"
+    return Finding(f"stress-{shape.name}-{signature}", bad_size, data, result, note=note)
+
+
+def scan_shape(shape: Shape, measure: Measure, args: argparse.Namespace) -> ShapeScan:
+    """Run the shape with growing sizes. Stops at the first crash, or the first pair of runs, where the time grows too fast"""
+    scan = ShapeScan(shape)
+    baseline = measure_baseline(shape, measure)
+    previous: tuple[int, float] | None = None  # The size and the time above the baseline of the run before
+    for size in stress_sizes(args.stress_start, args.stress_max_size):
+        data = shape.build(size)
+        if len(data) > MAX_INPUT_SIZE:
+            break
+        found, elapsed = measure(data)
+        if found is not None:
+            scan.finding = reduce_crash(shape, measure, previous[0] if previous else 0, size, found)
+            return scan
+        scan.largest, scan.largest_time = size, elapsed
+        excess = max(elapsed - baseline, 1e-6)
+        # Only a run above the noise is the base of a comparison
+        if previous and previous[1] >= args.stress_min_time:
+            if growth_exponent(previous[1], excess, previous[0], size) > args.stress_exponent:
+                scan.growth = (previous[0], size)
+                return scan
+        previous = (size, excess)
+    return scan
+
+
+def confirm_growth(shape: Shape, measure: Measure, sizes: tuple[int, int], args: argparse.Namespace) -> tuple[float, float, float] | None:
+    """Time the two sizes of a suspicious growth again, one after the other and without other runs in parallel. Returns the
+    exponent and the times above the baseline, if the growth is real"""
+    baseline = measure_baseline(shape, measure)
+    small, large = (max(min(measure(shape.build(size))[1] for _ in range(STRESS_CONFIRM_RUNS)) - baseline, 1e-6) for size in sizes)
+    exponent = growth_exponent(small, large, *sizes)
+    # The small run has to be above the noise, otherwise the ratio is meaningless
+    if small >= args.stress_min_time / 2 and exponent > args.stress_exponent:
+        return exponent, small, large
+    return None
+
+
+def stress(args: argparse.Namespace) -> int:
+    target = TARGETS[args.target](args.compiler, args.timeout, False)
+    shapes = [shape for shape in SHAPES if not args.shapes or shape.name in args.shapes]
+    measure = timed_check(target)
+    print(f"Stress test of '{target.name}' with {args.compiler}: {len(shapes)} shapes, sizes {args.stress_start} to "
+          f"{args.stress_max_size} (x{STRESS_FACTOR}), {args.jobs} jobs", flush=True)
+    if args.jobs > 1:
+        print("  The runs share the machine, a growth of the time is measured again alone before it is reported", flush=True)
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        scans = list(pool.map(lambda shape: scan_shape(shape, measure, args), shapes))
+
+    findings = []
+    for scan in scans:
+        shape = scan.shape
+        if scan.growth:
+            confirmed = confirm_growth(shape, measure, scan.growth, args)
+            if confirmed:
+                exponent, small, large = confirmed
+                size = scan.growth[1]
+                note = (f"shape: {shape.name}\nsize: {size}\ntime grows like size^{exponent:.1f}: {small:.2f} s at {scan.growth[0]}, "
+                        f"{large:.2f} s at {size} (times above those of a tiny program)")
+                result = RunResult(target.command(), 0)
+                scan.finding = Finding(f"stress-{shape.name}-superlinear-time", size, shape.build(size), result, note=note)
+        if scan.finding:
+            findings.append(scan.finding)
+            save_finding(args.out, target, scan.finding)
+            what = scan.finding.note.splitlines()[-1] if "superlinear" in scan.finding.signature else \
+                f"{scan.finding.signature.removeprefix(f'stress-{shape.name}-')} at size {scan.finding.iteration}"
+            print(f"  {shape.name:16} FINDING  {what}", flush=True)
+        else:
+            print(f"  {shape.name:16} ok       size {scan.largest}: {scan.largest_time:.2f} s", flush=True)
+
+    print(f"Done: {len(shapes)} shapes, {len(findings)} findings" + (f", saved to {args.out}" if findings else ""))
+    return 1 if findings else 0
 
 
 def fuzz(args: argparse.Namespace) -> int:
@@ -494,6 +713,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Mutation fuzzer for the front end and the formatter of the Spice compiler.")
     parser.add_argument("--compiler", type=Path, default=ROOT_DIR / "build" / f"spice{EXE_SUFFIX}",
                         help="Compiler under test (default: build/spice)")
+    parser.add_argument("--mode", choices=("mutate", "stress"), default="mutate",
+                        help="mutate: mutants of the seeds. stress: programs of growing size, for crashes on deep nesting and for "
+                             "a runtime that grows faster than linear (default: mutate)")
     parser.add_argument("--target", choices=sorted(TARGETS), default="parse", help="What to fuzz (default: parse)")
     parser.add_argument("--count", type=int, default=0, help="Number of mutants (default: 1000, or unlimited with --time-limit)")
     parser.add_argument("--time-limit", type=float, default=0, help="Stop after this many seconds")
@@ -507,7 +729,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--minimize-time", type=float, default=60, help="Seconds per finding for --minimize (default: 60)")
     parser.add_argument("--check-tokens", action="store_true",
                         help="format target: also report a formatter that changes anything but whitespace")
+    stress_group = parser.add_argument_group("stress mode")
+    stress_group.add_argument("--shapes", nargs="+", metavar="NAME", default=[], help="Only these shapes (default: all). One of: " + ", ".join(SHAPE_NAMES))
+    stress_group.add_argument("--stress-start", type=int, default=64, help="The first size (default: 64)")
+    stress_group.add_argument("--stress-max-size", type=int, default=100000,
+                              help="The largest size. Inputs over 1 MiB are not run (default: 100000)")
+    stress_group.add_argument("--stress-exponent", type=float, default=1.5,
+                              help="Report a time that grows like size^k with a k above this: 1 is linear, 2 quadratic (default: 1.5)")
+    stress_group.add_argument("--stress-min-time", type=float, default=0.05,
+                              help="Seconds above the time of a tiny program, from which a run is compared (default: 0.05)")
     args = parser.parse_args(argv)
+    unknown = [name for name in args.shapes if name not in SHAPE_NAMES]
+    if unknown:
+        parser.error(f"unknown shape: {', '.join(unknown)} (one of: {', '.join(SHAPE_NAMES)})")
     if not args.compiler.is_file():
         parser.error(f"compiler not found: {args.compiler} (build it with 'python build.py' or pass --compiler)")
     args.compiler = args.compiler.resolve()
@@ -515,5 +749,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    return stress(args) if args.mode == "stress" else fuzz(args)
+
+
 if __name__ == "__main__":
-    sys.exit(fuzz(parse_args(sys.argv[1:])))
+    sys.exit(main(sys.argv[1:]))
