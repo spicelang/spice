@@ -291,7 +291,7 @@ class StressTest(unittest.TestCase):
 
     def test_the_shapes_cover_nesting_chains_and_long_tokens(self):
         names = set(ff.SHAPE_NAMES)
-        self.assertTrue({"paren", "blocks", "generics", "else-if", "member", "additive", "statements", "long-string", "long-line"} <= names)
+        self.assertLessEqual({"paren", "blocks", "generics", "else-if", "member", "additive", "statements", "long-string", "long-line"}, names)
         self.assertEqual(b"(((1)))", ff.SHAPES[ff.SHAPE_NAMES.index("paren")].build(3)[len(b"f<int> main() {\n    int x = "):][:7])
 
     def test_sizes_grow_by_the_factor(self):
