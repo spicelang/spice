@@ -11,9 +11,16 @@
 // handles, that the child inherits, are listed explicitly (PROC_THREAD_ATTRIBUTE_HANDLE_LIST). Otherwise, a child, that is
 // spawned at the same time by another thread, would inherit the write end of the pipe as well and keep it open, so that
 // reading the output would only end when that other child terminates.
+//
+// A batch file (.bat, .cmd) is no program of its own: Windows runs it with cmd.exe, which splits the command line by its own
+// rules. It knows no backslash escapes, expands variables like %PATH% even inside quotes and treats characters like & and |
+// as operators outside of quotes, so an argument, that is quoted for a CRT, could run further commands. A batch file is
+// therefore run via an explicit cmd.exe command line, with each argument quoted the way cmd.exe understands it. Arguments,
+// that cannot be passed to cmd.exe as they are (with ", % or a line break), are refused (see canPassArgumentsVerbatim).
 
 // Std imports
 import "std/data/vector";
+import "std/text/format";
 
 // Win32 structs (x64 layout)
 type SecurityAttributes struct {
@@ -69,9 +76,12 @@ ext f<int> ReadFile(unsigned long /*file*/, byte* /*buffer*/, unsigned int /*toR
 ext f<unsigned int> WaitForSingleObject(unsigned long /*handle*/, unsigned int /*milliseconds*/);
 ext f<int> GetExitCodeProcess(unsigned long /*process*/, unsigned int* /*exitCode*/);
 ext f<int> CloseHandle(unsigned long /*handle*/);
+ext f<unsigned int> GetSystemDirectoryA(byte* /*buffer*/, unsigned int /*size*/);
 
 // Exit code, that signals, that the process could not be started
 public const int PROCESS_SPAWN_FAILED = -1;
+
+const unsigned int MAX_PATH_LENGTH = 260u; // MAX_PATH
 
 const int P_WAIT = 0;
 const unsigned int PIPE_SIZE = 65536u;
@@ -88,6 +98,30 @@ const unsigned int INFINITE = 4294967295u; // 0xFFFFFFFF
 const unsigned int WAIT_FAILED = 4294967295u; // 0xFFFFFFFF
 
 /**
+ * Check if the arguments reach the program as they are. They do for programs, but not for a batch file, if they contain a
+ * character, that cmd.exe interprets even inside quotes: a quote ends the quotes, % expands a variable and a line break ends
+ * the command. The path of a batch file is passed to cmd.exe as well, so the same applies to it.
+ *
+ * @param program Path of the program
+ * @param args Arguments for the program (without the program itself)
+ * @return Whether the arguments can be passed to the program as they are
+ */
+public f<bool> canPassArgumentsVerbatim(const String& program, const Vector<String>& args) {
+    if !isBatchFile(program) {
+        return true;
+    }
+    if !canPassToCmd(program) {
+        return false;
+    }
+    foreach const String& arg : args {
+        if !canPassToCmd(arg) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Spawn a program, wait for it to terminate and optionally capture its output.
  *
  * @param program Name or path of the program
@@ -100,12 +134,25 @@ const unsigned int WAIT_FAILED = 4294967295u; // 0xFFFFFFFF
  */
 public f<int> spawnProcessAndWait(const String& program, const Vector<String>& args, bool captureOutput, bool includeStdErr, String& output, int& termSignal) {
     termSignal = 0;
+    // A batch file runs with cmd.exe, so the command line has to be one, that cmd.exe splits into the original arguments
+    if !canPassArgumentsVerbatim(program, args) {
+        return PROCESS_SPAWN_FAILED;
+    }
+    String spawnPath = program;
     // Assemble the null-terminated argument vector of quoted arguments. The quoted strings have to outlive the spawn call
     Vector<String> quotedArgs;
-    quotedArgs.reserve(args.getSize() + 1l);
-    quotedArgs.pushBack(quoteArgument(program));
-    foreach const String& arg : args {
-        quotedArgs.pushBack(quoteArgument(arg));
+    if isBatchFile(program) {
+        spawnPath = getCmdPath();
+        if spawnPath.isEmpty() {
+            return PROCESS_SPAWN_FAILED;
+        }
+        quotedArgs = buildBatchCommandLine(spawnPath, program, args);
+    } else {
+        quotedArgs.reserve(args.getSize() + 1l);
+        quotedArgs.pushBack(quoteArgument(program));
+        foreach const String& arg : args {
+            quotedArgs.pushBack(quoteArgument(arg));
+        }
     }
     Vector<string> argv;
     argv.reserve(quotedArgs.getSize() + 1l);
@@ -123,7 +170,7 @@ public f<int> spawnProcessAndWait(const String& program, const Vector<String>& a
     if !captureOutput {
         long exitCode;
         unsafe {
-            exitCode = _spawnvp(P_WAIT, program.getRaw(), argv.getDataPtr());
+            exitCode = _spawnvp(P_WAIT, spawnPath.getRaw(), argv.getDataPtr());
         }
         return exitCode == -1l ? PROCESS_SPAWN_FAILED : cast<int>(exitCode);
     }
@@ -324,4 +371,112 @@ f<String> quoteArgument(const String& arg) {
     }
     quoted += '"';
     return quoted;
+}
+
+/**
+ * Check if the given path of a program is the one of a batch file, that Windows runs with cmd.exe
+ *
+ * @param program Path of the program
+ * @return Batch file or not
+ */
+f<bool> isBatchFile(const String& program) {
+    // Windows ignores trailing dots and spaces of a file name, so 'run.bat.' runs 'run.bat' as well
+    unsigned long end = program.getLength();
+    while end > 0ul && (program[end - 1ul] == '.' || program[end - 1ul] == ' ') {
+        end--;
+    }
+    if end < 4ul {
+        return false;
+    }
+    const String extension = toLower(program.getSubstring(end - 4ul, 4l));
+    return extension == ".bat" || extension == ".cmd";
+}
+
+/**
+ * Check if an argument can be passed to cmd.exe as it is: it must not contain a quote, which would end the quotes around it, a
+ * %, which would expand a variable even inside quotes, or a line break, which would end the command
+ *
+ * @param arg Argument to check
+ * @return Whether the argument can be passed to cmd.exe
+ */
+f<bool> canPassToCmd(const String& arg) {
+    for unsigned long i = 0l; i < arg.getLength(); i++ {
+        const char c = arg[i];
+        if c == '"' || c == '%' || c == '\r' || c == '\n' {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Get the path of cmd.exe in the system directory. The path is not taken from the COMSPEC env var or the PATH, so that no
+ * other program can take its place
+ *
+ * @return Path of cmd.exe, or an empty string if the system directory is unknown
+ */
+f<String> getCmdPath() {
+    byte[260] buffer;
+    unsigned int length = 0u;
+    unsafe {
+        length = GetSystemDirectoryA(cast<byte*>(&buffer), MAX_PATH_LENGTH);
+    }
+    result = String();
+    if length == 0u || length >= MAX_PATH_LENGTH {
+        return result;
+    }
+    for unsigned int i = 0u; i < length; i++ {
+        result += cast<char>(buffer[i]);
+    }
+    result += "\\cmd.exe";
+}
+
+/**
+ * Build the command line, that runs a batch file with cmd.exe: cmd.exe /e:ON /v:OFF /d /c ""<batch file>" <args>". /d skips
+ * the AutoRun commands of the registry and /v:OFF turns the delayed expansion of variables like !PATH! off. /c strips the
+ * first and the last quote of the command, so the command is wrapped in one more pair of quotes. The batch file and the
+ * arguments have to pass canPassToCmd.
+ *
+ * @param cmdPath Path of cmd.exe
+ * @param batchFile Path of the batch file
+ * @param args Arguments for the batch file
+ * @return The parts of the command line, that are joined with spaces
+ */
+f<Vector<String>> buildBatchCommandLine(const String& cmdPath, const String& batchFile, const Vector<String>& args) {
+    result = Vector<String>();
+    result.pushBack(quoteArgument(cmdPath));
+    result.pushBack(String("/e:ON"));
+    result.pushBack(String("/v:OFF"));
+    result.pushBack(String("/d"));
+    result.pushBack(String("/c"));
+    String command = String("\"\"");
+    command += batchFile;
+    command += '"';
+    foreach const String& arg : args {
+        command += ' ';
+        command += quoteBatchArgument(arg);
+    }
+    command += '"';
+    result.pushBack(command);
+}
+
+/**
+ * Quote an argument for a batch file. cmd.exe knows no escapes, but treats the characters between quotes literally, so an
+ * argument with a space, an operator (& | < > ( ) ^) or a separator (, ; =) of cmd.exe is wrapped in quotes. Others are kept
+ * as they are, like quoteArgument does it. The argument has to pass canPassToCmd.
+ *
+ * @param arg Argument to quote
+ * @return Quoted argument
+ */
+f<String> quoteBatchArgument(const String& arg) {
+    bool needsQuotes = arg.isEmpty();
+    for unsigned long i = 0l; i < arg.getLength() && !needsQuotes; i++ {
+        const char c = arg[i];
+        needsQuotes = c == ' ' || c == '\t' || c == '&' || c == '|' || c == '<' || c == '>' || c == '(' || c == ')' || c == '^' ||
+            c == ',' || c == ';' || c == '=';
+    }
+    if !needsQuotes {
+        return arg;
+    }
+    return "\"" + arg + "\"";
 }

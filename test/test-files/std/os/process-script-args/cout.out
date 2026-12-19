@@ -1,0 +1,16 @@
+exit=0
+1=plain
+2=with space
+3=a&echo INJECTED
+4=
+5=x|y<z>w
+6=C:\dir with space\
+7=a,b;c=d
+8=^(caret)!
+exit=0
+1="&echo INJECTED
+exit=0
+1=%PATH%
+exit=0
+1=a
+b

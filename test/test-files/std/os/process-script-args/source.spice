@@ -1,0 +1,71 @@
+import "std/data/vector";
+import "std/io/dir";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/os";
+import "std/os/process";
+
+// Run the script with the given arguments and print, what it received
+p runScript(const String& script, const Vector<String>& args) {
+    Result<ProcessResult> result = runProcessCaptured(script, args);
+    if result.isErr() {
+        const Error& error = result.getErr();
+        printf("error: %s\n", error.getMessage());
+        return;
+    }
+    ProcessResult& processResult = result.unwrap();
+    // A batch file ends its lines with CRLF
+    String output;
+    for unsigned long i = 0l; i < processResult.output.getLength(); i++ {
+        if processResult.output[i] != '\r' { output += processResult.output[i]; }
+    }
+    printf("exit=%d\n%s", processResult.exitCode, output.getRaw());
+}
+
+f<int> main() {
+    Result<String> dirResult = createTempDir("spice-script-args-");
+    const String dir = dirResult.unwrap();
+    // A script, that prints the arguments it receives. On Windows, a batch file prints them as cmd.exe hands them over
+    String script;
+    String content;
+    if isWindows() {
+        script = String((FilePath(dir) / "args.bat").toString());
+        content = String("@echo off\r\necho(1=%1\r\necho(2=%2\r\necho(3=%3\r\necho(4=%4\r\necho(5=%5\r\necho(6=%6\r\necho(7=%7\r\necho(8=%8\r\n");
+    } else {
+        script = String((FilePath(dir) / "args.sh").toString());
+        content = String("#!/bin/sh\ni=1\nfor arg in \"$@\"; do\n  printf '%s=%s\\n' \"$i\" \"$arg\"\n  i=$((i + 1))\ndone\n");
+    }
+    const Result<bool> writeResult = writeFile(script.getRaw(), content.getRaw());
+    assert writeResult.isOk();
+    assert changeFilePermissions(script.getRaw(), cast<short>(0o700));
+
+    // Operators and separators of cmd.exe reach the script as they are, without running further commands
+    Vector<String> args;
+    args.pushBack(String("plain"));
+    args.pushBack(String("with space"));
+    args.pushBack(String("a&echo INJECTED"));
+    args.pushBack(String(""));
+    args.pushBack(String("x|y<z>w"));
+    args.pushBack(String("C:\\dir with space\\"));
+    args.pushBack(String("a,b;c=d"));
+    args.pushBack(String("^(caret)!"));
+    runScript(script, args);
+
+    // A quote, a % or a line break cannot be passed to cmd.exe, so a batch file is not started with them. Other programs get them
+    Vector<String> quoteArgs;
+    quoteArgs.pushBack(String("\"&echo INJECTED"));
+    runScript(script, quoteArgs);
+    Vector<String> percentArgs;
+    percentArgs.pushBack(String("%PATH%"));
+    runScript(script, percentArgs);
+    Vector<String> lineBreakArgs;
+    lineBreakArgs.pushBack(String("a\nb"));
+    runScript(script, lineBreakArgs);
+    // Windows ignores trailing dots and spaces of a file name, so the script is recognized as batch file with them as well
+    if isWindows() {
+        runScript(script + ". .", percentArgs);
+    }
+
+    assert deleteFile(script.getRaw());
+    assert rmDir(dir.getRaw()) == 0;
+}

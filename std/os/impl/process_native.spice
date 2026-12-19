@@ -32,6 +32,18 @@ const int STDERR_FD = 2;
 const unsigned long READ_BUFFER_SIZE = 4096ul;
 
 /**
+ * Check if the arguments reach the program as they are. On Unix-based systems, they always do, since they are passed to the
+ * program as a vector, that no shell interprets.
+ *
+ * @param program Path of the program
+ * @param args Arguments for the program (without the program itself)
+ * @return Always true
+ */
+public f<bool> canPassArgumentsVerbatim(const String& _program, const Vector<String>& _args) {
+    return true;
+}
+
+/**
  * Spawn a program, wait for it to terminate and optionally capture its output.
  *
  * @param program Name or path of the program
