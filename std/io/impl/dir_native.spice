@@ -12,10 +12,51 @@ import "std/io/impl/dirent";
 const int DT_UNKNOWN = 0; // The file system does not report the type
 const int DT_DIR = 4;     // Directory
 
+// Size of the buffer for the path template of mkdtemp (PATH_MAX on Linux)
+const int TEMP_DIR_BUFFER_SIZE = 4096;
+
 // Link external functions
 ext f<byte*> opendir(string);
 ext f<int> closedir(byte*);
 ext f<long> readlink(string, byte*, unsigned long);
+// Replaces the trailing 'XXXXXX' of the template in place. Returns the template, or nil on failure
+ext f<string> mkdtemp(string /*pathTemplate*/);
+
+/**
+ * Creates a new directory with a unique name in the given parent directory, that only the current user can access (mode
+ * 0700). mkdtemp() picks a random name and fails instead of reusing a path, that exists already, a symbolic link included.
+ *
+ * @param parentDir Directory to create the new directory in
+ * @param prefix Start of the name of the new directory
+ * @return Path of the new directory, or an error if it could not be created
+ */
+public f<Result<String>> createNativeTempDir(string parentDir, string prefix) {
+    String pathTemplate = String(parentDir);
+    if !pathTemplate.isEmpty() && !pathTemplate.endsWith("/") {
+        pathTemplate += '/';
+    }
+    pathTemplate += prefix;
+    pathTemplate += "XXXXXX";
+    const unsigned long length = pathTemplate.getLength();
+    if length >= cast<unsigned long>(TEMP_DIR_BUFFER_SIZE) {
+        return err<String>(Error("The path of the temporary directory is too long"));
+    }
+
+    // mkdtemp() writes the name into the template, so it gets a copy of its own
+    char[TEMP_DIR_BUFFER_SIZE] buffer;
+    for unsigned long i = 0l; i < length; i++ {
+        buffer[i] = pathTemplate[i];
+    }
+    buffer[length] = '\0';
+    string created;
+    unsafe {
+        created = mkdtemp(cast<string>(&buffer));
+    }
+    if created == nil<string> {
+        return err<String>(Error("Could not create a temporary directory"));
+    }
+    return ok(String(created));
+}
 
 /**
  * Checks if a directory is existing.

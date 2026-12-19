@@ -369,12 +369,16 @@ f<bool> testResolveOutputPaths() {
     run.shouldExecute = true;
     assert resolveRaw(run, options, plan, failure);
     assert options.execute;
-    assert options.outputDir.toGenericString() == "/tmp/spice/output/1234";
-    assert options.outputPath.toGenericString() == withHostExtension("/tmp/spice/output/1234/main-file");
+    // The private output dir is created by `applyPlan`, until then the output path is in the temp dir
+    assert plan.createPrivateOutputDir;
+    assert plan.directoriesToCreate.isEmpty();
+    assert options.outputDir.toGenericString() == "/tmp";
+    assert options.outputPath.toGenericString() == withHostExtension("/tmp/main-file");
 
     RawOptions file = buildRaw();
     file.options.outputPath = FilePath("out/prog");
     assert resolveRaw(file, options, plan, failure);
+    assert !plan.createPrivateOutputDir;
     assert options.outputDir.toGenericString() == "out";
     assert options.outputPath.toGenericString() == withHostExtension("out/prog");
 

@@ -4,9 +4,12 @@
 
 // Std imports
 import "std/data/vector";
+import "std/time/time";
+import "std/type/type-conversion";
 
 // Constants
 const int F_OK = 0; // File existence
+const int TEMP_DIR_ATTEMPTS = 100; // Names to try, before the creation of a temporary directory gives up
 
 const unsigned short IF_MT  = 0o0170000us;
 const unsigned short IF_DIR = 0o0040000us;
@@ -51,6 +54,8 @@ type DirEntry struct {
 // Link external functions
 ext f<int> access(string, int);
 ext f<int> stat(string, FileStat*);
+ext f<int> mkdir(string, int);
+ext f<int> getpid();
 #[core.linker.dll = true, core.compiler.mangledName = "FindFirstFileA"]
 ext f<byte*> findFirstFileA(string, DirEntry*);
 #[core.linker.dll = true, core.compiler.mangledName = "FindNextFileA"]
@@ -75,6 +80,33 @@ public f<bool> isNativeDir(string path) {
         return (fs.st_mode & IF_MT) == IF_DIR;
     }
     return false;
+}
+
+/**
+ * Creates a new directory with a unique name in the given parent directory. Windows has no mkdtemp(), so the name is made of
+ * the process id, the time and a counter. mkdir() fails for a path, that exists already, so such a name is skipped. The
+ * temporary directory of a user lies in their profile, which the other users cannot access.
+ *
+ * @param parentDir Directory to create the new directory in
+ * @param prefix Start of the name of the new directory
+ * @return Path of the new directory, or an error if it could not be created
+ */
+public f<Result<String>> createNativeTempDir(string parentDir, string prefix) {
+    String basePath = String(parentDir);
+    if !basePath.isEmpty() && !basePath.endsWith("\\") && !basePath.endsWith("/") {
+        basePath += '\\';
+    }
+    basePath += prefix;
+    basePath += toString(getpid());
+    basePath += '-';
+    basePath += toString(getCurrentMillis());
+    for int attempt = 0; attempt < TEMP_DIR_ATTEMPTS; attempt++ {
+        const String path = basePath + "-" + toString(attempt);
+        if mkdir(path.getRaw(), 0) == 0 {
+            return ok(path);
+        }
+    }
+    return err<String>(Error("Could not create a temporary directory"));
 }
 
 /**

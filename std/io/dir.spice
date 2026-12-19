@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/os/filesystem";
 import "std/os/os";
 import "std/io/impl/dir_native";
 
@@ -114,6 +115,18 @@ public f<int> mkDirs(string path, int mode) {
     }
 
     return 0;
+}
+
+/**
+ * Creates a new, empty directory with a unique name in the temporary directory of the system (see getTempDir), that only the
+ * current user can access. A path, that exists already, is never used, so a directory, that another user created beforehand
+ * in the shared temporary directory, cannot take its place.
+ *
+ * @param prefix Start of the name of the directory, e.g. "my-app-"
+ * @return Path of the new directory, or an error if it could not be created
+ */
+public f<Result<String>> createTempDir(string prefix) {
+    return createNativeTempDir(getTempDir(), prefix);
 }
 
 /**

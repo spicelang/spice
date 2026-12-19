@@ -9,13 +9,15 @@ import "std/os/filesystem";
 // Own imports
 import "@/driver/commands/apply-plan";
 import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
 
 // Tests of the application of the plan of the option resolver
 
 #[test]
 f<bool> testEmptyPlanIsApplied() {
     ResolvePlan plan;
-    assert applyPlan(plan);
+    ResolvedOptions options;
+    assert applyPlan(plan, options);
     return true;
 }
 
@@ -25,13 +27,14 @@ f<bool> testPlanCreatesNestedDirectoriesInOrder() {
     FilePath first = root / "a" / "b";
     FilePath second = root / "c";
     ResolvePlan plan;
+    ResolvedOptions options;
     plan.directoriesToCreate.pushBack(String(first.toString()));
     plan.directoriesToCreate.pushBack(String(second.toString()));
-    assert applyPlan(plan);
+    assert applyPlan(plan, options);
     assert dirExists(first.toString());
     assert dirExists(second.toString());
     // Applying the plan again is fine, the directories exist already
-    assert applyPlan(plan);
+    assert applyPlan(plan, options);
     assert rmDir(first.toString()) == 0;
     assert rmDir((root / "a").toString()) == 0;
     assert rmDir(second.toString()) == 0;
@@ -46,8 +49,9 @@ f<bool> testPlanFailsIfADirectoryCannotBeCreated() {
     assert writeFile(file.toString(), "x").isOk();
     FilePath blocked = file / "dir";
     ResolvePlan plan;
+    ResolvedOptions options;
     plan.directoriesToCreate.pushBack(String(blocked.toString()));
-    assert !applyPlan(plan);
+    assert !applyPlan(plan, options);
     assert deleteFile(file.toString());
     return true;
 }
@@ -57,9 +61,10 @@ f<bool> testPlanUninstallsTheExecutable() {
     FilePath path = FilePath(getTempDir()) / "spice-apply-plan-test-uninstall";
     assert writeFile(path.toString(), "x").isOk();
     ResolvePlan plan;
+    ResolvedOptions options;
     plan.uninstall = true;
     plan.uninstallPath = path;
-    assert applyPlan(plan);
+    assert applyPlan(plan, options);
     assert !path.exists();
     return true;
 }
@@ -69,10 +74,57 @@ f<bool> testPlanWithoutUninstallKeepsTheExecutable() {
     FilePath path = FilePath(getTempDir()) / "spice-apply-plan-test-keep";
     assert writeFile(path.toString(), "x").isOk();
     ResolvePlan plan;
+    ResolvedOptions options;
     plan.uninstallPath = path;
-    assert applyPlan(plan);
+    assert applyPlan(plan, options);
     assert path.exists();
     assert deleteFile(path.toString());
+    return true;
+}
+
+#[test]
+f<bool> testPlanCreatesAPrivateOutputDir() {
+    ResolvePlan plan;
+    plan.createPrivateOutputDir = true;
+    ResolvedOptions first;
+    first.outputPath = FilePath(getTempDir()) / "main-file";
+    assert applyPlan(plan, first);
+    // A new dir in the temp dir, that the output path moved into
+    assert dirExists(first.outputDir.toString());
+    assert String(first.outputDir.toString()).startsWith(getTempDir());
+    assert first.outputDir.getFileName().startsWith("spice-run-");
+    assert first.outputPath.toGenericString() == (first.outputDir / "main-file").toGenericString();
+    // Every run gets a dir of its own
+    ResolvedOptions second;
+    second.outputPath = FilePath(getTempDir()) / "main-file";
+    assert applyPlan(plan, second);
+    assert first.outputDir.toGenericString() != second.outputDir.toGenericString();
+    // The dir is removed again with the executable in it
+    assert writeFile(first.outputPath.toString(), "x").isOk();
+    assert removePrivateOutputDir(first);
+    assert !dirExists(first.outputDir.toString());
+    // Without an executable, e.g. after a failed compilation, as well
+    assert removePrivateOutputDir(second);
+    assert !dirExists(second.outputDir.toString());
+    return true;
+}
+
+#[test]
+f<bool> testPrivateOutputDirWithMoreFilesIsKept() {
+    ResolvePlan plan;
+    plan.createPrivateOutputDir = true;
+    ResolvedOptions options;
+    options.outputPath = FilePath(getTempDir()) / "main-file";
+    assert applyPlan(plan, options);
+    // A file next to the executable, e.g. a dump, keeps the dir
+    FilePath dump = options.outputDir / "main-file.ll";
+    assert writeFile(options.outputPath.toString(), "x").isOk();
+    assert writeFile(dump.toString(), "x").isOk();
+    assert !removePrivateOutputDir(options);
+    assert !options.outputPath.exists();
+    assert dump.exists();
+    assert deleteFile(dump.toString());
+    assert rmDir(options.outputDir.toString()) == 0;
     return true;
 }
 
@@ -81,8 +133,9 @@ f<bool> testMissingExecutableDoesNotFailThePlan() {
     FilePath path = FilePath(getTempDir()) / "spice-apply-plan-test-missing";
     assert !path.exists();
     ResolvePlan plan;
+    ResolvedOptions options;
     plan.uninstall = true;
     plan.uninstallPath = path;
-    assert applyPlan(plan);
+    assert applyPlan(plan, options);
     return true;
 }

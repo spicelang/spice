@@ -142,7 +142,7 @@ f<bool> testBuildAndRunSubcommands() {
     assert runMinimal.run(3, runMinimalArgs);
     assert runMinimal.declaration.raw.shouldCompile && runMinimal.declaration.raw.shouldExecute;
     assert runMinimal.options.execute;
-    assert String(runMinimal.options.outputDir.toGenericString()).contains("spice/output/");
+    assert runMinimal.plan.createPrivateOutputDir;
 
     // Run: complex
     CliRun runComplex;
