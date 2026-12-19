@@ -183,6 +183,11 @@ client.maxRedirects = 0u;      // hand 3xx responses back as-is instead of follo
 `defaultHeaders` fields are only added to a request if it does not already carry a field with that name, so a
 one-off request can always override them.
 
+Redirects are followed up to `maxRedirects` times. A redirect from `https` to plain `http` is not followed, the client
+returns the redirect response instead. The credentials of a request, its `Authorization` and `Cookie` fields, whether set
+on the request or as default fields, are only sent to the host and port of the requested URL: once a redirect leads to
+another host or port, the rest of the redirect chain goes without them, also if it leads back.
+
 ## Header fields and message framing
 
 Header fields often carry untrusted input, e.g. a redirect target taken from a query parameter. When a request or a

@@ -1,0 +1,96 @@
+import "std/net/http";
+import "std/net/http-client";
+import "std/net/http-server";
+import "std/os/thread-pool";
+import "std/time/delay";
+
+// Answers with the credentials, that arrived with the request
+p showCredentials(const HttpRequest& request, HttpResponse& response) {
+    String body = String("auth=[");
+    body.append(request.headers.get(HEADER_AUTHORIZATION));
+    body.append("] cookie=[");
+    body.append(request.headers.get(HEADER_COOKIE));
+    body.append("]");
+    response.setBody(body, CONTENT_TYPE_TEXT);
+}
+
+/**
+ * Follows redirects, that stay on the host and port of the request, and ones, that lead to another
+ * port. The credentials of the request (Authorization and Cookie, set on the request or as default
+ * fields of the client) only go to the origin: not to the other port and also not back to the
+ * origin, once the redirect chain has left it.
+ */
+f<int> main() {
+    ThreadPool pool = ThreadPool(3s);
+
+    // The origin
+    pool.enqueue(p() {
+        HttpServer server = HttpServer(18086s);
+        server.get("/show", showCredentials);
+        server.get("/same", p(const HttpRequest& request, HttpResponse& response) {
+            response.redirectTo("/show", STATUS_FOUND);
+        });
+        server.get("/away", p(const HttpRequest& request, HttpResponse& response) {
+            response.redirectTo("http://127.0.0.1:18087/show", STATUS_FOUND);
+        });
+        server.get("/bounce", p(const HttpRequest& request, HttpResponse& response) {
+            response.redirectTo("http://127.0.0.1:18087/back", STATUS_FOUND);
+        });
+        Result<bool> started = server.start();
+        assert started.isOk();
+        // Explicit credentials: same (+ show) and away. Default credentials: same (+ show), away and
+        // bounce (+ show, after the way back)
+        for int i = 0; i < 8; i++ {
+            Result<bool> handled = server.handleNextRequest();
+            assert handled.isOk();
+        }
+        server.close();
+    });
+
+    // Another port on the same host
+    pool.enqueue(p() {
+        HttpServer server = HttpServer(18087s);
+        server.get("/show", showCredentials);
+        server.get("/back", p(const HttpRequest& request, HttpResponse& response) {
+            response.redirectTo("http://127.0.0.1:18086/show", STATUS_FOUND);
+        });
+        Result<bool> started = server.start();
+        assert started.isOk();
+        // show (explicit), show (default) and back
+        for int i = 0; i < 3; i++ {
+            Result<bool> handled = server.handleNextRequest();
+            assert handled.isOk();
+        }
+        server.close();
+    });
+
+    pool.enqueue(p() {
+        delay(500); // give the servers time to bind their ports
+
+        // Credentials set on the request
+        HttpClient client = HttpClient();
+        HttpRequest request = HttpRequest(HttpMethod::GET);
+        request.headers.set(HEADER_AUTHORIZATION, "Bearer explicit");
+        request.headers.set(HEADER_COOKIE, "session=explicit");
+        Result<HttpResponse> same = client.send(request, String("http://127.0.0.1:18086/same"));
+        printf("explicit, same origin: %s\n", same.unwrap().body);
+        Result<HttpResponse> away = client.send(request, String("http://127.0.0.1:18086/away"));
+        printf("explicit, other port: %s\n", away.unwrap().body);
+
+        // Credentials as default fields of the client
+        HttpClient defaultClient = HttpClient();
+        defaultClient.setDefaultHeader(HEADER_AUTHORIZATION, "Bearer default");
+        defaultClient.setDefaultHeader(HEADER_COOKIE, "session=default");
+        Result<HttpResponse> defaultSame = defaultClient.get("http://127.0.0.1:18086/same");
+        printf("default, same origin: %s\n", defaultSame.unwrap().body);
+        Result<HttpResponse> defaultAway = defaultClient.get("http://127.0.0.1:18086/away");
+        printf("default, other port: %s\n", defaultAway.unwrap().body);
+        Result<HttpResponse> defaultBounce = defaultClient.get("http://127.0.0.1:18086/bounce");
+        printf("default, other port and back: %s\n", defaultBounce.unwrap().body);
+    });
+
+    Result<bool> poolStarted = pool.start();
+    assert poolStarted.isOk();
+    pool.join();
+    return 0;
+}

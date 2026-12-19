@@ -81,6 +81,7 @@ public const string HEADER_SERVER = "Server";
 public const string HEADER_ACCEPT = "Accept";
 public const string HEADER_DATE = "Date";
 public const string HEADER_AUTHORIZATION = "Authorization";
+public const string HEADER_COOKIE = "Cookie";
 
 const string CRLF = "\r\n";
 const long MAX_LONG_VALUE = 9223372036854775807l; // Upper bound for the Content-Length of a message

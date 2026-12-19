@@ -144,6 +144,10 @@ public f<Result<HttpResponse>> HttpClient.request(HttpMethod method, string url,
  * and the client configuration, so the caller only has to provide method, body and any extra header
  * fields it cares about.
  *
+ * The credentials of the request (the Authorization and Cookie fields, set on the request or as
+ * default fields) are only sent to the host and port of the URL. Once a redirect leads somewhere
+ * else, the rest of the redirect chain goes without them.
+ *
  * @param request Request to send
  * @param url Absolute URL to send it to
  * @return The response, or an error describing why the exchange failed
@@ -157,6 +161,7 @@ public f<Result<HttpResponse>> HttpClient.send(const HttpRequest& request, const
     string errorMessage = "";
 
     unsigned int remainingRedirects = this.maxRedirects;
+    bool leftOrigin = false;
     bool done = false;
     while !done {
         Result<Url> urlResult = parseUrl(currentUrl);
@@ -165,7 +170,7 @@ public f<Result<HttpResponse>> HttpClient.send(const HttpRequest& request, const
             done = true;
         } else {
             const Url& target = urlResult.unwrap();
-            Result<HttpResponse> exchangeResult = this.exchange(currentRequest, target);
+            Result<HttpResponse> exchangeResult = this.exchange(currentRequest, target, !leftOrigin);
             if exchangeResult.isErr() {
                 errorMessage = exchangeResult.getErr().message;
                 done = true;
@@ -189,7 +194,8 @@ public f<Result<HttpResponse>> HttpClient.send(const HttpRequest& request, const
                             done = true;
                         } else {
                             if !sameAuthority(target, nextTarget) {
-                                currentRequest.headers.remove(HEADER_AUTHORIZATION);
+                                leftOrigin = true;
+                                removeCredentials(currentRequest.headers);
                             }
                             currentUrl = nextUrl;
                             applyRedirectMethod(currentRequest, response.statusCode);
@@ -209,13 +215,14 @@ public f<Result<HttpResponse>> HttpClient.send(const HttpRequest& request, const
  *
  * @param request Request to send, completed with the fields the exchange needs
  * @param url Target of the request
+ * @param withDefaultCredentials Whether the default fields, that carry credentials, are added
  * @return The response, or an error describing why the exchange failed
  */
-f<Result<HttpResponse>> HttpClient.exchange(HttpRequest& request, const Url& url) {
+f<Result<HttpResponse>> HttpClient.exchange(HttpRequest& request, const Url& url, bool withDefaultCredentials) {
     HttpResponse response = HttpResponse();
     string errorMessage = "";
 
-    this.completeRequest(request, url);
+    this.completeRequest(request, url, withDefaultCredentials);
     const bool expectBody = request.method != HttpMethod::HEAD;
 
     if url.scheme == "https" {
@@ -282,15 +289,17 @@ f<Result<HttpResponse>> HttpClient.exchange(HttpRequest& request, const Url& url
  *
  * @param request Request to complete
  * @param url Target of the request
+ * @param withDefaultCredentials Whether the default fields, that carry credentials, are added
  */
-p HttpClient.completeRequest(HttpRequest& request, const Url& url) {
+p HttpClient.completeRequest(HttpRequest& request, const Url& url, bool withDefaultCredentials) {
     request.target = url.getRequestTarget();
 
     // Add the configured default fields, without overwriting what the caller set explicitly
     const unsigned long defaultCount = this.defaultHeaders.getSize();
     for unsigned long i = 0l; i < defaultCount; i++ {
         HttpHeader& entry = this.defaultHeaders.getAt(i);
-        if !request.headers.contains(entry.name.getRaw()) {
+        const bool skipped = !withDefaultCredentials && isCredentialField(entry.name.getRaw());
+        if !skipped && !request.headers.contains(entry.name.getRaw()) {
             request.headers.set(entry.name.getRaw(), entry.value.getRaw());
         }
     }
@@ -313,6 +322,28 @@ p HttpClient.completeRequest(HttpRequest& request, const Url& url) {
  */
 f<bool> sameAuthority(const Url& a, const Url& b) {
     return a.host == b.host && a.port == b.port;
+}
+
+/**
+ * Checks whether a header field carries credentials for the host of a request, which must not be
+ * sent along to another host or port, that a redirect points at
+ *
+ * @param name Field name
+ * @return true for the Authorization and the Cookie field
+ */
+f<bool> isCredentialField(string name) {
+    return equalsIgnoreCase(name, HEADER_AUTHORIZATION) || equalsIgnoreCase(name, HEADER_COOKIE);
+}
+
+/**
+ * Removes the fields, that carry credentials, from a request, that a redirect sends to another
+ * host or port
+ *
+ * @param headers Header fields of the request
+ */
+p removeCredentials(HttpHeaders& headers) {
+    headers.remove(HEADER_AUTHORIZATION);
+    headers.remove(HEADER_COOKIE);
 }
 
 /**
