@@ -100,7 +100,9 @@ So `src/` may only use language features and std APIs, that the pinned stage0 co
 with the stage0 compiler and bootstraps it to a fixed point (`python bootstrap.py`), so a violation shows up there.
 
 To use a new language feature in `src/`, land the feature first, release it, then bump `.github/stage0-version` in a
-separate PR, before using the feature in the compiler sources. If a change has to wait for that, say so under
+separate PR, before using the feature in the compiler sources. The same PR pins the checksums of the new release with
+`python fetch-stage0.py --pin-checksums` (`.github/stage0-checksums`): without them, `fetch-stage0.py` refuses to download
+the stage0 compiler. If a change has to wait for that, say so under
 "Follow-up / known limitations" in the PR description.
 
 ## Pre-PR quality gate

@@ -5,6 +5,12 @@ The release is pinned in .github/stage0-version, so every build starts from the 
 src/ starts to use a language feature the pinned stage0 compiler does not support yet. Only releases from 0.30.0 on are
 supported, since older ones ship no Spice Shaker.
 
+The SHA-256 checksums of the archives of the pinned release are pinned as well, in .github/stage0-checksums, and the download
+has to match them. The checksums file of the release is no independent check, since it comes from the same place as the
+archive: a replaced release would pass it. After a bump of .github/stage0-version, 'python fetch-stage0.py --pin-checksums'
+pins the checksums of the new release, and the review of that change is the moment to look at them. Another release, that
+--version asks for, is only checked against the checksums file of the release.
+
 Spice Shaker, that installs the packages of the compiler sources (src/spice.toml, src/spice.lock) into src/spice_packages, is
 the one, that the stage0 release ships next to the compiler. So it is pinned along with the compiler, and needs no download
 of its own. With --sync-packages, the script runs 'spice-shaker sync' in src/ afterwards.
@@ -21,6 +27,7 @@ import hashlib
 import io
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +40,12 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent
 STAGE0_VERSION_FILE = ROOT_DIR / ".github" / "stage0-version"
+STAGE0_CHECKSUMS_FILE = ROOT_DIR / ".github" / "stage0-checksums"
+STAGE0_CHECKSUMS_HEADER = """\
+# SHA-256 checksums of the archives of the stage0 release, that .github/stage0-version pins: '<version> <sha256> <archive>'.
+# fetch-stage0.py checks the download against them. Written by 'python fetch-stage0.py --pin-checksums' after a bump of the
+# version, do not edit by hand.
+"""
 RELEASE_URL = "https://github.com/spicelang/spice/releases/download"
 SHAKER_RELEASE_URL = "https://github.com/spicelang/spice-shaker/releases/download"
 SHAKER_LATEST_RELEASE_URL = "https://github.com/spicelang/spice-shaker/releases/latest"
@@ -60,17 +73,68 @@ def download(url: str) -> bytes:
         return response.read()
 
 
-def download_verified(release_url: str, version: str, asset_name: str, checksums_name: str) -> bytes:
-    """Download an asset of a release and verify it against the checksums file of the release"""
-    archive = download(f"{release_url}/{version}/{asset_name}")
+def read_release_checksums(release_url: str, version: str, checksums_name: str) -> dict[str, str]:
+    """The checksums file of a release, as a map from the asset name to its SHA-256 checksum"""
     checksums = download(f"{release_url}/{version}/{checksums_name}").decode()
-    expected_hash = next((line.split()[0] for line in checksums.splitlines()
-                          if [name.lstrip("*") for name in line.split()[-1:]] == [asset_name]), None)
+    return {line.split()[-1].lstrip("*"): line.split()[0] for line in checksums.splitlines() if len(line.split()) >= 2}
+
+
+def download_verified(release_url: str, version: str, asset_name: str, checksums_name: str,
+                      expected_hash: str | None = None) -> bytes:
+    """
+    Download an asset of a release and verify it against the given checksum, or, without one, against the checksums file of
+    the release
+    """
     if expected_hash is None:
-        fail(f"The release {version} has no checksum for {asset_name}")
+        expected_hash = read_release_checksums(release_url, version, checksums_name).get(asset_name)
+        if expected_hash is None:
+            fail(f"The release {version} has no checksum for {asset_name}")
+    archive = download(f"{release_url}/{version}/{asset_name}")
     if hashlib.sha256(archive).hexdigest() != expected_hash:
-        fail(f"The checksum of {asset_name} does not match the one of the release {version}")
+        fail(f"The checksum of {asset_name} of the release {version} does not match the expected one")
     return archive
+
+
+def read_pinned_checksums() -> dict[tuple[str, str], str]:
+    """The pinned checksums of the stage0 archives, as a map from (version, asset name) to the SHA-256 checksum"""
+    if not STAGE0_CHECKSUMS_FILE.is_file():
+        return {}
+    pinned = {}
+    for line in STAGE0_CHECKSUMS_FILE.read_text().splitlines():
+        fields = line.split()
+        if fields and not line.startswith("#"):
+            if len(fields) != 3:
+                fail(f"Malformed line in {STAGE0_CHECKSUMS_FILE.relative_to(ROOT_DIR)}: {line}")
+            pinned[(fields[0], fields[2])] = fields[1]
+    return pinned
+
+
+def get_stage0_checksum(version: str, asset_name: str) -> str | None:
+    """
+    The checksum, that the stage0 archive has to match. For the pinned release, it has to be pinned. For another release
+    (--version), there is none, so the archive is only checked against the checksums file of its release
+    """
+    expected_hash = read_pinned_checksums().get((version, asset_name))
+    if expected_hash is None and version == STAGE0_VERSION_FILE.read_text().strip():
+        fail(f"There is no pinned checksum of {asset_name} of the stage0 release {version} in "
+             f"{STAGE0_CHECKSUMS_FILE.relative_to(ROOT_DIR)}. After a bump of {STAGE0_VERSION_FILE.relative_to(ROOT_DIR)}, "
+             f"pin the checksums of the new release with 'python fetch-stage0.py --pin-checksums'")
+    if expected_hash is None:
+        print(f"The checksums of the release {version} are not pinned, checking {asset_name} against the checksums file of "
+              f"the release", file=sys.stderr, flush=True)
+    return expected_hash
+
+
+def pin_stage0_checksums(version: str) -> None:
+    """Pin the checksums of the archives of a stage0 release (the compiler archives of all platforms)"""
+    checksums = read_release_checksums(RELEASE_URL, version, "spice_checksums.txt")
+    archives = sorted(name for name in checksums if re.fullmatch(r"spice_(linux|darwin|windows)_(amd64|arm64)\.(tar\.gz|zip)", name))
+    if not archives:
+        fail(f"The checksums file of the release {version} lists no compiler archives")
+    lines = [f"{version} {checksums[name]} {name}" for name in archives]
+    STAGE0_CHECKSUMS_FILE.write_text(STAGE0_CHECKSUMS_HEADER + "\n".join(lines) + "\n")
+    print(f"Pinned the checksums of {len(archives)} archives of the stage0 release {version} in "
+          f"{STAGE0_CHECKSUMS_FILE.relative_to(ROOT_DIR)}", file=sys.stderr)
 
 
 def read_archive(archive: bytes, asset_name: str) -> list:
@@ -154,7 +218,7 @@ def fetch_stage0(version: str, output_dir: Path) -> tuple[Path, Path]:
 
     asset_name = get_asset_name()
     print(f"Downloading the stage0 compiler {version} ({asset_name}) ...", file=sys.stderr, flush=True)
-    archive = download_verified(RELEASE_URL, version, asset_name, "spice_checksums.txt")
+    archive = download_verified(RELEASE_URL, version, asset_name, "spice_checksums.txt", get_stage0_checksum(version, asset_name))
 
     # Extract the release into a temp dir first. Only the stage0 executable, its stamp and the Spice Shaker dir in the output
     # dir are replaced, since it might hold other files as well
@@ -247,8 +311,15 @@ def main() -> None:
                              "<output-dir>/release-shaker/, to ship it with a Spice release")
     parser.add_argument("--sync-packages", action="store_true",
                         help="Install the packages of src/spice.lock into src/spice_packages with Spice Shaker afterwards")
+    parser.add_argument("--pin-checksums", action="store_true",
+                        help=f"Pin the checksums of the archives of the release (default: the pinned one) in "
+                             f"{STAGE0_CHECKSUMS_FILE.relative_to(ROOT_DIR)} instead of downloading it, e.g. after a bump "
+                             f"of {STAGE0_VERSION_FILE.relative_to(ROOT_DIR)}")
     args = parser.parse_args()
 
+    if args.pin_checksums:
+        pin_stage0_checksums(args.version or STAGE0_VERSION_FILE.read_text().strip())
+        return
     output_dir = args.output_dir.resolve()
     stage0_path, shaker_path = fetch_stage0(args.version or STAGE0_VERSION_FILE.read_text().strip(), output_dir)
     if args.release_shaker:

@@ -212,16 +212,25 @@ public p sslSetFd(Ssl ssl, int fd) {
  * address as SNI is not meaningful and most servers reject it. Must be called before `sslConnect`.
  *
  * @param host Host the connection is made to, as given by the caller (IP literal or DNS name)
+ * @return Whether the host was set. If not, the handshake must not take place: it would accept a
+ *         certificate for any name
  */
-public p sslSetExpectedHost(Ssl ssl, string host) {
+public f<bool> sslSetExpectedHost(Ssl ssl, string host) {
+    // OpenSSL takes an empty name for "check no name at all"
+    if host == "" {
+        return false;
+    }
     X509VerifyParam param = SSL_get0_param(ssl);
     const int ipResult = X509_VERIFY_PARAM_set1_ip_asc(param, host);
     if ipResult != 1 {
-        X509_VERIFY_PARAM_set1_host(param, host, 0ul);
+        if X509_VERIFY_PARAM_set1_host(param, host, 0ul) != 1 {
+            return false;
+        }
         unsafe {
             SSL_ctrl(ssl, SSL_CTRL_SET_TLSEXT_HOSTNAME, cast<long>(TLSEXT_NAMETYPE_host_name), cast<byte*>(host));
         }
     }
+    return true;
 }
 
 /**

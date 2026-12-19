@@ -5,6 +5,11 @@ on:
     tags:
       - '*'
 
+# The tag, for the scripts of the steps. They read it from the environment, since a tag name can contain characters, that
+# the shell interprets, e.g. '$(' or ';'
+env:
+  RELEASE_TAG: ${{ github.ref_name }}
+
 jobs:
   build-compiler-linux:
     name: Build compiler - ${{ matrix.name }}
@@ -96,7 +101,7 @@ jobs:
           export TPDE_FLAGS="-I$PWD/tpde/include -Wl,--start-group $(printf '%s ' "$PWD"/tpde/lib/{libtpde_llvm,libtpde,libfadec,libdisarm64,libspdlog}.a)-lstdc++ -lm -Wl,--end-group"
           # Linked statically, so it runs without the libstdc++ of the GCC installed on this runner
           ./stage0/spice build -O3 -lto --static \
-            --build-var SPICE_VERSION="${{ github.ref_name }}" \
+            --build-var SPICE_VERSION="$RELEASE_TAG" \
             --build-var SPICE_GIT_HASH="${{ github.sha }}" \
             --build-var SPICE_BUILT_BY="ghactions" \
             --build-var SPICE_TARGET_OS="linux" \
@@ -213,7 +218,7 @@ jobs:
           $env:SPICE_STD_DIR = "$workspace/std"
           # Linked statically, so it runs without the MinGW runtime DLLs
           ./stage0/spice.exe build -O3 -lto --static `
-            --build-var SPICE_VERSION="${{ github.ref_name }}" `
+            --build-var SPICE_VERSION="$env:RELEASE_TAG" `
             --build-var SPICE_GIT_HASH="${{ github.sha }}" `
             --build-var SPICE_BUILT_BY="ghactions" `
             --build-var SPICE_TARGET_OS="windows" `
@@ -304,7 +309,7 @@ jobs:
         run: |
           # Linked dynamically, macOS does not support static executables
           ./stage0/spice build -O3 -lto \
-            --build-var SPICE_VERSION="${{ github.ref_name }}" \
+            --build-var SPICE_VERSION="$RELEASE_TAG" \
             --build-var SPICE_GIT_HASH="${{ github.sha }}" \
             --build-var SPICE_BUILT_BY="ghactions" \
             --build-var SPICE_TARGET_OS="macos" \
@@ -468,15 +473,15 @@ jobs:
 
       - name: Deploy to CentOS repo
         run: |
-          curl -sSf -u "${{ secrets.NEXUS_USERNAME }}:${{ secrets.NEXUS_PASSWORD }}" -H "Content-Type: multipart/form-data" --upload-file ./spice_${{ matrix.arch }}.rpm ${{ secrets.NEXUS_URL }}/centos/spice/${{ github.ref_name }}/spice-${{ matrix.arch }}.rpm
+          curl -sSf -u "${{ secrets.NEXUS_USERNAME }}:${{ secrets.NEXUS_PASSWORD }}" -H "Content-Type: multipart/form-data" --upload-file ./spice_${{ matrix.arch }}.rpm "${{ secrets.NEXUS_URL }}/centos/spice/$RELEASE_TAG/spice-${{ matrix.arch }}.rpm"
 
       - name: Deploy to Fedora repo
         run: |
-          curl -sSf -u "${{ secrets.NEXUS_USERNAME }}:${{ secrets.NEXUS_PASSWORD }}" -H "Content-Type: multipart/form-data" --upload-file ./spice_${{ matrix.arch }}.rpm ${{ secrets.NEXUS_URL }}/fedora/spice/${{ github.ref_name }}/spice-${{ matrix.arch }}.rpm
+          curl -sSf -u "${{ secrets.NEXUS_USERNAME }}:${{ secrets.NEXUS_PASSWORD }}" -H "Content-Type: multipart/form-data" --upload-file ./spice_${{ matrix.arch }}.rpm "${{ secrets.NEXUS_URL }}/fedora/spice/$RELEASE_TAG/spice-${{ matrix.arch }}.rpm"
 
   #     - name: Deploy to Alpine repo
   #       run: |
-  #         curl -sSf -u "${{ secrets.NEXUS_USERNAME }}:${{ secrets.NEXUS_PASSWORD }}" -H "Content-Type: multipart/form-data" --data-binary "@./spice_${{ matrix.arch }}.apk" "${{ secrets.NEXUS_URL }}/alpine/spice/${{ github.ref_name }}/spice-${{ matrix.arch }}.apk"
+  #         curl -sSf -u "${{ secrets.NEXUS_USERNAME }}:${{ secrets.NEXUS_PASSWORD }}" -H "Content-Type: multipart/form-data" --data-binary "@./spice_${{ matrix.arch }}.apk" "${{ secrets.NEXUS_URL }}/alpine/spice/$RELEASE_TAG/spice-${{ matrix.arch }}.apk"
 
   build-win-installers:
     name: Build Windows installers
@@ -534,7 +539,7 @@ jobs:
           jq .files.items wix.json
           msi="$(basename "$ZIP_FILE" ".zip").msi"
           printf "::set-output name=msi::%s\n" "$msi"
-          go-msi make --msi "$PWD/$msi" --src "$PWD/tools/wix" --out "$PWD/build" --version ${{ github.ref_name }}
+          go-msi make --msi "$PWD/$msi" --src "$PWD/tools/wix" --out "$PWD/build" --version "$RELEASE_TAG"
           printf "::set-output name=msi::%s\n" *.msi
 
       - name: Upload MSI
