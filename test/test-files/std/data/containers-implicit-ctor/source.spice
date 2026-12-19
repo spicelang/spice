@@ -1,0 +1,17 @@
+import "std/data/set";
+import "std/data/unordered-set";
+import "std/data/optional";
+
+f<int> main() {
+    Set<int> set = [3, 1, 3, 2];
+    printf("Set: %d %d %d\n", set.getSize(), set.contains(1), set.contains(5));
+
+    UnorderedSet<int> unorderedSet = [4, 4, 5];
+    printf("UnorderedSet: %d %d\n", unorderedSet.getSize(), unorderedSet.contains(5));
+
+    Optional<int> optional = 42;
+    printf("Optional: %d %d\n", optional.isPresent(), optional.get());
+
+    Set<int> empty;
+    printf("Empty: %d\n", empty.getSize());
+}

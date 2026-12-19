@@ -22,6 +22,7 @@ public inline p Optional.ctor() {}
  *
  * @param data Initial data value
  */
+#[core.compiler.implicitCtor]
 public inline p Optional.ctor(const T& data) {
     // The payload is not constructed yet, so it has to be built in place and not assigned (an assignment may run an operator= on it)
     unsafe {
