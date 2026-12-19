@@ -82,7 +82,8 @@ A layer may import any lower layer (and `@/spice_packages/...` like std imports)
 4. **Back end** (`driver/pipeline/back-end.spice`): per module in post-order (dependencies first), serial or on a thread
    pool, see `media/specs/parallel-backend.md`: code generator → IR optimizer (`codegen/opt`) → object emitter
    (`codegen/emit`). With LTO, `back-end-lto.spice` runs the pre-link optimizer, the bitcode linker and the post-link
-   optimizer instead.
+   optimizer instead. With ThinLTO (`-lto=thin`), `back-end-thin-lto.spice` serializes the modules after the thin pre-link
+   optimizer and runs the ThinLTO code generator of the `llvm` package.
 5. **Link** (`driver/pipeline/link-step.spice`, `link/`): object files → executable, library or archive.
 6. **Finish**: warnings (or lint findings), `--dump-stats`.
 

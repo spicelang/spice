@@ -106,7 +106,8 @@ The AST dump, the symbol table, type registry, instance and SIR dumps, the depen
     Input/Output: IR -> IR <br>
     Note: Uses the stated optimization level to call the LLVM optimizer (`src/codegen/opt/`). In case of -O0, the IR
     Optimizer is not invoked. With LTO, the pre-link optimizer, the bitcode linker and the post-link optimizer run
-    instead.
+    instead. With ThinLTO (`-lto=thin`), every module runs the thin pre-link optimizer and is serialized to bitcode, and the
+    ThinLTO code generator imports, optimizes and emits all modules at once (`src/driver/pipeline/back-end-thin-lto.spice`).
 
 13. **Object Emitter** <br>
     Input/Output: IR -> Object file <br>

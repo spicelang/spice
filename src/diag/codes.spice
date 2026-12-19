@@ -386,7 +386,7 @@ public f<string> getLinkerErrorTypePrefix(const LinkerErrorType code) {
     }
 }
 
-// Cli: 13 code(s)
+// Cli: 14 code(s)
 public type CliErrorType enum {
     INCOMPATIBLE_OPTIONS,
     NON_ZERO_EXIT_CODE,
@@ -400,6 +400,7 @@ public type CliErrorType enum {
     INVALID_DEBUG_INFO_LEVEL,
     INVALID_RELOCATION_MODEL,
     INVALID_CODE_MODEL,
+    INVALID_LTO_MODE,
     INVALID_CPU_FEATURE
 }
 
@@ -418,6 +419,7 @@ public f<string> getCliErrorTypePrefix(const CliErrorType code) {
         case CliErrorType::INVALID_DEBUG_INFO_LEVEL: { return "Invalid debug info level"; }
         case CliErrorType::INVALID_RELOCATION_MODEL: { return "Invalid relocation model"; }
         case CliErrorType::INVALID_CODE_MODEL: { return "Invalid code model"; }
+        case CliErrorType::INVALID_LTO_MODE: { return "Invalid LTO mode"; }
         case CliErrorType::INVALID_CPU_FEATURE: { return "Invalid CPU feature"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }

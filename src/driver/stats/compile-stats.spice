@@ -105,6 +105,7 @@ public f<JsonValue*> buildCompileStats(const ResolvedOptions& options, unsigned 
     JsonValue* optionsObject = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
     addStringField(optionsObject, "optLevel", String(getOptLevelName(options.optLevel)));
     optionsObject.addObjectField(String("lto"), __new<JsonValue>(options.useLTO));
+    optionsObject.addObjectField(String("thinLto"), __new<JsonValue>(options.useLTO && options.useThinLTO));
     addStringField(optionsObject, "backend", String(options.backend == Backend::TPDE ? "tpde" : "llvm"));
     addNumberField(optionsObject, "jobs", jobCount);
     result.addObjectField(String("options"), optionsObject);

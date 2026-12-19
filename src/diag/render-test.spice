@@ -102,6 +102,7 @@ f<bool> testCliErrorMessages() {
     assert hasMessage(CliErrorType::INVALID_OUTPUT_CONTAINER, "unknown", "[Error|CLI] Invalid output container: unknown");
     assert hasMessage(CliErrorType::INVALID_BACKEND, "unknown", "[Error|CLI] Invalid backend: unknown");
     assert hasMessage(CliErrorType::INVALID_DEBUG_INFO_LEVEL, "unknown", "[Error|CLI] Invalid debug info level: unknown");
+    assert hasMessage(CliErrorType::INVALID_LTO_MODE, "unknown", "[Error|CLI] Invalid LTO mode: unknown");
     assert hasMessage(CliErrorType::INVALID_RELOCATION_MODEL, "unknown", "[Error|CLI] Invalid relocation model: unknown");
     assert hasMessage(CliErrorType::INVALID_CODE_MODEL, "unknown", "[Error|CLI] Invalid code model: unknown");
     assert hasMessage(CliErrorType::INVALID_CPU_FEATURE, "'avx2'", "[Error|CLI] Invalid CPU feature: 'avx2'");

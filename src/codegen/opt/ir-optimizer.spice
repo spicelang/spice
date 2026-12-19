@@ -10,12 +10,13 @@ import "@/codegen/target/target-settings";
 
 /**
  * The stage of the optimization. Without LTO the default pipeline runs once per module. With LTO, every module runs the pre-link pipeline, and the linked module of the whole program
- * the post-link pipeline
+ * the post-link pipeline. With ThinLTO, every module runs the thin pre-link pipeline, and the ThinLTO code generator runs the post-link pipeline on each module after the import
  */
 public type PipelineStage enum {
     DEFAULT = 0,
     PRE_LINK = 1,
-    POST_LINK = 2
+    POST_LINK = 2,
+    THIN_PRE_LINK = 3 // The pre-link pipeline of ThinLTO. The post-link pipeline runs inside the ThinLTO code generator
 }
 
 /**
@@ -29,6 +30,19 @@ public f<String> getPipelineLevelName(TargetOptLevel level) {
         case TargetOptLevel::O2, TargetOptLevel::Os, TargetOptLevel::Oz: { return String("O2"); }
         case TargetOptLevel::O3: { return String("O3"); }
         default: { return String("O0"); }
+    }
+}
+
+/**
+ * @param level Opt level
+ * @return The level of the pipeline that the ThinLTO code generator runs on each module after the import: 0 to 3, like `getPipelineLevelName`
+ */
+public f<unsigned int> getThinLtoOptLevel(TargetOptLevel level) {
+    switch level {
+        case TargetOptLevel::O1: { return 1u; }
+        case TargetOptLevel::O2, TargetOptLevel::Os, TargetOptLevel::Oz: { return 2u; }
+        case TargetOptLevel::O3: { return 3u; }
+        default: { return 0u; }
     }
 }
 
@@ -60,7 +74,8 @@ p addSanitizerPasses(Vector<String>& pipeline, TargetSanitizer sanitizer) {
 
 /**
  * The passes of a pipeline, in the order they run. The default pipeline is followed by the sanitizer and the coverage pass, the pre-link pipeline stands alone and the post-link
- * pipeline is followed by the sanitizer pass
+ * pipeline is followed by the sanitizer pass. The thin pre-link pipeline is followed by the sanitizer pass as well, because the pipeline after the import runs inside the ThinLTO
+ * code generator, which has no sanitizer pass
  *
  * @param stage Stage of the optimization
  * @param level Opt level
@@ -74,6 +89,10 @@ public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, 
     switch stage {
         case PipelineStage::PRE_LINK: {
             pipeline.pushBack("lto-pre-link<" + levelName + ">");
+        }
+        case PipelineStage::THIN_PRE_LINK: {
+            pipeline.pushBack("thinlto-pre-link<" + levelName + ">");
+            addSanitizerPasses(pipeline, sanitizer);
         }
         case PipelineStage::POST_LINK: {
             pipeline.pushBack("lto<" + levelName + ">");

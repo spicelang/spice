@@ -529,7 +529,7 @@ def is_disabled(test_case: TestCase) -> bool:
         return True
     # Code coverage instrumentation is rejected in combination with LTO or the TPDE backend, and is not tested together with
     # the sanitizers
-    if OPTS.coverage and any(arg in ("-lto", "--backend=tpde", "--backend=TPDE") or arg.startswith("--sanitizer")
+    if OPTS.coverage and any(arg in ("--backend=tpde", "--backend=TPDE") or arg.startswith(("-lto", "--sanitizer"))
                              for arg in test_args):
         return True
     # Test cases, that use TPDE, need a compiler with TPDE support

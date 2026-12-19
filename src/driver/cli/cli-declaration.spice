@@ -471,7 +471,19 @@ p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
     subCmd.addFlag("-O3", p(const bool& _v) { this.setOptLevel(OptLevel::O3); }, "Aggressive optimization for best performance.");
     subCmd.addFlag("-Os", p(const bool& _v) { this.setOptLevel(OptLevel::Os); }, "Size optimization for output executable.");
     subCmd.addFlag("-Oz", p(const bool& _v) { this.setOptLevel(OptLevel::Oz); }, "Aggressive optimization for best size.");
-    subCmd.addFlag("-lto", this.raw.options.useLTO, "Enable link time optimization (LTO)");
+    // -lto
+    // Like --debug-info: the mode can only be attached with '=', and the bare '-lto' is a flag of its own, which means full LTO. The
+    // one that comes last on the command line wins
+    const p(const string&) ltoCallback = p(const string& mode) {
+        bool thin = false;
+        if parseLtoMode(String(mode), thin) {
+            this.setLtoMode(thin);
+        } else {
+            this.raiseError(CliErrorType::INVALID_LTO_MODE, String(mode));
+        }
+    };
+    subCmd.addOption("-lto", ltoCallback, "Enable link time optimization (LTO): full (default) or thin, e.g. -lto=thin");
+    subCmd.addFlag("-lto", p(const bool& _v) { this.setLtoMode(false); }, "Enable full link time optimization (LTO), same as -lto=full");
 
     // --backend
     const p(const string&) backendCallback = p(const string& backend) {
@@ -535,6 +547,16 @@ p CliDeclaration.addInstrumentationOptions(CliSubcommand& subCmd) {
 p CliDeclaration.setDebugInfoLevel(const DebugInfoLevel level) {
     this.raw.options.instrumentation.debugInfoLevel = level;
     this.raw.debugInfoLevel = Optional<DebugInfoLevel>(level);
+}
+
+/**
+ * Enable link time optimization, which was asked for explicitly by the user
+ *
+ * @param thin Whether ThinLTO is meant instead of full LTO
+ */
+p CliDeclaration.setLtoMode(bool thin) {
+    this.raw.options.useLTO = true;
+    this.raw.options.useThinLTO = thin;
 }
 
 /**

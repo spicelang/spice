@@ -1,0 +1,44 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/os/thread-pool";
+
+// Own imports
+import "@/base/concurrency";
+
+// The worker threads of the back end, for the jobs of the modules of the back end and the one of ThinLTO.
+
+/**
+ * One job per module for `runJobs`. `run` gets the index of the job in the worklist. A job writes only into the slot of its own index, which is what makes the jobs
+ * independent of each other
+ */
+public type IBackEndJobs interface {
+    public p run(unsigned long index);
+}
+
+/**
+ * Run `count` jobs on `jobCount` worker threads. The jobs start in the order of their index. All of them run, a failing job does not stop the others: what a job did
+ * is in its result slot, and the caller merges the slots in the order of the jobs
+ *
+ * @param jobs The jobs
+ * @param count Number of jobs
+ * @param jobCount Number of worker threads
+ * @return Whether the jobs ran. If the worker threads could not be started, none of the jobs ran, and the caller runs them one after the other
+ */
+public f<bool> runJobsInParallel(IBackEndJobs* jobs, unsigned long count, unsigned long jobCount) {
+    ThreadPool threadPool = ThreadPool(cast<unsigned short>(jobCount));
+    for unsigned long i = 0ul; i < count; i++ {
+        const unsigned long index = i;
+        threadPool.enqueue(p() {
+            jobs.run(index);
+        });
+    }
+    // Enter the parallel section before the worker threads start and leave it only after all of them were joined
+    ParallelSection _;
+    Result<bool> started = threadPool.start();
+    if started.isErr() {
+        return false;
+    }
+    threadPool.join();
+    return true;
+}

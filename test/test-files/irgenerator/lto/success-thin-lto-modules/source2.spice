@@ -1,0 +1,5 @@
+type T dyn;
+
+public f<T> larger<T>(T a, T b) {
+  return a > b ? a : b;
+}

@@ -31,7 +31,7 @@ public p initializeLLVMTargets(bool nativeOnly) {
 }
 
 // The LLVM C API cannot change the opt level of a target machine, so it is chosen when it is created
-f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
+public f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
     switch optLevel {
         case TargetOptLevel::O0: { return llvm::LLVMCodeGenOptLevel::None; }
         case TargetOptLevel::O1: { return llvm::LLVMCodeGenOptLevel::Less; }
@@ -41,7 +41,7 @@ f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
 }
 
 // PIE code is PIC for LLVM, the difference is the 'PIE Level' module flag
-f<llvm::LLVMRelocMode> getLLVMRelocMode(TargetReloc relocModel) {
+public f<llvm::LLVMRelocMode> getLLVMRelocMode(TargetReloc relocModel) {
     switch relocModel {
         case TargetReloc::STATIC: { return llvm::LLVMRelocMode::Static; }
         case TargetReloc::DEFAULT: { return llvm::LLVMRelocMode::PIC; } // The driver resolves it, so PIC is only the fallback

@@ -132,6 +132,7 @@ f<bool> testBuildCompileStats() {
     assert stats.getField("compiler").getField("version").getString() == String(__get_build_var<string>("SPICE_VERSION", "dev"));
     assert stats.getField("options").getField("optLevel").getString() == "O2";
     assert stats.getField("options").getField("lto").getBool();
+    assert !stats.getField("options").getField("thinLto").getBool();
     assert stats.getField("options").getField("backend").getString() == "llvm";
     assert getNumberField(stats.getField("options"), "jobs") == 4ul;
     assert getNumberField(stats.getField("wallTime"), "total") == 42ul;

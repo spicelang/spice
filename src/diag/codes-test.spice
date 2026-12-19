@@ -61,7 +61,7 @@ f<bool> testLinkerErrorTypeCodes() {
 
 #[test]
 f<bool> testCliErrorTypeCodes() {
-    assert getCliErrorTypeCount() == 13u;
+    assert getCliErrorTypeCount() == 14u;
     for unsigned int i = 0u; i < getCliErrorTypeCount(); i++ {
         assert len(getCliErrorTypePrefix(cast<CliErrorType>(i))) > 0l;
     }

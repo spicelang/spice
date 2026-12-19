@@ -206,6 +206,43 @@ f<bool> testTestLintInstallSubcommands() {
 }
 
 #[test]
+f<bool> testLtoModes() {
+    // The bare flag is full LTO. The mode can be attached with '=', in any case. The last one wins
+    CliRun none;
+    string[3] noneArgs = ["spice", "build", "main-file.spice"];
+    assert none.run(3, noneArgs);
+    assert !none.options.useLTO && !none.options.useThinLTO;
+    CliRun bare;
+    string[4] bareArgs = ["spice", "build", "-lto", "main-file.spice"];
+    assert bare.run(4, bareArgs);
+    assert bare.options.useLTO && !bare.options.useThinLTO;
+    assert bare.options.mainSourceFile.toGenericString() == "main-file.spice";
+    CliRun full;
+    string[4] fullArgs = ["spice", "build", "-lto=FULL", "main-file.spice"];
+    assert full.run(4, fullArgs);
+    assert full.options.useLTO && !full.options.useThinLTO;
+    CliRun thin;
+    string[4] thinArgs = ["spice", "build", "-lto=thin", "main-file.spice"];
+    assert thin.run(4, thinArgs);
+    assert thin.options.useLTO && thin.options.useThinLTO;
+    assert thin.options.mainSourceFile.toGenericString() == "main-file.spice";
+    CliRun thinThenFull;
+    string[5] thinThenFullArgs = ["spice", "build", "-lto=thin", "-lto", "main-file.spice"];
+    assert thinThenFull.run(5, thinThenFullArgs);
+    assert thinThenFull.options.useLTO && !thinThenFull.options.useThinLTO;
+    CliRun fullThenThin;
+    string[5] fullThenThinArgs = ["spice", "build", "-lto", "-lto=Thin", "main-file.spice"];
+    assert fullThenThin.run(5, fullThenThinArgs);
+    assert fullThenThin.options.useLTO && fullThenThin.options.useThinLTO;
+
+    CliRun invalid;
+    string[4] invalidArgs = ["spice", "build", "-lto=fat", "main-file.spice"];
+    assert !invalid.run(4, invalidArgs);
+    assert invalid.declaration.failure.code == CliErrorType::INVALID_LTO_MODE;
+    return true;
+}
+
+#[test]
 f<bool> testInstrumentation() {
     // The debug info level: names, the bare flag, '=' syntax, case, boolean values
     const string[4] levelArgs = ["-g", "--debug-info", "--debug-info=full", "--debug-info=FULL"];

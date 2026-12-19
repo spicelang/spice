@@ -11,6 +11,7 @@ import "@/diag/diagnostic";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end";
 import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/back-end-jobs";
 import "@/driver/pipeline/back-end-merge";
 import "@/driver/pipeline/object-paths";
 import "@/driver/stats/compile-stats";
@@ -56,6 +57,20 @@ f<bool> testBackEndRunsInParallelOnlyWithSeveralJobsAndModules() {
     assert !shouldRunBackEndInParallel(options, 8ul, 1ul);
     assert !shouldRunBackEndInParallel(options, 0ul, 10ul);
     assert !shouldRunBackEndInParallel(options, 8ul, 0ul);
+    return true;
+}
+
+#[test]
+f<bool> testThinLtoBackEndRunsInParallelUnlessDumped() {
+    // ThinLTO keeps a context per module, so its jobs run on several threads, unlike the ones of full LTO
+    ResolvedOptions options = makeOptions();
+    options.useLTO = true;
+    options.useThinLTO = true;
+    assert shouldRunBackEndInParallel(options, 8ul, 10ul);
+    assert !shouldRunBackEndInParallel(options, 1ul, 10ul);
+    assert !shouldRunBackEndInParallel(options, 8ul, 1ul);
+    options.dump.dumpIR = true;
+    assert !shouldRunBackEndInParallel(options, 8ul, 10ul);
     return true;
 }
 

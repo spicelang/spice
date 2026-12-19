@@ -5,11 +5,9 @@ import "std/data/vector";
 import "std/io/dir";
 import "std/io/filepath";
 import "std/os/system";
-import "std/os/thread-pool";
 import "std/type/type-conversion";
 
 // Own imports
-import "@/base/concurrency";
 import "@/base/system";
 import "@/codegen/llvm/shard-plan";
 import "@/codegen/target/target-info";
@@ -19,8 +17,10 @@ import "@/driver/observers/dot-dump";
 import "@/driver/pipeline/ir-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/back-end-jobs";
 import "@/driver/pipeline/back-end-lto";
 import "@/driver/pipeline/back-end-merge";
+import "@/driver/pipeline/back-end-thin-lto";
 import "@/driver/pipeline/object-paths";
 import "@/driver/stats/compile-stats";
 import "@/driver/stats/stage-timers";
@@ -38,22 +38,14 @@ const unsigned long MIN_SHARD_COST = 20000ul; // The size of a shard in nodes of
  * @param options Resolved options
  * @param jobCount Number of jobs that may run at the same time (`getCompileJobCount`)
  * @param moduleCount Number of modules of the back end
- * @return Whether the jobs of the modules run on several threads. The back end stays serial with LTO (all modules share the LTO context and module), when a dump is
- *         requested (their output order is part of what the user reads, and `--abort-after-dump` expects a well-defined stop) and with a single module
+ * @return Whether the jobs of the modules run on several threads. The back end stays serial with full LTO (all modules share the LTO context and module, which ThinLTO
+ *         does not: its modules have a context each), when a dump is (their output order is part of what the user reads, and `--abort-after-dump` expects a well-defined stop) and with a single module
  */
 public f<bool> shouldRunBackEndInParallel(const ResolvedOptions& options, unsigned long jobCount, unsigned long moduleCount) {
     const DumpSettings& dump = options.dump;
     const bool dumpRequested = dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles;
     const unsigned long jobs = jobCount < moduleCount ? jobCount : moduleCount;
-    return jobs > 1ul && !options.useLTO && !dumpRequested;
-}
-
-/**
- * One job per module for `runJobs`. `run` gets the index of the job in the worklist. A job writes only into the slot of its own index, which is what makes the jobs
- * independent of each other
- */
-public type IBackEndJobs interface {
-    public p run(unsigned long index);
+    return jobs > 1ul && (!options.useLTO || options.useThinLTO) && !dumpRequested;
 }
 
 /**
@@ -139,33 +131,6 @@ public f<unsigned int> getMaxShards(const ResolvedOptions& options, unsigned lon
 }
 
 /**
- * Run `count` jobs on `jobCount` worker threads. The jobs start in the order of their index. All of them run, a failing job does not stop the others: what a job did
- * is in its result slot, and the caller merges the slots in the order of the jobs
- *
- * @param jobs The jobs
- * @param count Number of jobs
- * @param jobCount Number of worker threads
- * @return Whether the jobs ran. If the worker threads could not be started, none of the jobs ran, and the caller runs them one after the other
- */
-public f<bool> runJobsInParallel(IBackEndJobs* jobs, unsigned long count, unsigned long jobCount) {
-    ThreadPool threadPool = ThreadPool(cast<unsigned short>(jobCount));
-    for unsigned long i = 0ul; i < count; i++ {
-        const unsigned long index = i;
-        threadPool.enqueue(p() {
-            jobs.run(index);
-        });
-    }
-    // Enter the parallel section before the worker threads start and leave it only after all of them were joined
-    ParallelSection _;
-    Result<bool> started = threadPool.start();
-    if started.isErr() {
-        return false;
-    }
-    threadPool.join();
-    return true;
-}
-
-/**
  * Create the directories of the object files below the output dir. The directories are made before the first job starts, so that no job races for them
  *
  * @param plan The object files of the compilation
@@ -214,12 +179,13 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
     const FilePath mainDir = FilePath(FilePath(graph.get(rootId).canonicalKey).getParentDir());
     const FilePath stdDir = findStdDir().canonical();
     const ObjectFilePlan plan = planObjectFiles(options, graph, worklist, mainDir, stdDir);
-    // With LTO, the object file of the main module is the only one
-    if !options.useLTO && !createObjectDirectories(plan, sink, linkRequest) {
+    // With full LTO, the object file of the main module is the only one
+    const bool fullLto = options.useLTO && !options.useThinLTO;
+    if !fullLto && !createObjectDirectories(plan, sink, linkRequest) {
         return false;
     }
     initializeLLVMTargets(options.isNativeTarget);
-    if options.useLTO {
+    if fullLto {
         return runLtoBackEnd(inputs, graph, worklist, plan, sink, timers, counters, linkRequest, aborted);
     }
     const unsigned long jobCount = getCompileJobCount(options, getCPUCoreCount());
@@ -227,6 +193,9 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
     // The thread pool takes an unsigned short: 0 would mean automatic, a larger count would wrap around
     if jobs > 65535ul {
         jobs = 65535ul;
+    }
+    if options.useThinLTO {
+        return runThinLtoBackEnd(inputs, graph, worklist, plan, sink, timers, counters, linkRequest, aborted, jobs, shouldRunBackEndInParallel(options, jobCount, worklist.getSize()));
     }
     // The jobs: one per module, and one per shard of a module that is split
     ShardPlan shardPlan;
