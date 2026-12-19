@@ -8,6 +8,7 @@
 import "std/bindings/openssl/openssl";
 import "std/io/file";
 import "std/iterator/array-iterator";
+import "std/net/impl/socket-native";
 import "std/net/impl/system-cert-store";
 import "std/net/socket";
 import "std/os/env";
@@ -179,7 +180,7 @@ public f<Result<TlsSocket>> openTlsClientSocket(string host, unsigned short port
                 sslFree(ssl);
                 ssl = nil<Ssl>;
                 sock.close();
-            } else if !sslConnect(ssl) {
+            } else if !connectWithoutSigPipe(ssl) {
                 errorMessage = sslVerifyResultOk(ssl) ? "TLS handshake failed" : "TLS certificate verification failed";
                 sslFree(ssl);
                 ssl = nil<Ssl>;
@@ -213,7 +214,11 @@ public f<Result<TlsSocket>> acceptTlsConnection(Socket& sock, const TlsContext& 
         errorMessage = "Could not create TLS connection state";
     } else {
         sslSetFd(ssl, sock.getConnFd());
-        if !sslAccept(ssl) {
+        // A client, that hangs up during the handshake, must not end the process through SIGPIPE
+        NativeSigPipeGuard sigPipeGuard = blockNativeSigPipe();
+        const bool accepted = sslAccept(ssl);
+        unblockNativeSigPipe(sigPipeGuard);
+        if !accepted {
             errorMessage = "TLS handshake failed";
             sslFree(ssl);
             ssl = nil<Ssl>;
@@ -244,7 +249,11 @@ public f<Result<TlsSocket>> acceptTlsConnection(Socket& sock, const TlsContext& 
  * @return Number of bytes read, or a value <= 0 on error/EOF
  */
 public f<long> TlsSocket.read(byte* buffer, long size) {
-    return sslRead(this.ssl, buffer, size);
+    // A read may write too, e.g. to answer a key update of the peer
+    NativeSigPipeGuard sigPipeGuard = blockNativeSigPipe();
+    const long bytesRead = sslRead(this.ssl, buffer, size);
+    unblockNativeSigPipe(sigPipeGuard);
+    return bytesRead;
 }
 
 /**
@@ -257,16 +266,24 @@ public f<long> TlsSocket.read(byte* buffer, long size) {
  * @return true if all bytes were written, false if the connection broke in between
  */
 public f<bool> TlsSocket.writeAll(byte* content, unsigned long size) {
+    // OpenSSL writes to the socket without MSG_NOSIGNAL, so a write to a connection, that the peer or a
+    // shutdown already ended, would end the process through SIGPIPE
+    NativeSigPipeGuard sigPipeGuard = blockNativeSigPipe();
     unsigned long bytesWritten = 0l;
-    while bytesWritten < size {
+    bool broken = false;
+    while bytesWritten < size && !broken {
         long written = 0l;
         unsafe {
             written = sslWrite(this.ssl, content + bytesWritten, cast<long>(size - bytesWritten));
         }
-        if written <= 0l { return false; }
-        bytesWritten += cast<unsigned long>(written);
+        if written <= 0l {
+            broken = true;
+        } else {
+            bytesWritten += cast<unsigned long>(written);
+        }
     }
-    return true;
+    unblockNativeSigPipe(sigPipeGuard);
+    return !broken;
 }
 
 /**
@@ -281,17 +298,27 @@ public f<bool> TlsSocket.setTimeout(unsigned long milliseconds) {
 }
 
 /**
+ * Shuts down the TLS layer, i.e. sends the close_notify alert and frees the TLS state, without closing
+ * the connection. Does nothing, if the TLS layer is shut down already.
+ */
+public p TlsSocket.endTls() {
+    if this.ssl != nil<Ssl> {
+        NativeSigPipeGuard sigPipeGuard = blockNativeSigPipe();
+        sslShutdown(this.ssl);
+        unblockNativeSigPipe(sigPipeGuard);
+        sslFree(this.ssl);
+        this.ssl = nil<Ssl>;
+    }
+}
+
+/**
  * Shuts down the TLS layer and closes the current connection, while keeping the listening socket
  * (for a server) open. This is what a server does after it has finished serving a single client.
  *
  * @return Closing the connection was successful or not
  */
 public f<bool> TlsSocket.closeConnection() {
-    if this.ssl != nil<Ssl> {
-        sslShutdown(this.ssl);
-        sslFree(this.ssl);
-        this.ssl = nil<Ssl>;
-    }
+    this.endTls();
     return this.sock.closeConnection();
 }
 
@@ -302,10 +329,19 @@ public f<bool> TlsSocket.closeConnection() {
  * @return Closing the connection was successful or not
  */
 public f<bool> TlsSocket.close() {
-    if this.ssl != nil<Ssl> {
-        sslShutdown(this.ssl);
-        sslFree(this.ssl);
-        this.ssl = nil<Ssl>;
-    }
+    this.endTls();
     return this.sock.close();
+}
+
+/**
+ * Performs the client side of a TLS handshake, without a SIGPIPE, if the server hangs up meanwhile
+ *
+ * @param ssl Connection state
+ * @return true once the handshake completed
+ */
+f<bool> connectWithoutSigPipe(Ssl ssl) {
+    NativeSigPipeGuard sigPipeGuard = blockNativeSigPipe();
+    const bool connected = sslConnect(ssl);
+    unblockNativeSigPipe(sigPipeGuard);
+    return connected;
 }

@@ -19,6 +19,10 @@ const int NATIVE_SO_RCVTIMEO = 20;       // Timeout for receive operations
 const int NATIVE_SO_SNDTIMEO = 21;       // Timeout for send operations
 const int NATIVE_MSG_NOSIGNAL = 16384;   // Do not raise SIGPIPE when writing to a broken connection (0x4000)
 const int NATIVE_CLOCK_MONOTONIC = 1;    // Clock, that is not affected by changes of the system time
+const int NATIVE_SHUT_RDWR = 2;          // Shut a connection down for reading and writing
+const int NATIVE_SIG_BLOCK = 0;          // Add the given signals to the signal mask of the thread
+const int NATIVE_SIG_SETMASK = 2;        // Replace the signal mask of the thread
+const unsigned long NATIVE_SIGPIPE_BIT = 4096l; // SIGPIPE is signal 13, i.e. bit 12 of the first word of a signal set
 const string NATIVE_RESOLV_CONF_PATH = "/etc/resolv.conf";
 const string NATIVE_HOSTS_FILE_PATH = "/etc/hosts";
 
@@ -40,6 +44,21 @@ type NativeTimeSpec struct {
     long tvNsec // Nanoseconds
 }
 
+/**
+ * Set of signals. Mirrors `sigset_t` of glibc and musl, which both take 1024 bits.
+ */
+type NativeSigSet struct {
+    unsigned long[16] words
+}
+
+/**
+ * State of SIGPIPE, that blockNativeSigPipe saves, so that unblockNativeSigPipe can restore it
+ */
+public type NativeSigPipeGuard struct {
+    NativeSigSet previousMask // Signal mask of the thread before SIGPIPE was blocked
+    bool wasPending           // Whether a SIGPIPE was pending already, which is not ours to discard then
+}
+
 // External functions
 ext f<int> socket(int /*domain*/, int /*type*/, int /*protocol*/);
 ext f<int> connect(int /*sockfd*/, byte* /*address*/, unsigned int /*address_len*/);
@@ -51,6 +70,10 @@ ext f<long> read(int /*fd*/, byte* /*buf*/, unsigned long /*length*/);
 ext f<long> send(int /*sockfd*/, byte* /*buf*/, unsigned long /*length*/, int /*flags*/);
 ext f<int> clock_gettime(int /*clockId*/, NativeTimeSpec* /*time*/);
 ext f<int> close(int /*fd*/);
+ext f<int> shutdown(int /*sockfd*/, int /*how*/);
+ext f<int> pthread_sigmask(int /*how*/, NativeSigSet* /*set*/, NativeSigSet* /*oldset*/);
+ext f<int> sigpending(NativeSigSet* /*set*/);
+ext f<int> sigtimedwait(NativeSigSet* /*set*/, byte* /*info*/, NativeTimeSpec* /*timeout*/);
 ext f<long> getrandom(byte* /*buf*/, unsigned long /*buflen*/, unsigned int /*flags*/);
 
 /**
@@ -231,6 +254,19 @@ public f<bool> closeNativeSocket(int sockFd) {
 }
 
 /**
+ * Ends a connection in both directions without releasing its descriptor: a read or write, that blocks
+ * on it in another thread, returns right away, and so does every later one. The descriptor stays
+ * valid until it is closed.
+ *
+ * @param sockFd Socket file descriptor
+ * @return Shutting the connection down was successful or not
+ */
+#[ignoreUnusedReturnValue]
+public f<bool> shutdownNativeSocket(int sockFd) {
+    return shutdown(sockFd, NATIVE_SHUT_RDWR) == 0;
+}
+
+/**
  * Returns the path of the hosts file of the system
  *
  * @return Path of the hosts file
@@ -246,4 +282,52 @@ public f<String> getNativeHostsFilePath() {
  */
 public f<Result<String>> readNativeResolverConfig() {
     return readFile(NATIVE_RESOLV_CONF_PATH);
+}
+
+/**
+ * Returns a signal set, that holds SIGPIPE only
+ */
+f<NativeSigSet> getNativeSigPipeSet() {
+    NativeSigSet sigPipeSet = NativeSigSet{};
+    for int i = 0; i < 16; i++ { sigPipeSet.words[i] = 0l; }
+    sigPipeSet.words[0] = NATIVE_SIGPIPE_BIT;
+    return sigPipeSet;
+}
+
+/**
+ * Checks whether a SIGPIPE is pending for the calling thread
+ */
+f<bool> isNativeSigPipePending() {
+    NativeSigSet pending = NativeSigSet{};
+    if sigpending(&pending) != 0 { return false; }
+    return (pending.words[0] & NATIVE_SIGPIPE_BIT) != 0l;
+}
+
+/**
+ * Blocks SIGPIPE for the calling thread. A write to a connection, that the peer or a shutdown already
+ * ended, raises SIGPIPE, which ends the process by default. Writes, that cannot pass a flag against it
+ * (like the ones of OpenSSL), go between this and unblockNativeSigPipe, and fail with EPIPE instead.
+ *
+ * @return State to hand to unblockNativeSigPipe
+ */
+public f<NativeSigPipeGuard> blockNativeSigPipe() {
+    NativeSigPipeGuard guard = NativeSigPipeGuard{};
+    NativeSigSet sigPipeSet = getNativeSigPipeSet();
+    pthread_sigmask(NATIVE_SIG_BLOCK, &sigPipeSet, &guard.previousMask);
+    guard.wasPending = isNativeSigPipePending();
+    return guard;
+}
+
+/**
+ * Discards the SIGPIPE, that the writes since blockNativeSigPipe raised, and restores the signal mask
+ *
+ * @param guard State, that blockNativeSigPipe returned
+ */
+public p unblockNativeSigPipe(NativeSigPipeGuard& guard) {
+    if !guard.wasPending && isNativeSigPipePending() {
+        NativeSigSet sigPipeSet = getNativeSigPipeSet();
+        NativeTimeSpec noWait = NativeTimeSpec{0l, 0l};
+        sigtimedwait(&sigPipeSet, nil<byte*>, &noWait);
+    }
+    pthread_sigmask(NATIVE_SIG_SETMASK, &guard.previousMask, nil<NativeSigSet*>);
 }

@@ -1551,6 +1551,10 @@ const long READ_CHUNK_SIZE = 4096l;
 // Upper bound on how much of a message is kept in memory before it is rejected, 8 MiB by default
 public const unsigned long DEFAULT_MAX_MESSAGE_SIZE = 8388608l;
 
+// Upper bound on the size of a message head, 64 KiB by default. A head is parsed into a header field per
+// line, so a head of the size of a whole message would cost many times its size in memory.
+public const unsigned long DEFAULT_MAX_HEAD_SIZE = 65536l;
+
 // Generic connection type of the wire transport below. It is never constrained to an interface -
 // any type that provides `writeAll(byte*, unsigned long) -> bool` and `read(byte*, long) -> long`
 // works, which both `Socket` (see "std/net/socket") and `TlsSocket` (see "std/net/tls") do. This
@@ -1591,14 +1595,15 @@ public f<bool> sendResponse<C>(C& socket, const HttpResponse& response) {
  *
  * @param socket Socket to read from
  * @param maxSize Maximum number of bytes to accept for head and body each
+ * @param maxHeadSize Maximum number of bytes to accept for the head, if less than maxSize
  * @return The received request, or an error describing why it could not be received
  */
-public f<Result<HttpRequest>> receiveRequest<C>(C& socket, unsigned long maxSize = DEFAULT_MAX_MESSAGE_SIZE) {
+public f<Result<HttpRequest>> receiveRequest<C>(C& socket, unsigned long maxSize = DEFAULT_MAX_MESSAGE_SIZE, unsigned long maxHeadSize = DEFAULT_MAX_HEAD_SIZE) {
     HttpRequest request = HttpRequest();
     String buffer = String();
     string errorMessage = "";
 
-    Result<String> headResult = readHead(socket, buffer, maxSize);
+    Result<String> headResult = readHead(socket, buffer, maxHeadSize < maxSize ? maxHeadSize : maxSize);
     if headResult.isErr() {
         const Error& error = headResult.getErr();
         errorMessage = error.getMessage();
@@ -1635,14 +1640,15 @@ public f<Result<HttpRequest>> receiveRequest<C>(C& socket, unsigned long maxSize
  * @param socket Socket to read from
  * @param expectBody Whether the response carries a body at all - a response to HEAD never does
  * @param maxSize Maximum number of bytes to accept for head and body each
+ * @param maxHeadSize Maximum number of bytes to accept for the head, if less than maxSize
  * @return The received response, or an error describing why it could not be received
  */
-public f<Result<HttpResponse>> receiveResponse<C>(C& socket, bool expectBody = true, unsigned long maxSize = DEFAULT_MAX_MESSAGE_SIZE) {
+public f<Result<HttpResponse>> receiveResponse<C>(C& socket, bool expectBody = true, unsigned long maxSize = DEFAULT_MAX_MESSAGE_SIZE, unsigned long maxHeadSize = DEFAULT_MAX_HEAD_SIZE) {
     HttpResponse response = HttpResponse();
     String buffer = String();
     string errorMessage = "";
 
-    Result<String> headResult = readHead(socket, buffer, maxSize);
+    Result<String> headResult = readHead(socket, buffer, maxHeadSize < maxSize ? maxHeadSize : maxSize);
     if headResult.isErr() {
         const Error& error = headResult.getErr();
         errorMessage = error.getMessage();
@@ -1728,12 +1734,19 @@ f<Result<String>> readHead<C>(C& socket, String& buffer, unsigned long maxSize) 
     bool done = false;
 
     while !done {
+        // Only the bytes, that arrive now, can complete the empty line, so the search starts right in front
+        // of them, instead of scanning the whole head again after every read
+        const unsigned long scannedLength = pending.getLength();
         if !readChunkInto(socket, pending) {
             errorMessage = "Connection closed before the message head was complete";
             done = true;
         } else {
-            headEnd = findHeadEnd(pending);
+            headEnd = pending.find("\r\n\r\n", scannedLength > 3l ? scannedLength - 3l : 0l);
             if headEnd != -1l {
+                // The head may have arrived in one piece with more bytes than allowed
+                if cast<unsigned long>(headEnd) > maxSize {
+                    errorMessage = "Message head exceeds the maximum message size";
+                }
                 done = true;
             } else if pending.getLength() > maxSize {
                 errorMessage = "Message head exceeds the maximum message size";
@@ -1883,12 +1896,14 @@ f<Result<String>> readChunkedBody<C>(C& socket, String& buffer, unsigned long ma
         // at the maximum message size.
         long lineEnd = buffer.find(CRLF, pos);
         while lineEnd == -1l && errorMessage == "" {
-            if buffer.getLength() - pos > maxSize {
+            // Like for the head, only the bytes, that arrive now, can complete the CRLF
+            const unsigned long scannedLength = buffer.getLength();
+            if scannedLength - pos > maxSize {
                 errorMessage = "Chunk size line exceeds the maximum message size";
             } else if !readChunkInto(socket, buffer) {
                 errorMessage = "Connection closed inside a chunked body";
             } else {
-                lineEnd = buffer.find(CRLF, pos);
+                lineEnd = buffer.find(CRLF, scannedLength > pos + 1l ? scannedLength - 1l : pos);
             }
         }
 
@@ -1916,12 +1931,13 @@ f<Result<String>> readChunkedBody<C>(C& socket, String& buffer, unsigned long ma
                 const unsigned long trailerStart = cast<unsigned long>(lineEnd);
                 long trailerEnd = buffer.find("\r\n\r\n", trailerStart);
                 while trailerEnd == -1l && errorMessage == "" {
-                    if buffer.getLength() - trailerStart > maxSize {
+                    const unsigned long scannedLength = buffer.getLength();
+                    if scannedLength - trailerStart > maxSize {
                         errorMessage = "Trailer section exceeds the maximum message size";
                     } else if !readChunkInto(socket, buffer) {
                         errorMessage = "Connection closed inside a chunked body";
                     } else {
-                        trailerEnd = buffer.find("\r\n\r\n", trailerStart);
+                        trailerEnd = buffer.find("\r\n\r\n", scannedLength > trailerStart + 3l ? scannedLength - 3l : trailerStart);
                     }
                 }
                 done = true;

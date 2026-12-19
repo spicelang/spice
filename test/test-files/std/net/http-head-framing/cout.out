@@ -14,3 +14,5 @@ folded first field: Message head carries a folded field line
 bare LF response: Message head carries a bare CR or LF
 malformed response version: Status line carries a malformed HTTP version
 received bare LF: Message head carries a bare CR or LF
+received large head: Message head exceeds the maximum message size
+received small head: /a
