@@ -7,6 +7,9 @@ import "std/os/env";
 import "std/os/os";
 import "std/os/impl/process_native";
 
+// Constants
+const string BATCH_ARGUMENTS_ERROR = "The arguments cannot be passed to the batch file as they are";
+
 /**
  * Result of a process, that was run via runProcessCaptured()
  */
@@ -29,6 +32,10 @@ public type ProcessStatus struct {
  * No shell is involved: the arguments are passed verbatim to the program, so they are never interpreted as shell syntax
  * (no variable expansion, globbing, redirections, command separators, ...). Use this instead of execCmd() for any
  * command, whose arguments are influenced by (untrusted) input.
+ *
+ * On Windows, a batch file (.bat, .cmd) is the exception: Windows can only run it with cmd.exe, which interprets its
+ * command line. The arguments are quoted, so that cmd.exe passes them on as they are, but an argument with a quote, a %
+ * or a line break cannot be passed like that. Then the batch file is not started and an error is returned.
  *
  * @param program Name or path of the program. A bare name is searched for on the PATH
  * @param args Arguments for the program (without the program itself)
@@ -55,6 +62,9 @@ public f<Result<ProcessStatus>> runProcessWithStatus(const String& program, cons
     if programPath.isEmpty() {
         return err<ProcessStatus>(Error("Program not found"));
     }
+    if !canPassArgumentsVerbatim(programPath, args) {
+        return err<ProcessStatus>(Error(BATCH_ARGUMENTS_ERROR));
+    }
     String output;
     ProcessStatus status;
     // Spawn the resolved path, so that the validated program runs. Otherwise, the spawn would search again with its own rules,
@@ -67,7 +77,8 @@ public f<Result<ProcessStatus>> runProcessWithStatus(const String& program, cons
 }
 
 /**
- * Run a program, wait for it to terminate and capture its standard output. Like runProcess(), no shell is involved.
+ * Run a program, wait for it to terminate and capture its standard output. Like runProcess(), no shell is involved (see
+ * there for batch files on Windows).
  *
  * @param program Name or path of the program. A bare name is searched for on the PATH
  * @param args Arguments for the program (without the program itself)
@@ -78,6 +89,9 @@ public f<Result<ProcessResult>> runProcessCaptured(const String& program, const 
     const String programPath = findProgram(program);
     if programPath.isEmpty() {
         return err<ProcessResult>(Error("Program not found"));
+    }
+    if !canPassArgumentsVerbatim(programPath, args) {
+        return err<ProcessResult>(Error(BATCH_ARGUMENTS_ERROR));
     }
     ProcessResult processResult;
     // Spawn the resolved path, so that the validated program runs (see runProcess)
