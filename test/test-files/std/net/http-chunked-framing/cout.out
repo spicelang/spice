@@ -1,0 +1,15 @@
+chunks: [Wikipedia]
+extension: [Wiki]
+trailer: [Wiki]
+overflowing size: Malformed chunk size
+largest size: Message body exceeds the maximum message size
+too long data: Chunk data does not end with CRLF
+missing end: Connection closed inside a chunked body
+endless size line: Chunk size line exceeds the maximum message size
+not chunked: Request body without the chunked transfer coding
+chunked not final: Malformed Transfer-Encoding field
+chunked twice: Malformed Transfer-Encoding field
+with Content-Length: Request with both Transfer-Encoding and Content-Length
+response with Content-Length: [Wiki]
+response not chunked: [raw bytes]
+response chunked not final: Malformed Transfer-Encoding field

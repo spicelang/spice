@@ -1,0 +1,98 @@
+import "std/iterator/array-iterator";
+import "std/net/http";
+
+/**
+ * Connection, that hands the given bytes to the transport functions of std/net/http in place of a socket
+ */
+public type MemoryConnection struct {
+    String input
+    unsigned long readPos = 0l
+}
+
+public p MemoryConnection.ctor(string input) {
+    this.input = String(input);
+}
+
+public f<long> MemoryConnection.read(byte* buffer, long size) {
+    unsigned long count = this.input.getLength() - this.readPos;
+    if count > cast<unsigned long>(size) { count = cast<unsigned long>(size); }
+    for unsigned long i = 0l; i < count; i++ {
+        unsafe {
+            buffer[i] = cast<byte>(this.input[this.readPos + i]);
+        }
+    }
+    this.readPos += count;
+    return cast<long>(count);
+}
+
+// Receives a request and prints its body or the error
+p printRequest(string name, string message, unsigned long maxSize = DEFAULT_MAX_MESSAGE_SIZE) {
+    MemoryConnection connection = MemoryConnection(message);
+    Result<HttpRequest> result = receiveRequest(connection, maxSize);
+    if result.isOk() {
+        printf("%s: [%s]\n", name, result.unwrap().body);
+    } else {
+        printf("%s: %s\n", name, result.getErr().getMessage());
+    }
+}
+
+// Receives a response and prints its body or the error
+p printResponse(string name, string message) {
+    MemoryConnection connection = MemoryConnection(message);
+    Result<HttpResponse> result = receiveResponse(connection);
+    if result.isOk() {
+        printf("%s: [%s]\n", name, result.unwrap().body);
+    } else {
+        printf("%s: %s\n", name, result.getErr().getMessage());
+    }
+}
+
+f<int> main() {
+    // ----- Transfer codings -----
+    // Chunked counts only as the whole final list element, of all Transfer-Encoding fields together
+    foreach const string chunkedValue : ["chunked", "Chunked", "gzip, chunked", " gzip ,, chunked "] {
+        HttpHeaders chunked;
+        chunked.add(HEADER_TRANSFER_ENCODING, chunkedValue);
+        assert chunked.isChunked();
+    }
+    HttpHeaders split;
+    split.add(HEADER_TRANSFER_ENCODING, "gzip");
+    split.add("transfer-encoding", "chunked");
+    assert split.isChunked();
+    assert split.getTransferCodings().getSize() == 2l;
+    foreach const string otherValue : ["", "xchunked", "chunked;x=1", "chunked, gzip", "gzip"] {
+        HttpHeaders other;
+        other.add(HEADER_TRANSFER_ENCODING, otherValue);
+        assert !other.isChunked();
+    }
+    HttpHeaders split2;
+    split2.add(HEADER_TRANSFER_ENCODING, "chunked");
+    split2.add(HEADER_TRANSFER_ENCODING, "gzip");
+    assert !split2.isChunked();
+    HttpHeaders absent;
+    assert !absent.isChunked();
+
+    // ----- Chunked requests -----
+    printRequest("chunks", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n");
+    printRequest("extension", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4 ;ext=1\r\nWiki\r\n0\r\n\r\n");
+    printRequest("trailer", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\nX-Trailer: 1\r\n\r\n");
+    // 2^64 + 4 must not wrap around to 4
+    printRequest("overflowing size", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n10000000000000004\r\nWiki\r\n0\r\n\r\n");
+    printRequest("largest size", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n7fffffffffffffff\r\nWiki\r\n0\r\n\r\n");
+    printRequest("too long data", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWikiXX\r\n0\r\n\r\n");
+    printRequest("missing end", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\n");
+    printRequest("endless size line", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n00000000000000000000000000000000000000000000000000000000000000000000", 64l);
+
+    // ----- Framing, that recipients could read differently -----
+    printRequest("not chunked", "POST /a HTTP/1.1\r\nTransfer-Encoding: xchunked\r\n\r\n4\r\nWiki\r\n0\r\n\r\n");
+    printRequest("chunked not final", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked, gzip\r\n\r\n4\r\nWiki\r\n0\r\n\r\n");
+    printRequest("chunked twice", "POST /a HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\n\r\n");
+    printRequest("with Content-Length", "POST /a HTTP/1.1\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\n\r\n");
+
+    // ----- Responses -----
+    // Transfer-Encoding overrides Content-Length, and a response without chunked as final coding ends with the connection
+    printResponse("response with Content-Length", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\n\r\n");
+    printResponse("response not chunked", "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\nraw bytes");
+    printResponse("response chunked not final", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\n\r\n4\r\nWiki\r\n0\r\n\r\n");
+    return 0;
+}
