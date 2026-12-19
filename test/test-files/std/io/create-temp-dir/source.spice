@@ -1,0 +1,20 @@
+import "std/io/dir";
+import "std/os/filesystem";
+
+f<int> main() {
+    Result<String> firstResult = createTempDir("spice-std-test-");
+    Result<String> secondResult = createTempDir("spice-std-test-");
+    printf("Created: %d %d\n", firstResult.isOk(), secondResult.isOk());
+    const String first = firstResult.unwrap();
+    const String second = secondResult.unwrap();
+
+    // Both dirs exist in the temp dir, with the prefix and a name of their own
+    printf("Existing: %d %d\n", dirExists(first.getRaw()), dirExists(second.getRaw()));
+    printf("In the temp dir: %d\n", first.startsWith(getTempDir()));
+    printf("With the prefix: %d\n", first.contains("spice-std-test-"));
+    printf("Unique: %d\n", first != second);
+
+    // The dirs are empty and can be removed
+    printf("Removed: %d %d\n", rmDir(first.getRaw()) == 0, rmDir(second.getRaw()) == 0);
+    printf("Existing after remove: %d %d\n", dirExists(first.getRaw()), dirExists(second.getRaw()));
+}

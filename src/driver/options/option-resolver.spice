@@ -29,6 +29,7 @@ public type OptionFailure struct {
  */
 public type ResolvePlan struct {
     public Vector<String> directoriesToCreate // In order. Failing to create one is fatal
+    public bool createPrivateOutputDir = false // Create the output dir as a new private dir in the temp dir, and move the output path into it (run, test)
     public bool uninstall = false // Delete the file at uninstallPath, and report whether it was there
     public FilePath uninstallPath
     public bool applyLlvmArgs = false // Pass options.llvmArgs to LLVM
@@ -162,10 +163,12 @@ public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& 
     }
 
     // Set output path and dir
+    plan.createPrivateOutputDir = raw.shouldExecute;
     if raw.shouldExecute {
         options.execute = true;
-        const long millis = this.host.getCurrentMillis();
-        options.outputDir = FilePath(this.host.getTempDir()) / "spice" / "output" / toString(millis);
+        // The executable goes into a new dir in the temp dir, that only the user can access. Its name is random, so `applyPlan` creates it and moves the output path into
+        // it. A predictable path in a temp dir, that all users share, could be created beforehand by another user, who could then swap the executable before it runs
+        options.outputDir = FilePath(this.host.getTempDir());
         options.outputPath = options.outputDir / options.mainSourceFile.getFileName();
     } else if !options.outputPath.isEmpty() {
         if this.host.isDirectory(String(options.outputPath.toString())) {
@@ -186,7 +189,9 @@ public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& 
     options.outputPath.replaceExtension(getOutputFileExtension(String(options.targetTriple.value), options.outputContainer));
 
     // Create the output directory in case it does not exist yet
-    plan.directoriesToCreate.pushBack(String(options.outputDir.toString()));
+    if !plan.createPrivateOutputDir {
+        plan.directoriesToCreate.pushBack(String(options.outputDir.toString()));
+    }
 }
 
 /**

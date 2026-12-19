@@ -3,11 +3,15 @@
 // Std imports
 import "std/data/vector";
 import "std/io/dir";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/filesystem";
 import "std/text/string-ext";
 
 // Own imports
 import "@/driver/commands/uninstall-command";
 import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 /**
@@ -27,14 +31,50 @@ f<bool> createPlannedDirectories(const ResolvePlan& plan) {
 }
 
 /**
+ * Create the output dir of the run and the test command: a new dir in the temp dir, that only the user can access, with a random
+ * name. A path, that exists already, is never used. The output path moves into the new dir
+ *
+ * @param options Resolved options, whose output dir and output path are set to the new dir
+ * @return Whether the dir was created. A failure is fatal
+ */
+f<bool> createPrivateOutputDir(ResolvedOptions& options) {
+    Result<String> dirResult = createTempDir("spice-run-");
+    if dirResult.isErr() {
+        printf("Could not create a temporary output directory in '%s'\n", getTempDir());
+        return false;
+    }
+    const String fileName = options.outputPath.getFileName();
+    options.outputDir = FilePath(dirResult.unwrap());
+    options.outputPath = options.outputDir / fileName;
+    return true;
+}
+
+/**
+ * Remove the private output dir of the run and the test command again, with the executable in it. A dir, that holds more than
+ * that, e.g. dumps or object files, that were asked to be kept, stays
+ *
+ * @param options Resolved options
+ * @return Whether the dir was removed
+ */
+public f<bool> removePrivateOutputDir(const ResolvedOptions& options) {
+    // There is no executable, if the compilation failed before it was linked
+    const bool _ = deleteFile(options.outputPath.toString());
+    return rmDir(options.outputDir.toString()) == 0;
+}
+
+/**
  * Apply the side effects, that the option resolver recorded in the plan instead of doing them itself: create the directories
  * and, if requested, delete the installed executable
  *
  * @param plan Plan of the option resolver
+ * @param options Resolved options. The output dir and the output path change, if the plan creates a private output dir
  * @return Whether the plan was applied. If not, the driver ends with exit code 1
  */
-public f<bool> applyPlan(const ResolvePlan& plan) {
+public f<bool> applyPlan(const ResolvePlan& plan, ResolvedOptions& options) {
     if !createPlannedDirectories(plan) {
+        return false;
+    }
+    if plan.createPrivateOutputDir && !createPrivateOutputDir(options) {
         return false;
     }
     if plan.uninstall {

@@ -21,14 +21,9 @@ public type ITargetQueries interface {
 }
 
 /**
- * The queries of the option resolver on the host: the clock, the temp dir and the file system.
+ * The queries of the option resolver on the host: the temp dir and the file system.
  */
 public type IHostEnvironment interface {
-    /**
-     * @return Milliseconds since the epoch
-     */
-    public f<long> getCurrentMillis();
-
     /**
      * @return Directory for temporary files
      */

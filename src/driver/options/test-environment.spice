@@ -8,7 +8,7 @@ import "@/driver/options/host-queries";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // The host of the tests of the options and of the command line: the compiler runs on x86_64-unknown-linux-gnu, the TPDE backend is
-// not available unless a test says so, the clock stands at 1234, and every file exists, except for the ones named 'does-not-exist'.
+// not available unless a test says so, and every file exists, except for the ones named 'does-not-exist'.
 // So the results do not depend on the machine.
 
 public type TestEnvironment struct : ITargetQueries, IHostEnvironment {
@@ -22,10 +22,6 @@ public f<llvm::Triple> TestEnvironment.getDefaultTriple() {
 
 public f<bool> TestEnvironment.isTpdeAvailable() {
     return this.tpdeAvailable;
-}
-
-public f<long> TestEnvironment.getCurrentMillis() {
-    return 1234l;
 }
 
 public f<String> TestEnvironment.getTempDir() {

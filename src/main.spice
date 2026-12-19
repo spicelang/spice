@@ -14,6 +14,41 @@ import "@/driver/options/options-types";
 import "@/tools/format/format-command";
 
 /**
+ * Compile the main source file with the resolved options and execute the output, if the command asks for it
+ *
+ * @param resolver Resolver of the options
+ * @param raw Parsed command line
+ * @param options Resolved options
+ * @param plan Plan of the resolver
+ * @return Exit code of the compiler, or the one of the executed output
+ */
+f<int> compile(OptionResolver& resolver, const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
+    if !resolver.enrich(raw, options, plan) {
+        printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(resolver.failure.code), resolver.failure.message.getRaw());
+        return 1;
+    }
+    if plan.applyLlvmArgs {
+        applyLlvmArgs(options.llvmArgs);
+    }
+    // The front end is there: load the main file and the files it imports, and dump the ASTs that were asked for
+    bool aborted = false;
+    const int frontEndExitCode = runFrontEndCommand(options, aborted);
+    if frontEndExitCode != 0 {
+        return frontEndExitCode;
+    }
+    // A dump with --abort-after-dump ends the compilation, whatever else was asked
+    if aborted {
+        return 0;
+    }
+    // Execute the output and pass on its exit code (the run and the test command)
+    if options.execute {
+        return runExecutable(options);
+    }
+    // The output is built and nothing is left to run
+    return 0;
+}
+
+/**
  * Entry point of the Spice compiler. It parses the command line, resolves the options and runs the command.
  *
  * @param argc Argument count
@@ -39,33 +74,16 @@ f<int> main(int argc, string[] argv) {
         const FormatOptions& formatOptions = declaration.formatOptions;
         return runFormatCommand(FormatCommandOptions(formatOptions.path, formatOptions.check, formatOptions.toStdout));
     }
-    if !applyPlan(plan) {
+    if !applyPlan(plan, options) {
         return 1;
     }
     if !raw.shouldCompile {
         return 0; // The parser handled the command, e.g. it printed the help
     }
-    if !resolver.enrich(raw, options, plan) {
-        printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(resolver.failure.code), resolver.failure.message.getRaw());
-        return 1;
+    const int compileExitCode = compile(resolver, raw, options, plan);
+    // The private output dir of the run and the test command is removed again, unless it holds more than the executable
+    if plan.createPrivateOutputDir {
+        const bool _ = removePrivateOutputDir(options);
     }
-    if plan.applyLlvmArgs {
-        applyLlvmArgs(options.llvmArgs);
-    }
-    // The front end is there: load the main file and the files it imports, and dump the ASTs that were asked for
-    bool aborted = false;
-    const int frontEndExitCode = runFrontEndCommand(options, aborted);
-    if frontEndExitCode != 0 {
-        return frontEndExitCode;
-    }
-    // A dump with --abort-after-dump ends the compilation, whatever else was asked
-    if aborted {
-        return 0;
-    }
-    // Execute the output and pass on its exit code (the run and the test command)
-    if options.execute {
-        return runExecutable(options);
-    }
-    // The output is built and nothing is left to run
-    return 0;
+    return compileExitCode;
 }

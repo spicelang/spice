@@ -5,7 +5,6 @@ import "std/io/dir";
 import "std/data/vector";
 import "std/io/filepath";
 import "std/os/filesystem";
-import "std/time/time";
 
 // Own imports
 import "@/base/system";
@@ -16,7 +15,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/spice_packages/tpde/tpde" as tpde;
 
 /**
- * The host of the compiler: the real clock, file system and LLVM. The compiler build has no TPDE backend yet.
+ * The host of the compiler: the real file system and LLVM. The compiler build has no TPDE backend yet.
  */
 public type RealEnvironment struct : ITargetQueries, IHostEnvironment {}
 
@@ -26,10 +25,6 @@ public f<llvm::Triple> RealEnvironment.getDefaultTriple() {
 
 public f<bool> RealEnvironment.isTpdeAvailable() {
     return tpde::isAvailable();
-}
-
-public f<long> RealEnvironment.getCurrentMillis() {
-    return getCurrentMillis();
 }
 
 public f<String> RealEnvironment.getTempDir() {
