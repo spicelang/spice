@@ -3,6 +3,7 @@ import "std/data/linked-list";
 import "std/iterator/iterable";
 import "std/iterator/iterator";
 import "std/data/pair";
+import "std/data/span";
 
 // Add generic type definitions
 type V dyn;
@@ -17,6 +18,26 @@ type V dyn;
  */
 public type Set<V> struct : IIterable<V> {
     RedBlackTree<V, bool> tree
+}
+
+/**
+ * Construct an empty set
+ */
+public inline p Set.ctor() {}
+
+/**
+ * Construct a set with a copy of each item of a span. A sized array converts to a span implicitly, so the
+ * declaration `Set<...> x = [...];` constructs a set of these items
+ *
+ * @param items Items to insert
+ */
+#[core.compiler.implicitCtor]
+public p Set.ctor(Span<const V> items) {
+    for unsigned long index = 0ul; index < items.size; index++ {
+        unsafe {
+            this.insert(items.data[index]);
+        }
+    }
 }
 
 /**

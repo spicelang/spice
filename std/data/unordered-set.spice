@@ -3,6 +3,7 @@ import "std/data/linked-list";
 import "std/iterator/iterable";
 import "std/iterator/iterator";
 import "std/data/pair";
+import "std/data/span";
 
 // Add generic type definitions
 type V dyn;
@@ -27,6 +28,22 @@ public type UnorderedSet<V> struct : IIterable<V> {
  */
 public p UnorderedSet.ctor(unsigned long initialCapacity = 0l) {
     this.hashTable.ctor(initialCapacity);
+}
+
+/**
+ * Construct an unordered set with a copy of each item of a span. A sized array converts to a span implicitly, so the
+ * declaration `UnorderedSet<...> x = [...];` constructs an unordered set of these items
+ *
+ * @param items Items to insert
+ */
+#[core.compiler.implicitCtor]
+public p UnorderedSet.ctor(Span<const V> items) {
+    this.ctor(0l);
+    for unsigned long index = 0ul; index < items.size; index++ {
+        unsafe {
+            this.insert(items.data[index]);
+        }
+    }
 }
 
 /**
