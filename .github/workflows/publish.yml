@@ -344,6 +344,11 @@ jobs:
       build-compiler-macos-aarch64
     ]
     runs-on: ubuntu-latest
+    # GoReleaser creates the GitHub release with the token and closes the milestone of the version. The images, the
+    # Homebrew cask and the packages are pushed with their own secrets
+    permissions:
+      contents: write
+      issues: write
     env:
       DOCKER_CLI_EXPERIMENTAL: enabled
     steps:
@@ -432,6 +437,8 @@ jobs:
     needs: build-artifacts
     runs-on: ubuntu-slim
     if: contains(github.ref, 'rc') == false
+    # The upload uses the Nexus credentials only, the token is not needed
+    permissions: {}
     strategy:
       matrix:
         arch:
@@ -475,6 +482,9 @@ jobs:
     name: Build Windows installers
     needs: build-artifacts
     runs-on: windows-latest
+    # Downloads the release archives and uploads the installers to the release
+    permissions:
+      contents: write
     strategy:
       matrix:
         config:

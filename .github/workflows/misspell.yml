@@ -6,6 +6,10 @@ on:
 jobs:
   spellcheck:
     runs-on: ubuntu-latest
+    # reviewdog reports the findings as a check run (reporter github-pr-check)
+    permissions:
+      contents: read
+      checks: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
