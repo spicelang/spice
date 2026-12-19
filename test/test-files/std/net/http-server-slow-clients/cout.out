@@ -1,0 +1,5 @@
+fast request next to a stalled one: 200 [hi], before the deadline: 1
+stalled connection closed after its deadline: 1
+request while all workers are busy: 200 [hi], served once a worker was free: 1
+head of 70 KB: 400 [Message head exceeds the maximum message size]
+last request: 200, run ended: 1

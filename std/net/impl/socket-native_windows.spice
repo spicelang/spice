@@ -23,6 +23,7 @@ const int NATIVE_SOL_SOCKET = 65535;     // Option level for socket-level option
 const int NATIVE_SO_REUSEADDR = 4;       // Allow binding to a local address that is still in TIME_WAIT
 const int NATIVE_SO_RCVTIMEO = 4102;     // Timeout for receive operations
 const int NATIVE_SO_SNDTIMEO = 4101;     // Timeout for send operations
+const int NATIVE_SD_BOTH = 2;            // Shut a connection down for receiving and sending
 const unsigned short NATIVE_WSA_VERSION = 514s; // Winsock 2.2
 const unsigned int NATIVE_BCRYPT_USE_SYSTEM_PREFERRED_RNG = 2u;
 const unsigned int NATIVE_ERROR_SUCCESS = 0u;
@@ -77,6 +78,7 @@ ext f<int> setsockopt(int /*sockfd*/, int /*level*/, int /*optname*/, byte* /*op
 ext f<int> recv(int /*sockfd*/, byte* /*buf*/, int /*length*/, int /*flags*/);
 ext f<int> send(int /*sockfd*/, byte* /*buf*/, int /*length*/, int /*flags*/);
 ext f<int> closesocket(int /*sockfd*/);
+ext f<int> shutdown(int /*sockfd*/, int /*how*/);
 ext f<int> BCryptGenRandom(byte* /*hAlgorithm*/, byte* /*pbBuffer*/, unsigned int /*cbBuffer*/, unsigned int /*dwFlags*/);
 ext f<unsigned long> GetTickCount64();
 ext f<unsigned int> GetAdaptersAddresses(unsigned int /*family*/, unsigned int /*flags*/, byte* /*reserved*/, byte* /*adapterAddresses*/, unsigned int* /*sizePointer*/);
@@ -269,6 +271,19 @@ public f<long> writeNativeSocket(int sockFd, byte* buffer, unsigned long size) {
 #[ignoreUnusedReturnValue]
 public f<bool> closeNativeSocket(int sockFd) {
     return closesocket(sockFd) == 0;
+}
+
+/**
+ * Ends a connection in both directions without releasing its descriptor: a read or write, that blocks
+ * on it in another thread, returns right away, and so does every later one. The descriptor stays
+ * valid until it is closed.
+ *
+ * @param sockFd Socket file descriptor
+ * @return Shutting the connection down was successful or not
+ */
+#[ignoreUnusedReturnValue]
+public f<bool> shutdownNativeSocket(int sockFd) {
+    return shutdown(sockFd, NATIVE_SD_BOTH) == 0;
 }
 
 /**

@@ -19,6 +19,7 @@ const int NATIVE_SO_RCVTIMEO = 20;       // Timeout for receive operations
 const int NATIVE_SO_SNDTIMEO = 21;       // Timeout for send operations
 const int NATIVE_MSG_NOSIGNAL = 16384;   // Do not raise SIGPIPE when writing to a broken connection (0x4000)
 const int NATIVE_CLOCK_MONOTONIC = 1;    // Clock, that is not affected by changes of the system time
+const int NATIVE_SHUT_RDWR = 2;          // Shut a connection down for reading and writing
 const string NATIVE_RESOLV_CONF_PATH = "/etc/resolv.conf";
 const string NATIVE_HOSTS_FILE_PATH = "/etc/hosts";
 
@@ -51,6 +52,7 @@ ext f<long> read(int /*fd*/, byte* /*buf*/, unsigned long /*length*/);
 ext f<long> send(int /*sockfd*/, byte* /*buf*/, unsigned long /*length*/, int /*flags*/);
 ext f<int> clock_gettime(int /*clockId*/, NativeTimeSpec* /*time*/);
 ext f<int> close(int /*fd*/);
+ext f<int> shutdown(int /*sockfd*/, int /*how*/);
 ext f<long> getrandom(byte* /*buf*/, unsigned long /*buflen*/, unsigned int /*flags*/);
 
 /**
@@ -228,6 +230,19 @@ public f<long> getNativeMonotonicMillis() {
 #[ignoreUnusedReturnValue]
 public f<bool> closeNativeSocket(int sockFd) {
     return close(sockFd) == 0;
+}
+
+/**
+ * Ends a connection in both directions without releasing its descriptor: a read or write, that blocks
+ * on it in another thread, returns right away, and so does every later one. The descriptor stays
+ * valid until it is closed.
+ *
+ * @param sockFd Socket file descriptor
+ * @return Shutting the connection down was successful or not
+ */
+#[ignoreUnusedReturnValue]
+public f<bool> shutdownNativeSocket(int sockFd) {
+    return shutdown(sockFd, NATIVE_SHUT_RDWR) == 0;
 }
 
 /**

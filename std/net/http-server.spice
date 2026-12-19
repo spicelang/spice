@@ -1,8 +1,12 @@
 // Imports
 import "std/data/vector";
 import "std/net/http";
+import "std/net/impl/socket-native";
 import "std/net/socket";
 import "std/net/tls";
+import "std/os/mutex";
+import "std/os/thread";
+import "std/time/delay";
 import "std/type/lambda";
 import "std/type/type-conversion";
 
@@ -24,12 +28,32 @@ type HttpRoute struct {
 }
 
 /**
+ * A connection, that the server accepted and has not closed yet, together with the time by which it has to be done
+ */
+type ActiveConnection struct {
+    Socket connection
+    long deadline // Monotonic time in milliseconds (see getNativeMonotonicMillis), 0 for none
+    bool expired  // Whether the watchdog already shut the connection down
+}
+
+/**
  * A blocking HTTP/1.1 server, built on the plain TCP sockets of "std/net/socket".
  *
- * Requests are served one at a time on the thread that drives the server: `run` keeps serving until
- * `stop` is called, while `handleNextRequest` serves a single connection and hands control back, so
- * the caller can weave the server into a loop of its own. Every connection is answered with
- * `Connection: close` and closed afterwards.
+ * `run` keeps serving until `stop` is called. It accepts connections on the thread that drives the
+ * server and serves up to `workerCount` of them at the same time on worker threads, so a client,
+ * that sends its request slowly, does not hold up the others. Further connections wait in the
+ * accept queue of the system until a worker is free. `handleNextRequest` serves a single connection
+ * on the calling thread instead and hands control back, so the caller can weave the server into a
+ * loop of its own. Every connection is answered with `Connection: close` and closed afterwards.
+ *
+ * The handlers are called one at a time, no matter how many connections are served at once, so they
+ * need no synchronization among each other. A handler, that takes long, delays the responses to the
+ * other connections, though.
+ *
+ * A connection has `connectionTimeoutMillis` from being accepted until its response is sent. A
+ * watchdog thread, that `start` launches, shuts down every connection, that takes longer, e.g.
+ * because its client sends its request one byte at a time. `timeoutMillis` limits every single read
+ * and write on top of that.
  *
  * Routing is exact-match on the path of the request target, so "/a" and "/a/" are different routes
  * and the query string never takes part in the match. A path that is registered for some other
@@ -45,12 +69,18 @@ type HttpRoute struct {
  * values, but it must not capture a `String`, a container or anything else that owns memory, since
  * only the owner itself would free it. Fixed content belongs into `serve`, and anything else into a
  * global or into the request itself.
+ *
+ * The worker threads and the watchdog refer to the server, so it must stay in place from `start`
+ * until `close`, i.e. it must not be moved or copied while it is listening.
  */
 public type HttpServer struct {
-    public unsigned short port          // Port the server listens on
-    public String serverIdent           // Value of the Server field of every response
-    public unsigned long maxMessageSize // Upper bound on the size of a request
-    public unsigned long timeoutMillis  // Per read/write timeout of a connection, 0 to block indefinitely
+    public unsigned short port                   // Port the server listens on
+    public String serverIdent                    // Value of the Server field of every response
+    public unsigned long maxMessageSize          // Upper bound on the size of a request
+    public unsigned long maxHeadSize             // Upper bound on the size of a request head
+    public unsigned long timeoutMillis           // Per read/write timeout of a connection, 0 to block indefinitely
+    public unsigned long connectionTimeoutMillis // Time from accept until the response is sent, 0 for none. Set before start
+    public unsigned short workerCount            // Number of connections, that `run` serves at the same time
     Socket socket
     TlsContext tlsContext
     bool tlsEnabled
@@ -58,7 +88,17 @@ public type HttpServer struct {
     Lambda<p(const HttpRequest&, HttpResponse&)> notFoundHandler
     bool hasNotFoundHandler
     bool listening
+    // The state below is shared between the thread, that drives the server, the worker threads and the watchdog. It is
+    // guarded by stateMutex.
+    Mutex stateMutex
+    ConditionVariable stateChanged             // Notified whenever a connection or one of the flags below changes
     bool running
+    bool acceptingDone                         // run accepts no more connections, workers exit once none is pending
+    bool watchdogStopRequested
+    Vector<ActiveConnection> activeConnections // Accepted connections, that are not closed yet
+    Vector<Socket> pendingConnections          // Accepted connections, that no worker has taken yet
+    Vector<Thread> watchdogThread              // The watchdog, while it runs (at most one)
+    Mutex dispatchMutex                        // Held while a handler runs, so that handlers run one at a time
 }
 
 // Default identification of the server, sent unless the caller sets its own
@@ -67,7 +107,16 @@ public const string DEFAULT_SERVER_IDENT = "SpiceHttpServer/1.0";
 // Maximum number of connections that may wait in the accept queue
 public const int DEFAULT_CONNECTION_BACKLOG = 50;
 
+// Number of connections, that `run` serves at the same time
+public const unsigned short DEFAULT_WORKER_COUNT = 16s;
+
+// Time a connection has from being accepted until its response is sent
+public const unsigned long DEFAULT_CONNECTION_TIMEOUT_MILLIS = 60000l;
+
 const unsigned long DEFAULT_TIMEOUT_MILLIS = 30000l;
+
+// Interval in which the watchdog looks for connections, that ran out of time
+const int WATCHDOG_INTERVAL_MILLIS = 100;
 
 /**
  * Constructs a server for the given port. Nothing is bound yet - that happens in `start`.
@@ -78,10 +127,15 @@ public p HttpServer.ctor(unsigned short port = HTTP_PORT_FALLBACK) {
     this.port = port;
     this.serverIdent = String(DEFAULT_SERVER_IDENT);
     this.maxMessageSize = DEFAULT_MAX_MESSAGE_SIZE;
+    this.maxHeadSize = DEFAULT_MAX_HEAD_SIZE;
     this.timeoutMillis = DEFAULT_TIMEOUT_MILLIS;
+    this.connectionTimeoutMillis = DEFAULT_CONNECTION_TIMEOUT_MILLIS;
+    this.workerCount = DEFAULT_WORKER_COUNT;
     this.hasNotFoundHandler = false;
     this.listening = false;
     this.running = false;
+    this.acceptingDone = false;
+    this.watchdogStopRequested = false;
     this.tlsEnabled = false;
 }
 
@@ -238,7 +292,8 @@ public p HttpServer.setNotFoundHandler(p(const HttpRequest&, HttpResponse&) hand
 // ================================================== Server lifecycle =================================================
 
 /**
- * Binds the configured port and starts listening on it
+ * Binds the configured port and starts listening on it. Unless `connectionTimeoutMillis` is 0, this
+ * also launches the watchdog, that shuts down the connections, that run out of time.
  *
  * @param connectionBacklog Maximum number of connections that may wait in the accept queue
  * @return true once the server listens, or an error describing why it could not
@@ -255,6 +310,15 @@ public f<Result<bool>> HttpServer.start(int connectionBacklog = DEFAULT_CONNECTI
         } else {
             this.socket = socketResult.unwrap();
             this.listening = true;
+            if this.connectionTimeoutMillis != 0l {
+                const Result<bool> watchdogResult = this.startWatchdog();
+                if watchdogResult.isErr() {
+                    const Error& error = watchdogResult.getErr();
+                    errorMessage = error.getMessage();
+                    this.socket.close();
+                    this.listening = false;
+                }
+            }
         }
     }
 
@@ -262,7 +326,8 @@ public f<Result<bool>> HttpServer.start(int connectionBacklog = DEFAULT_CONNECTI
 }
 
 /**
- * Accepts a single connection, answers the request on it and closes it again.
+ * Accepts a single connection, answers the request on it and closes it again, all on the calling
+ * thread.
  *
  * A request that cannot be parsed is answered with 400 rather than being dropped silently, so a
  * confused client learns what happened.
@@ -276,36 +341,95 @@ public f<Result<bool>> HttpServer.handleNextRequest() {
     if !this.listening {
         errorMessage = "Server is not listening, call start() first";
     } else {
-        const Result<int> connectionResult = this.socket.acceptConnection();
+        Result<Socket> connectionResult = this.acceptNextConnection();
         if connectionResult.isErr() {
             const Error& error = connectionResult.getErr();
             errorMessage = error.getMessage();
         } else {
-            if this.timeoutMillis != 0l { this.socket.setTimeout(this.timeoutMillis); }
-
-            if this.tlsEnabled {
-                const Result<TlsSocket> tlsResult = acceptTlsConnection(this.socket, this.tlsContext);
-                if tlsResult.isErr() {
-                    // The handshake never completed, so there is no connection left to answer on.
-                    // This is a problem with the one client that sent it, not with the server, so
-                    // it must not fail this call and stop `run` from serving later connections -
-                    // the same way a request that fails to parse doesn't, below.
-                    this.socket.closeConnection();
-                } else {
-                    TlsSocket tlsSocket = tlsResult.unwrap();
-                    const HttpResponse response = this.buildResponse(tlsSocket);
-                    served = sendResponse(tlsSocket, response);
-                    tlsSocket.closeConnection();
-                }
-            } else {
-                const HttpResponse response = this.buildResponse(this.socket);
-                served = sendResponse(this.socket, response);
-                this.socket.closeConnection();
-            }
+            Socket& connection = connectionResult.unwrap();
+            served = this.serveConnection(connection);
         }
     }
 
     return errorMessage == "" ? ok(served) : err<bool>(Error(errorMessage));
+}
+
+/**
+ * Accepts the next connection and registers it with its deadline, so that the watchdog keeps an eye
+ * on it from now on
+ *
+ * @return The connection, as a socket of its own, or an error if no connection could be accepted
+ */
+f<Result<Socket>> HttpServer.acceptNextConnection() {
+    const Result<int> acceptResult = this.socket.acceptConnection();
+    if acceptResult.isErr() {
+        return err<Socket>(acceptResult.getErr());
+    }
+    // The connection gets a socket of its own, so the listening socket can accept the next one meanwhile
+    const Socket connection = this.socket.detachConnection();
+    const long deadline = this.connectionTimeoutMillis == 0l ? 0l : getNativeMonotonicMillis() + cast<long>(this.connectionTimeoutMillis);
+    const ActiveConnection activeConnection = ActiveConnection{connection, deadline, false};
+    LockGuard _ = LockGuard(this.stateMutex);
+    this.activeConnections.pushBack(activeConnection);
+    return ok(connection);
+}
+
+/**
+ * Answers the request on an accepted connection and closes it, no matter whether the connection is
+ * plain or TLS.
+ *
+ * @param connection Connection, that acceptNextConnection returned
+ * @return true if the response was sent in full
+ */
+f<bool> HttpServer.serveConnection(Socket& connection) {
+    bool served = false;
+    // The TLS socket takes the descriptor over, so it is kept to find the connection in the registry
+    const int connFd = connection.getConnFd();
+    if this.timeoutMillis != 0l { connection.setTimeout(this.timeoutMillis); }
+
+    if this.tlsEnabled {
+        const Result<TlsSocket> tlsResult = acceptTlsConnection(connection, this.tlsContext);
+        if tlsResult.isErr() {
+            // The handshake never completed, so there is no connection left to answer on. This is a
+            // problem with the one client that sent it, not with the server, so it must not fail the
+            // call and stop `run` from serving later connections - the same way a request that fails
+            // to parse doesn't, below.
+            this.unregisterConnection(connFd);
+            connection.closeConnection();
+        } else {
+            TlsSocket tlsSocket = tlsResult.unwrap();
+            const HttpResponse response = this.buildResponse(tlsSocket);
+            served = sendResponse(tlsSocket, response);
+            this.unregisterConnection(connFd);
+            tlsSocket.closeConnection();
+        }
+    } else {
+        const HttpResponse response = this.buildResponse(connection);
+        served = sendResponse(connection, response);
+        this.unregisterConnection(connFd);
+        connection.closeConnection();
+    }
+    return served;
+}
+
+/**
+ * Removes a connection from the registry, before it is closed: once its descriptor is closed, the
+ * system may hand the same descriptor to the next connection, which the watchdog must not shut down.
+ *
+ * @param connFd Descriptor of the connection
+ */
+p HttpServer.unregisterConnection(int connFd) {
+    LockGuard _ = LockGuard(this.stateMutex);
+    const unsigned long connectionCount = this.activeConnections.getSize();
+    for unsigned long i = 0l; i < connectionCount; i++ {
+        ActiveConnection& activeConnection = this.activeConnections.get(i);
+        if activeConnection.connection.getConnFd() == connFd {
+            this.activeConnections.removeAt(i);
+            // A worker is free again
+            this.stateChanged.notifyAll();
+            return;
+        }
+    }
 }
 
 /**
@@ -317,7 +441,7 @@ public f<Result<bool>> HttpServer.handleNextRequest() {
  */
 f<HttpResponse> HttpServer.buildResponse<C>(C& conn) {
     HttpResponse response = HttpResponse();
-    const Result<HttpRequest> requestResult = receiveRequest(conn, this.maxMessageSize);
+    const Result<HttpRequest> requestResult = receiveRequest(conn, this.maxMessageSize, this.maxHeadSize);
     if requestResult.isErr() {
         // The request never arrived in one piece, so all we can say is that it was bad
         response.setStatus(STATUS_BAD_REQUEST);
@@ -326,7 +450,10 @@ f<HttpResponse> HttpServer.buildResponse<C>(C& conn) {
         response.setBody(reasonBody, CONTENT_TYPE_TEXT);
     } else {
         const HttpRequest& request = requestResult.unwrap();
+        // The handlers run one at a time, even if several connections are served at once
+        this.dispatchMutex.acquire();
         this.dispatch(request, response);
+        this.dispatchMutex.release();
     }
     this.completeResponse(response);
     return response;
@@ -335,8 +462,10 @@ f<HttpResponse> HttpServer.buildResponse<C>(C& conn) {
 /**
  * Serves connections until `stop` is called or a connection cannot be accepted.
  *
- * The stop flag is checked between connections, so a `stop` from another thread takes effect once
- * the connection that is currently being served is done.
+ * Up to `workerCount` connections are served at the same time, on worker threads, while the calling
+ * thread accepts them. The stop flag is checked before every accept, so a `stop` from another thread
+ * or from a handler takes effect once the connection, that is accepted meanwhile, came in. The
+ * connections, that were accepted until then, are still served, before `run` returns.
  *
  * @return true if the loop ended through `stop`, or an error if a connection could not be accepted
  */
@@ -345,31 +474,98 @@ public f<Result<bool>> HttpServer.run() {
     if !this.listening {
         errorMessage = "Server is not listening, call start() first";
     } else {
-        this.running = true;
-        while this.running && errorMessage == "" {
-            const Result<bool> requestResult = this.handleNextRequest();
-            if requestResult.isErr() {
-                const Error& error = requestResult.getErr();
+        this.setRunning(true);
+        p() workerRoutine = p() {
+            Socket connection = Socket{};
+            while this.takePendingConnection(connection) {
+                this.serveConnection(connection);
+            }
+        };
+        // Reserve the storage upfront, so that running threads are never relocated
+        const unsigned short workerCount = this.workerCount > 0s ? this.workerCount : 1s;
+        Vector<Thread> workers = Vector<Thread>();
+        workers.reserve(cast<unsigned long>(workerCount));
+        for unsigned short i = 0s; i < workerCount && errorMessage == ""; i++ {
+            workers.pushBack(Thread(workerRoutine));
+            Thread& worker = workers.back();
+            const Result<bool> started = worker.run();
+            if started.isErr() {
+                // The worker was not started, so it must not be joined
+                workers.popBack();
+                const Error& error = started.getErr();
                 errorMessage = error.getMessage();
             }
         }
-        this.running = false;
+
+        while errorMessage == "" && this.waitForFreeWorker(workerCount) {
+            const Result<Socket> connectionResult = this.acceptNextConnection();
+            if connectionResult.isErr() {
+                const Error& error = connectionResult.getErr();
+                errorMessage = error.getMessage();
+            } else {
+                const Socket& connection = connectionResult.unwrap();
+                LockGuard _ = LockGuard(this.stateMutex);
+                this.pendingConnections.pushBack(connection);
+                this.stateChanged.notifyAll();
+            }
+        }
+
+        // The workers serve the connections, that were accepted until now, and exit then
+        this.setAcceptingDone(true);
+        foreach Thread& worker : workers {
+            const Result<bool> joined = worker.join();
+            if joined.isErr() { panic(joined.getErr()); }
+        }
+        this.setAcceptingDone(false);
+        this.setRunning(false);
     }
 
     return errorMessage == "" ? ok(true) : err<bool>(Error(errorMessage));
 }
 
 /**
- * Asks a running `run` loop to end once the connection it is serving is done
+ * Waits until a worker is free to take another connection
+ *
+ * @param workerCount Number of worker threads
+ * @return true if the next connection may be accepted, false if the server was stopped meanwhile
+ */
+f<bool> HttpServer.waitForFreeWorker(unsigned short workerCount) {
+    LockGuard _ = LockGuard(this.stateMutex);
+    while this.running && this.activeConnections.getSize() >= cast<unsigned long>(workerCount) {
+        this.stateChanged.wait(this.stateMutex);
+    }
+    return this.running;
+}
+
+/**
+ * Waits for the next connection, that `run` accepted, and takes it off the queue
+ *
+ * @param connection Receives the connection
+ * @return true if a connection was taken, false if the worker has to exit
+ */
+f<bool> HttpServer.takePendingConnection(Socket& connection) {
+    LockGuard _ = LockGuard(this.stateMutex);
+    while this.pendingConnections.isEmpty() && !this.acceptingDone {
+        this.stateChanged.wait(this.stateMutex);
+    }
+    if this.pendingConnections.isEmpty() { return false; }
+    connection = this.pendingConnections.get(0l);
+    this.pendingConnections.removeAt(0l);
+    return true;
+}
+
+/**
+ * Asks a running `run` loop to end once the connections it accepted are served
  */
 public p HttpServer.stop() {
-    this.running = false;
+    this.setRunning(false);
 }
 
 /**
  * Checks whether a `run` loop is currently serving
  */
 public f<bool> HttpServer.isRunning() {
+    LockGuard _ = LockGuard(this.stateMutex);
     return this.running;
 }
 
@@ -381,12 +577,11 @@ public f<bool> HttpServer.isListening() {
 }
 
 /**
- * Closes the listening socket. The server can be started again afterwards.
- *
- * @return Closing the socket was successful or not
+ * Closes the listening socket and stops the watchdog. The server can be started again afterwards.
  */
 public p HttpServer.close() {
-    this.running = false;
+    this.setRunning(false);
+    this.stopWatchdog();
     if this.listening {
         this.socket.close();
         this.listening = false;
@@ -395,6 +590,82 @@ public p HttpServer.close() {
         this.tlsContext.close();
         this.tlsEnabled = false;
     }
+}
+
+/**
+ * Sets the flag, that keeps the `run` loop going
+ */
+p HttpServer.setRunning(bool running) {
+    LockGuard _ = LockGuard(this.stateMutex);
+    this.running = running;
+    this.stateChanged.notifyAll();
+}
+
+/**
+ * Sets the flag, that tells the worker threads to exit once no connection is pending anymore
+ */
+p HttpServer.setAcceptingDone(bool acceptingDone) {
+    LockGuard _ = LockGuard(this.stateMutex);
+    this.acceptingDone = acceptingDone;
+    this.stateChanged.notifyAll();
+}
+
+// ===================================================== Watchdog ======================================================
+
+/**
+ * Launches the watchdog thread
+ *
+ * @return true once it runs, or an error if the thread could not be created
+ */
+f<Result<bool>> HttpServer.startWatchdog() {
+    this.watchdogStopRequested = false;
+    p() watchdogRoutine = p() {
+        while this.shutDownExpiredConnections() {
+            delay(WATCHDOG_INTERVAL_MILLIS);
+        }
+    };
+    this.watchdogThread.pushBack(Thread(watchdogRoutine));
+    Thread& watchdog = this.watchdogThread.back();
+    const Result<bool> started = watchdog.run();
+    if started.isErr() {
+        // The watchdog was not started, so it must not be joined
+        this.watchdogThread.popBack();
+    }
+    return started;
+}
+
+/**
+ * Stops the watchdog thread, if it runs, and waits for it to exit
+ */
+p HttpServer.stopWatchdog() {
+    if this.watchdogThread.isEmpty() { return; }
+    {
+        LockGuard _ = LockGuard(this.stateMutex);
+        this.watchdogStopRequested = true;
+    }
+    Thread& watchdog = this.watchdogThread.back();
+    const Result<bool> joined = watchdog.join();
+    if joined.isErr() { panic(joined.getErr()); }
+    this.watchdogThread.clear();
+}
+
+/**
+ * Shuts down every connection, whose deadline has passed. A read or write, that blocks on it, returns
+ * right away then, so the worker, that serves it, closes it and is free for the next connection.
+ *
+ * @return false if the watchdog has to exit
+ */
+f<bool> HttpServer.shutDownExpiredConnections() {
+    LockGuard _ = LockGuard(this.stateMutex);
+    if this.watchdogStopRequested { return false; }
+    const long now = getNativeMonotonicMillis();
+    foreach ActiveConnection& activeConnection : this.activeConnections {
+        if !activeConnection.expired && activeConnection.deadline != 0l && now >= activeConnection.deadline {
+            activeConnection.connection.shutdownConnection();
+            activeConnection.expired = true;
+        }
+    }
+    return true;
 }
 
 // ==================================================== Dispatching ====================================================

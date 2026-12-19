@@ -46,8 +46,8 @@ f<int> main() {
 ```
 
 `serve` registers a `GET` route that always answers with the same, fixed piece of content - handy for static pages.
-`start` binds the port, and `run` then serves connections one at a time, forever, until something calls `stop` or a
-connection can no longer be accepted. Run it with:
+`start` binds the port, and `run` then serves connections, forever, until something calls `stop` or a connection can
+no longer be accepted. Run it with:
 
 ```shell
 $ spice run server.spice
@@ -187,6 +187,28 @@ Redirects are followed up to `maxRedirects` times. A redirect from `https` to pl
 returns the redirect response instead. The credentials of a request, its `Authorization` and `Cookie` fields, whether set
 on the request or as default fields, are only sent to the host and port of the requested URL: once a redirect leads to
 another host or port, the rest of the redirect chain goes without them, also if it leads back.
+
+## Concurrent connections and limits
+
+`run` serves up to `workerCount` connections at the same time, on worker threads, so a client, that sends its request
+slowly, does not hold up the others. Further connections wait until a worker is free. The handlers are still called one
+at a time, so they need no synchronization among each other - a handler, that takes long, delays the other responses,
+though. `handleNextRequest` serves a single connection on the calling thread instead.
+
+A handful of public fields on `HttpServer` limit what a single client can take from the server:
+
+```spice
+server.workerCount = 16s;                // connections served at the same time
+server.connectionTimeoutMillis = 60000l; // from accepting a connection until its response is sent, 0 for no limit
+server.timeoutMillis = 30000l;           // per read/write timeout, 0 to block indefinitely
+server.maxHeadSize = 65536l;             // size of the request head
+server.maxMessageSize = 8388608l;        // size of the request body
+```
+
+The values above are the defaults. `start` launches a watchdog thread, that shuts down every connection, that is not done
+after `connectionTimeoutMillis`, e.g. because its client sends the request one byte at a time, so set it before `start`.
+A request, whose head or body is too large, is answered with `400 Bad Request`. The worker threads and the watchdog refer
+to the server, so it must stay in place, i.e. not be moved or copied, from `start` until `close`.
 
 ## Header fields and message framing
 

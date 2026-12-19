@@ -1,0 +1,108 @@
+import "std/net/http";
+import "std/net/http-client";
+import "std/net/http-server";
+import "std/net/socket";
+import "std/os/thread-pool";
+import "std/time/delay";
+import "std/time/time";
+
+const unsigned short PORT = 18090s;
+const string URL = "http://127.0.0.1:18090/hello";
+
+// Outcome of the run loop, which runs on a thread of its own
+bool RunEndedOk = false;
+
+/**
+ * Opens a connection, that sends the start of a request and then stalls
+ */
+f<Socket> openStalledConnection() {
+    Result<Socket> socketResult = openClientSocket("127.0.0.1", PORT);
+    Socket socket = socketResult.unwrap();
+    socket.write("GET /hello HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+    return socket;
+}
+
+/**
+ * Waits until the server closes the given connection, and returns how long that took
+ */
+f<long> waitForClose(Socket& socket, long since) {
+    byte[256] buffer;
+    long bytesRead = 1l;
+    while bytesRead > 0l {
+        unsafe {
+            bytesRead = socket.read(cast<byte*>(&buffer), 256l);
+        }
+    }
+    socket.close();
+    return getCurrentMillis() - since;
+}
+
+/**
+ * Drives the run loop of a Spice HTTP server with clients, that send their requests slowly or never
+ * finish them, next to clients, that send their requests right away.
+ */
+f<int> main() {
+    HttpServer server = HttpServer(PORT);
+    server.workerCount = 2s;
+    server.connectionTimeoutMillis = 1000l;
+    // Without the per-read timeout, only the connection deadline can end a stalled connection
+    server.timeoutMillis = 0l;
+    server.serve("/hello", "hi");
+    Result<bool> started = server.start();
+    assert started.isOk();
+
+    HttpServer* serverPtr = &server;
+    ThreadPool pool = ThreadPool(1s);
+    pool.enqueue(p() {
+        Result<bool> runResult = serverPtr.run();
+        RunEndedOk = runResult.isOk();
+    });
+    Result<bool> poolStarted = pool.start();
+    assert poolStarted.isOk();
+    delay(200); // give the run loop time to start its workers
+
+    // ----- A stalled connection does not hold up the others -----
+    long stalledSince = getCurrentMillis();
+    Socket stalled = openStalledConnection();
+    HttpClient client = HttpClient();
+    long fastSince = getCurrentMillis();
+    Result<HttpResponse> fast = client.get(URL);
+    HttpResponse& fastResponse = fast.unwrap();
+    const long fastMillis = getCurrentMillis() - fastSince;
+    printf("fast request next to a stalled one: %d [%s], before the deadline: %d\n", fastResponse.statusCode,
+           fastResponse.body, fastMillis < 900l);
+
+    // ----- The watchdog ends the stalled connection at its deadline -----
+    const long stalledMillis = waitForClose(stalled, stalledSince);
+    printf("stalled connection closed after its deadline: %d\n", stalledMillis >= 900l && stalledMillis < 5000l);
+
+    // ----- With all workers busy, the next connection waits for a free one -----
+    long busySince = getCurrentMillis();
+    Socket first = openStalledConnection();
+    Socket second = openStalledConnection();
+    Result<HttpResponse> queued = client.get(URL);
+    HttpResponse& queuedResponse = queued.unwrap();
+    const long queuedMillis = getCurrentMillis() - busySince;
+    printf("request while all workers are busy: %d [%s], served once a worker was free: %d\n",
+           queuedResponse.statusCode, queuedResponse.body, queuedMillis >= 900l && queuedMillis < 5000l);
+    waitForClose(first, busySince);
+    waitForClose(second, busySince);
+
+    // ----- A head beyond the maximum head size is rejected -----
+    String bigValue = String();
+    for int i = 0; i < 70000; i++ { bigValue.append('a'); }
+    HttpClient bigClient = HttpClient();
+    bigClient.defaultHeaders.set("X-Big", bigValue);
+    Result<HttpResponse> big = bigClient.get(URL);
+    HttpResponse& bigResponse = big.unwrap();
+    printf("head of 70 KB: %d [%s]\n", bigResponse.statusCode, bigResponse.body);
+
+    // ----- stop ends the run loop, once the next connection came in -----
+    server.stop();
+    Result<HttpResponse> last = client.get(URL);
+    HttpResponse& lastResponse = last.unwrap();
+    pool.join();
+    printf("last request: %d, run ended: %d\n", lastResponse.statusCode, RunEndedOk);
+    server.close();
+    return 0;
+}
