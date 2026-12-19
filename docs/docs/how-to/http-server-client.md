@@ -198,7 +198,19 @@ response is written to the wire, such input cannot break the message apart:
 - A field, whose name is not a valid token (RFC 9110, section 5.6.2), is left out.
 - Spaces and control characters in the request target are percent-encoded.
 
-On the receiving side, a message, whose `Content-Length` fields are malformed or announce different lengths, is rejected,
+On the receiving side, the head of a message is parsed just as strictly, since recipients, that split it into fields
+differently, could disagree about its framing:
+
+- Lines end with CRLF. A bare CR or LF and a NUL anywhere in the head make the message malformed.
+- A field name has to be a token, so whitespace in front of the colon is an error, like a field line without a colon.
+- A field line, that starts with whitespace (obs-fold), is an error in a request. In a response, it continues the previous
+  field and is joined to it with a space.
+- The start line has to carry a well-formed HTTP version, e.g. `HTTP/1.1`.
+
+`parseRequest`, `parseResponse`, `receiveRequest` and `receiveResponse` return an error for such a message, and
+`HttpServer` answers such a request with `400 Bad Request`.
+
+A message, whose `Content-Length` fields are malformed or announce different lengths, is rejected as well,
 since it is ambiguous where its body ends - which is how request smuggling works. `receiveRequest` and `receiveResponse`
 return an error then, and `HttpServer` answers such a request with `400 Bad Request`. Announcing the same length more
 than once, e.g. as `Content-Length: 5, 5`, is fine.

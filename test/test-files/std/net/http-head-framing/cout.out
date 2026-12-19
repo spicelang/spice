@@ -1,0 +1,16 @@
+valid: ok /a
+bare LF: Message head carries a bare CR or LF
+bare CR: Message head carries a bare CR or LF
+NUL: Message head carries a NUL character
+space before colon: Malformed field name
+no colon: Field line without a colon
+folded: Message head carries a folded field line
+whitespace before fields: Message head carries a folded field line
+space in target: Request line carries a malformed HTTP version
+malformed version: Request line carries a malformed HTTP version
+folded response: [1 2 3] [4]
+valid response: ok 204
+folded first field: Message head carries a folded field line
+bare LF response: Message head carries a bare CR or LF
+malformed response version: Status line carries a malformed HTTP version
+received bare LF: Message head carries a bare CR or LF

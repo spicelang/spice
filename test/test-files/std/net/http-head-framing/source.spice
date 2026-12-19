@@ -1,0 +1,81 @@
+import "std/net/http";
+
+/**
+ * Connection, that hands the given bytes to the transport functions of std/net/http in place of a socket
+ */
+public type MemoryConnection struct {
+    String input
+    unsigned long readPos = 0l
+}
+
+public p MemoryConnection.ctor(string input) {
+    this.input = String(input);
+}
+
+public f<long> MemoryConnection.read(byte* buffer, long size) {
+    unsigned long count = this.input.getLength() - this.readPos;
+    if count > cast<unsigned long>(size) { count = cast<unsigned long>(size); }
+    for unsigned long i = 0l; i < count; i++ {
+        unsafe {
+            buffer[i] = cast<byte>(this.input[this.readPos + i]);
+        }
+    }
+    this.readPos += count;
+    return cast<long>(count);
+}
+
+// Parses a request and prints its target or the error
+p printRequest(string name, const String& message) {
+    Result<HttpRequest> result = parseRequest(message);
+    if result.isOk() {
+        printf("%s: ok %s\n", name, result.unwrap().target);
+    } else {
+        printf("%s: %s\n", name, result.getErr().getMessage());
+    }
+}
+
+// Parses a response and prints its status code or the error
+p printResponse(string name, const String& message) {
+    Result<HttpResponse> result = parseResponse(message);
+    if result.isOk() {
+        printf("%s: ok %d\n", name, result.unwrap().statusCode);
+    } else {
+        printf("%s: %s\n", name, result.getErr().getMessage());
+    }
+}
+
+f<int> main() {
+    // ----- Requests -----
+    printRequest("valid", String("GET /a HTTP/1.1\r\nHost: localhost\r\nX-Empty:\r\n\r\n"));
+    // A bare LF or CR could end a line for one recipient and be part of a field value for another
+    printRequest("bare LF", String("POST /a HTTP/1.1\r\nX-A: 1\nContent-Length: 5\r\n\r\nhello"));
+    printRequest("bare CR", String("POST /a HTTP/1.1\r\nX-A: 1\rContent-Length: 5\r\n\r\nhello"));
+    String withNul = String("GET /a HTTP/1.1\r\nX-A: 1");
+    withNul.append('\0');
+    withNul.append("2\r\n\r\n");
+    printRequest("NUL", withNul);
+    // Whitespace in front of the colon makes the name no token, so the field is no Content-Length for anyone
+    printRequest("space before colon", String("POST /a HTTP/1.1\r\nContent-Length : 5\r\n\r\nhello"));
+    printRequest("no colon", String("GET /a HTTP/1.1\r\nNo colon here\r\n\r\n"));
+    printRequest("folded", String("GET /a HTTP/1.1\r\nX-A: 1\r\n 2\r\n\r\n"));
+    printRequest("whitespace before fields", String("GET /a HTTP/1.1\r\n X-A: 1\r\n\r\n"));
+    // A space in the target leaves the rest of it for the version
+    printRequest("space in target", String("GET /a b HTTP/1.1\r\n\r\n"));
+    printRequest("malformed version", String("GET /a HTTP/1.1x\r\n\r\n"));
+
+    // ----- Responses -----
+    // A user agent replaces a fold with a space (RFC 9112 section 5.2)
+    Result<HttpResponse> folded = parseResponse(String("HTTP/1.1 200 OK\r\nX-A: 1\r\n\t2\r\n 3\r\nX-B: 4\r\n\r\n"));
+    HttpResponse& foldedResponse = folded.unwrap();
+    printf("folded response: [%s] [%s]\n", foldedResponse.headers.get("X-A"), foldedResponse.headers.get("X-B"));
+    printResponse("valid response", String("HTTP/1.0 204 No Content\r\nServer: x\r\n\r\n"));
+    printResponse("folded first field", String("HTTP/1.1 200 OK\r\n X-A: 1\r\n\r\n"));
+    printResponse("bare LF response", String("HTTP/1.1 200 OK\nContent-Length: 0\r\n\r\n"));
+    printResponse("malformed response version", String("HTTP/11 200 OK\r\n\r\n"));
+
+    // ----- Receiving -----
+    MemoryConnection mixed = MemoryConnection("POST /a HTTP/1.1\r\nX-A: 1\nContent-Length: 5\r\n\r\nhello");
+    Result<HttpRequest> mixedResult = receiveRequest(mixed);
+    printf("received bare LF: %s\n", mixedResult.getErr().getMessage());
+    return 0;
+}
