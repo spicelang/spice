@@ -1,0 +1,5 @@
+explicit, same origin: auth=[Bearer explicit] cookie=[session=explicit]
+explicit, other port: auth=[] cookie=[]
+default, same origin: auth=[Bearer default] cookie=[session=default]
+default, other port: auth=[] cookie=[]
+default, other port and back: auth=[] cookie=[]
