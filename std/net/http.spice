@@ -1209,50 +1209,97 @@ public f<String> HttpResponse.serialize() {
 // ====================================================== Parsing ======================================================
 
 /**
- * Splits a head block into its lines, accepting both CRLF and bare LF line endings
+ * Splits a head block into its lines. Lines end with CRLF only (RFC 9112 section 2.2): the end of the
+ * head is found by its CRLFCRLF, so a bare LF, that ended a line here, could be a part of a field
+ * value for another recipient, which would then see other fields, e.g. another Content-Length. A bare
+ * CR or LF and a NUL anywhere in the head therefore make it malformed (RFC 9110 section 5.5).
  *
  * @param head Head block to split
- * @return The lines, without their line endings
+ * @return The lines, without their line endings, or an error if the head carries a bare CR, LF or NUL
  */
-f<Vector<String>> splitHeadLines(const String& head) {
-    result = Vector<String>();
+f<Result<Vector<String>>> splitHeadLines(const String& head) {
+    Vector<String> lines = Vector<String>();
     const unsigned long length = head.getLength();
-    unsigned long lineStart = 0l;
     for unsigned long i = 0l; i < length; i++ {
-        if head[i] == '\n' {
-            unsigned long lineEnd = i;
-            if lineEnd > lineStart && head[lineEnd - 1l] == '\r' { lineEnd--; }
-            result.pushBack(head.getSubstring(lineStart, cast<long>(lineEnd - lineStart)));
-            lineStart = i + 1l;
+        const char c = head[i];
+        if c == '\0' {
+            return err<Vector<String>>(Error("Message head carries a NUL character"));
+        }
+        const bool partOfCrlf = c == '\r' ? i + 1l < length && head[i + 1l] == '\n' : c == '\n' && i > 0l && head[i - 1l] == '\r';
+        if (c == '\r' || c == '\n') && !partOfCrlf {
+            return err<Vector<String>>(Error("Message head carries a bare CR or LF"));
         }
     }
-    if lineStart < length {
-        result.pushBack(head.getSubstring(lineStart, cast<long>(length - lineStart)));
+    unsigned long lineStart = 0l;
+    while lineStart < length {
+        const long lineEnd = head.find(CRLF, lineStart);
+        const unsigned long end = lineEnd == -1l ? length : cast<unsigned long>(lineEnd);
+        lines.pushBack(head.getSubstring(lineStart, cast<long>(end - lineStart)));
+        lineStart = end + 2l;
     }
+    return ok(lines);
 }
 
 /**
- * Parses a header block into a header list. Field lines that carry no colon are skipped, and
- * leading as well as trailing whitespace is stripped off the field values.
+ * Parses the field lines of a head block into a header list, up to the empty line that ends the head.
+ * The whitespace around the field values is stripped off.
+ *
+ * A field line, whose name is no token (RFC 9110 section 5.6.2), e.g. because of whitespace in front
+ * of the colon, or that carries no colon, is an error: a recipient that read it differently would see
+ * other fields (RFC 9112 section 5.1). A line, that starts with whitespace, continues the previous
+ * field (obs-fold, RFC 9112 section 5.2). A server rejects it, a user agent replaces it with a space.
  *
  * @param lines Lines of the head block
  * @param firstLineIndex Index of the first field line, i.e. the line after the start line
  * @param headers Header list to fill
+ * @param unfoldObsFold Whether a folded field line is joined to the previous field instead of being an error
+ * @return An error if a field line is malformed
  */
-p parseHeaderLines(Vector<String>& lines, unsigned long firstLineIndex, HttpHeaders& headers) {
+f<Result<bool>> parseHeaderLines(Vector<String>& lines, unsigned long firstLineIndex, HttpHeaders& headers, bool unfoldObsFold) {
     const unsigned long lineCount = cast<unsigned long>(lines.getSize());
     for unsigned long i = firstLineIndex; i < lineCount; i++ {
         String& line = lines.get(i);
-        if !line.isEmpty() {
-            const long colonIndex = line.find(':');
-            if colonIndex > 0l {
-                const String fieldName = line.getSubstring(0l, colonIndex);
-                const String rawValue = line.getSubstring(cast<unsigned long>(colonIndex) + 1l);
-                const String fieldValue = rawValue.trim();
-                headers.add(fieldName.getRaw(), fieldValue.getRaw());
+        if line.isEmpty() {
+            // The empty line ends the head, anything behind it belongs to the body
+            return ok(true);
+        }
+        if line[0l] == ' ' || line[0l] == '\t' {
+            if !unfoldObsFold || headers.isEmpty() {
+                return err<bool>(Error("Message head carries a folded field line"));
             }
+            HttpHeader& previous = headers.getAt(headers.getSize() - 1l);
+            const String continuation = line.trim();
+            if !continuation.isEmpty() {
+                previous.value.append(' ');
+                previous.value.append(continuation);
+            }
+        } else {
+            const long colonIndex = line.find(':');
+            if colonIndex == -1l {
+                return err<bool>(Error("Field line without a colon"));
+            }
+            const String fieldName = line.getSubstring(0l, colonIndex);
+            if !isValidFieldName(fieldName) {
+                return err<bool>(Error("Malformed field name"));
+            }
+            const String rawValue = line.getSubstring(cast<unsigned long>(colonIndex) + 1l);
+            const String fieldValue = rawValue.trim();
+            headers.add(fieldName.getRaw(), fieldValue.getRaw());
         }
     }
+    return ok(true);
+}
+
+/**
+ * Checks whether a text is an HTTP version as the start line of a message carries it: "HTTP/", a
+ * digit, a dot and a digit (RFC 9112 section 2.3)
+ *
+ * @param version Text to check
+ * @return true for a well-formed version, e.g. "HTTP/1.1"
+ */
+f<bool> isValidHttpVersion(const String& version) {
+    return version.getLength() == 8l && version.startsWith("HTTP/") && isDigit(version[5l]) && version[6l] == '.' &&
+        isDigit(version[7l]);
 }
 
 /**
@@ -1266,8 +1313,16 @@ public f<Result<HttpRequest>> parseRequestHead(const String& head) {
     HttpRequest request = HttpRequest();
     string errorMessage = "";
 
-    Vector<String> lines = splitHeadLines(head);
-    if lines.isEmpty() {
+    Result<Vector<String>> linesResult = splitHeadLines(head);
+    Vector<String> lines = Vector<String>();
+    if linesResult.isErr() {
+        errorMessage = linesResult.getErr().getMessage();
+    } else {
+        lines = linesResult.unwrap();
+    }
+    if errorMessage != "" {
+        // The head cannot be split into lines
+    } else if lines.isEmpty() {
         errorMessage = "Request head is empty";
     } else {
         String& requestLine = lines.get(0l);
@@ -1287,8 +1342,14 @@ public f<Result<HttpRequest>> parseRequestHead(const String& head) {
                 request.version = requestLine.getSubstring(cast<unsigned long>(targetEnd) + 1l);
                 if request.target.isEmpty() {
                     errorMessage = "Request line carries an empty request target";
+                } else if !isValidHttpVersion(request.version) {
+                    // E.g. a request target with a space in it, which would leave the rest of the target for the version
+                    errorMessage = "Request line carries a malformed HTTP version";
                 } else {
-                    parseHeaderLines(lines, 1l, request.headers);
+                    Result<bool> fieldsResult = parseHeaderLines(lines, 1l, request.headers, false);
+                    if fieldsResult.isErr() {
+                        errorMessage = fieldsResult.getErr().getMessage();
+                    }
                 }
             }
         }
@@ -1309,14 +1370,24 @@ public f<Result<HttpResponse>> parseResponseHead(const String& head) {
     HttpResponse response = HttpResponse();
     string errorMessage = "";
 
-    Vector<String> lines = splitHeadLines(head);
-    if lines.isEmpty() {
+    Result<Vector<String>> linesResult = splitHeadLines(head);
+    Vector<String> lines = Vector<String>();
+    if linesResult.isErr() {
+        errorMessage = linesResult.getErr().getMessage();
+    } else {
+        lines = linesResult.unwrap();
+    }
+    if errorMessage != "" {
+        // The head cannot be split into lines
+    } else if lines.isEmpty() {
         errorMessage = "Response head is empty";
     } else {
         String& statusLine = lines.get(0l);
         const long versionEnd = statusLine.find(' ');
         if versionEnd == -1l {
             errorMessage = "Malformed status line";
+        } else if !isValidHttpVersion(statusLine.getSubstring(0l, versionEnd)) {
+            errorMessage = "Status line carries a malformed HTTP version";
         } else {
             response.version = statusLine.getSubstring(0l, versionEnd);
             const unsigned long codeStart = cast<unsigned long>(versionEnd) + 1l;
@@ -1333,7 +1404,10 @@ public f<Result<HttpResponse>> parseResponseHead(const String& head) {
                 } else {
                     response.reason = statusLine.getSubstring(cast<unsigned long>(codeEnd) + 1l);
                 }
-                parseHeaderLines(lines, 1l, response.headers);
+                Result<bool> fieldsResult = parseHeaderLines(lines, 1l, response.headers, true);
+                if fieldsResult.isErr() {
+                    errorMessage = fieldsResult.getErr().getMessage();
+                }
             }
         }
     }

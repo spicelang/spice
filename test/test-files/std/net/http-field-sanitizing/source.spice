@@ -57,12 +57,17 @@ f<int> main() {
     const String requestWire = request.serialize();
     assert requestWire == "GET /search?q=a%20b%0D%0AX-Injected:%201 HTTP/1.1  X-Other: 2\r\n\r\n";
     printf("request line: %s\n", getFirstLine(requestWire));
+    // The recipient does not take the rest of the version for a field, it rejects the request line
     Result<HttpRequest> parsedRequest = parseRequest(requestWire);
-    assert parsedRequest.isOk();
-    HttpRequest& receivedRequest = parsedRequest.unwrap();
+    assert parsedRequest.isErr();
+    printf("received request line: %s\n", parsedRequest.getErr().getMessage());
+    // The encoded target arrives as one target
+    HttpRequest targetRequest = HttpRequest(HttpMethod::GET, "/search?q=a b\r\nX-Injected: 1");
+    Result<HttpRequest> parsedTargetRequest = parseRequest(targetRequest.serialize());
+    assert parsedTargetRequest.isOk();
+    HttpRequest& receivedRequest = parsedTargetRequest.unwrap();
     assert receivedRequest.target == "/search?q=a%20b%0D%0AX-Injected:%201";
     assert !receivedRequest.headers.contains("X-Injected");
-    assert !receivedRequest.headers.contains("X-Other");
 
     // HttpClient takes the request target from the URL, so a URL with a line break must not break the request line either
     Result<Url> urlResult = parseUrl(String("http://example.com/a\r\nX-Injected: 1"));
