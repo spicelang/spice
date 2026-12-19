@@ -6,6 +6,7 @@ import "std/io/filepath";
 
 // Own imports
 import "@/base/interner";
+import "@/base/system";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/fs/file-system";
@@ -346,6 +347,11 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
         return;
     }
     AttrReader attrs = this.reader(attrLst);
+    // A linker flag may run pkg-config only. The flags of all platforms are checked, so that a source file fails the same way everywhere
+    if !this.checkLinkerFlagCommands(attrs, ATTR_CORE_LINKER_FLAG) || !this.checkLinkerFlagCommands(attrs, ATTR_CORE_LINUX_LINKER_FLAG) ||
+        !this.checkLinkerFlagCommands(attrs, ATTR_CORE_DARWIN_LINKER_FLAG) || !this.checkLinkerFlagCommands(attrs, ATTR_CORE_WINDOWS_LINKER_FLAG) {
+        return;
+    }
     // The platform independent flags come first, in a group on Linux, so that the linker scans the archives of the group until all symbols are found
     const bool isLinux = this.input.isLinux;
     const Vector<String> coreFlags = attrs.getStrings(ATTR_CORE_LINKER_FLAG);
@@ -384,6 +390,27 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
         const FilePath canonicalPath = this.input.fs.canonical(path);
         this.sema.linkInputs.addAdditionalSource(String((canonicalPath.isEmpty() ? path : canonicalPath).toGenericString()));
     }
+}
+
+/**
+ * Check that the linker flags of one attribute run no program other than pkg-config. A command substitution runs at build
+ * time, so any other program, e.g. a shell, would let a source file, also one of a package, run arbitrary commands
+ *
+ * @param attrs The module attributes
+ * @param key Key of the linker flag attribute
+ * @return Whether all flags are allowed. An error is reported otherwise
+ */
+f<bool> DeclCollector.checkLinkerFlagCommands(AttrReader& attrs, const string key) {
+    const Vector<NodeId> flagAttrs = attrs.getValueNodes(key);
+    for unsigned long i = 0ul; i < flagAttrs.getSize(); i++ {
+        String program;
+        if !isAllowedLinkerFlagCommand(attrs.getStringOf(flagAttrs.get(i)), program) {
+            this.report(SemanticErrorType::UNSUPPORTED_ATTR_VALUE, this.getSpan(flagAttrs.get(i)),
+                        String("A linker flag can only run pkg-config, not '") + program + "'");
+            return false;
+        }
+    }
+    return true;
 }
 
 /**

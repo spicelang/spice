@@ -138,11 +138,11 @@ f<bool> testExpandLinkerFlagEdgeCases() {
     const Result<Vector<String>> backtick = expandLinkerFlag(String("`"), false, failedCommand);
     assert backtick.isOk() && backtick.unwrap().getSize() == 1l && backtick.unwrap().get(0l) == "`";
 
-    // The command substitution applies to the text after the expansion of the variables
+    // The command substitution applies to the text after the expansion of the variables, and so does the check of its program
     assert setEnv("SPICE_TEST_LINKER_FLAG_COMMAND", "`echo -lq`");
     const Result<Vector<String>> fromVariable = expandLinkerFlag(String("$SPICE_TEST_LINKER_FLAG_COMMAND"), false, failedCommand);
     assert setEnv("SPICE_TEST_LINKER_FLAG_COMMAND", "");
-    assert fromVariable.isOk() && fromVariable.unwrap().getSize() == 1l && fromVariable.unwrap().get(0l) == "-lq";
+    assert fromVariable.isErr() && failedCommand == "echo";
     return true;
 }
 
@@ -153,21 +153,41 @@ f<bool> testExpandLinkerFlagWithCommandSubstitution() {
         return true; // The commands of the test only exist on Unix
     }
     String failedCommand;
-    const Result<Vector<String>> echoResult = expandLinkerFlag(String("`echo -la -lb`"), false, failedCommand);
-    assert echoResult.isOk() && echoResult.unwrap().getSize() == 2l;
-    assert echoResult.unwrap().get(0l) == "-la" && echoResult.unwrap().get(1l) == "-lb";
+    // pkg-config runs, and its output becomes the flags
+    const Result<Vector<String>> versionResult = expandLinkerFlag(String("`pkg-config --version`"), false, failedCommand);
+    assert versionResult.isOk() && versionResult.unwrap().getSize() == 1l;
 
     // A command that exits with an error names itself
-    const Result<Vector<String>> failing = expandLinkerFlag(String("`false`"), false, failedCommand);
-    assert failing.isErr() && failedCommand == "false";
+    const Result<Vector<String>> failing = expandLinkerFlag(String("`pkg-config --libs spice-test-package-that-does-not-exist`"), false, failedCommand);
+    assert failing.isErr() && failedCommand == "pkg-config --libs spice-test-package-that-does-not-exist";
 
-    // A command that does not exist is reported with its program
-    const Result<Vector<String>> missing = expandLinkerFlag(String("`non-existing-command --x`"), false, failedCommand);
-    assert missing.isErr() && failedCommand == "non-existing-command";
+    // Any other program is refused without running it, e.g. a shell, that would run arbitrary commands
+    const Result<Vector<String>> shell = expandLinkerFlag(String("`sh -c touch-nothing`"), false, failedCommand);
+    assert shell.isErr() && failedCommand == "sh";
+    assert String(shell.getErr().message) == "The command of a linker flag runs a program other than pkg-config";
+    const Result<Vector<String>> path = expandLinkerFlag(String("`./pkg-config --libs openssl`"), false, failedCommand);
+    assert path.isErr() && failedCommand == "./pkg-config";
 
     // An empty command expands to no flags
     const Result<Vector<String>> empty = expandLinkerFlag(String("`  `"), false, failedCommand);
     assert empty.isOk() && empty.unwrap().isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testIsAllowedLinkerFlagCommand() {
+    String program;
+    // Flags without a command substitution run nothing
+    assert isAllowedLinkerFlagCommand(String("-lm"), program);
+    assert isAllowedLinkerFlagCommand(String("-L`pkg-config`"), program);
+    assert isAllowedLinkerFlagCommand(String("`  `"), program);
+    // pkg-config and pkgconf may run, also with whitespace around the flag
+    assert isAllowedLinkerFlagCommand(String("`pkg-config --cflags --libs openssl`"), program) && program == "pkg-config";
+    assert isAllowedLinkerFlagCommand(String(" `pkgconf --libs zlib` "), program) && program == "pkgconf";
+    // Any other program, also a pkg-config from a path, may not
+    assert !isAllowedLinkerFlagCommand(String("`sh -c id`"), program) && program == "sh";
+    assert !isAllowedLinkerFlagCommand(String("`/tmp/pkg-config --libs x`"), program) && program == "/tmp/pkg-config";
+    assert !isAllowedLinkerFlagCommand(String("`llvm-config --libs`"), program) && program == "llvm-config";
     return true;
 }
 

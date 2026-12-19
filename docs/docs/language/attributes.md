@@ -20,6 +20,12 @@ Spice offers the option to annotate single function or whole modules via attribu
 - `core.linux.linker.flag: string (default: "")`: Append linker flag for Linux
 - `core.darwin.linker.flag: string (default: "")`: Append linker flag for macOS
 - `core.windows.linker.flag: string (default: "")`: Append linker flag for Windows
+
+A linker flag can reference environment variables (`$VAR` on Linux and macOS, `%VAR%` on Windows). A flag, that is quoted
+in backticks as a whole, is a command, that runs at build time and whose output becomes the flags, e.g.
+`` "`pkg-config --cflags --libs openssl`" ``. Its program has to be `pkg-config` or `pkgconf`, see
+[C/C++ interoperability](../how-to/cpp-interop.md).
+
 - `core.linker.additionalSource: string (default: "")`: Compile and link an additional C/C++ source file, given relative to the annotated module
 - `core.compiler.alwaysKeepOnNameCollision: bool (default: false)`: Always keep the symbols of this source files when merging the name registries of multiple source files
 - `core.compiler.requiresOs: bool (default: false)`: Mark the module as one, that needs a hosted operating system, e.g.

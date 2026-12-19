@@ -157,7 +157,7 @@ f<int> main() {
 }
 ```
 
-For libraries discovered via `pkg-config`, you can embed the shell command directly in the flag value. Spice
+For libraries discovered via `pkg-config`, you can embed the `pkg-config` command directly in the flag value. Spice
 evaluates backtick expressions at build time:
 
 ```spice
@@ -168,6 +168,11 @@ evaluates backtick expressions at build time:
 
 When linking statically (`--static`), Spice calls `pkg-config --static`, so the flags also include the private
 dependencies that the static archive of the library needs.
+
+The command runs without a shell, and its program has to be `pkg-config` (or its drop-in replacement `pkgconf`),
+looked up on the `PATH`. Any other program is an error, since the linker flags of every source file of a compilation,
+also of the packages it uses, would otherwise run arbitrary commands at build time. Spice reports such a flag as
+`Unsupported attribute value`, for the flags of all platforms.
 
 !!! tip "Platform-specific flags"
     Use `core.linux.linker.flag`, `core.darwin.linker.flag`, and `core.windows.linker.flag` instead of the

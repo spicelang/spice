@@ -246,6 +246,28 @@ public f<Vector<String>> AttrReader.getStrings(const string key) {
 }
 
 /**
+ * @return The attributes with the name, that have a value, in source order, so that a diagnostic can point at one of them
+ */
+public f<Vector<NodeId>> AttrReader.getValueNodes(const string key) {
+    Vector<NodeId> nodes;
+    const Vector<NodeId> found = this.find(key);
+    for unsigned long i = 0ul; i < found.getSize(); i++ {
+        if isNodeId(this.store.getAttr(found.get(i)).constant) {
+            nodes.pushBack(found.get(i));
+        }
+    }
+    return nodes;
+}
+
+/**
+ * @param attrId An attribute, that getValueNodes returned
+ * @return The string value of the attribute
+ */
+public f<String> AttrReader.getStringOf(NodeId attrId) {
+    return this.valueText(attrId);
+}
+
+/**
  * @return The value of the last attribute with the name as a string, or false if there is none or it has no value
  */
 public f<bool> AttrReader.getString(const string key, String& out) {
