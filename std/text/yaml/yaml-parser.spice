@@ -3,6 +3,9 @@ import "std/text/analysis";
 import "std/type/type-conversion";
 import "std/data/vector";
 
+// Constants
+public const unsigned long YAML_MAX_NESTING_DEPTH = 512l; // Maximum number of collections nested in each other
+
 /**
  * Recursive-descent parser for YAML 1.2.
  *
@@ -32,6 +35,10 @@ import "std/data/vector";
  * deep copy of its anchor, so the resulting tree never shares nodes and can be
  * released with a single `deleteYamlValue` call.
  *
+ * Sequences and mappings may be nested at most `YAML_MAX_NESTING_DEPTH` levels deep.
+ * Every level takes a frame of the stack, so a deeper input is rejected with an error,
+ * instead of overflowing the stack and ending the program.
+ *
  * The YamlValue data model lives in "std/text/yaml/yaml-value" and serialization
  * in "std/text/yaml/yaml-serializer".
  */
@@ -40,6 +47,7 @@ public type YamlParser struct {
     unsigned long pos
     string errorMessage  // always points to a string literal, so it outlives the parser
     bool hasError
+    unsigned long depth            // number of collections, that enclose the current position
     Vector<String> anchorNames     // names of all anchors defined in the current document
     Vector<YamlValue*> anchorValues // borrowed, the nodes stay owned by the tree being built
 }
@@ -54,6 +62,7 @@ public p YamlParser.ctor(const String& input) {
     this.pos = 0l;
     this.errorMessage = "";
     this.hasError = false;
+    this.depth = 0l;
 }
 
 /**
@@ -170,6 +179,21 @@ p YamlParser.fail(string msg) {
         this.errorMessage = msg;
         this.hasError = true;
     }
+}
+
+// Enter a collection, unless that nests the collections deeper than YAML_MAX_NESTING_DEPTH.
+// Each successful call has to be paired with a call of leaveCollection.
+f<bool> YamlParser.enterCollection() {
+    if this.depth >= YAML_MAX_NESTING_DEPTH {
+        this.fail("Maximum nesting depth exceeded");
+        return false;
+    }
+    this.depth++;
+    return true;
+}
+
+p YamlParser.leaveCollection() {
+    this.depth--;
 }
 
 // A leading UTF-8 byte order mark is not part of the stream
@@ -355,6 +379,7 @@ f<bool> YamlParser.lineStartsSequenceEntry(unsigned long indent) {
 // sits at the '-' of the first entry, on exit at the start of the first line that
 // no longer belongs to the sequence.
 f<YamlValue*> YamlParser.parseBlockSequence(unsigned long indent) {
+    if !this.enterCollection() { return nil<YamlValue*>; }
     YamlValue* sequence = __new<YamlValue>(YamlValueKind::YAML_SEQUENCE);
     bool scanning = true;
     while scanning && !this.hasError {
@@ -369,6 +394,7 @@ f<YamlValue*> YamlParser.parseBlockSequence(unsigned long indent) {
         deleteYamlValue(sequence);
         sequence = nil<YamlValue*>;
     }
+    this.leaveCollection();
     return sequence;
 }
 
@@ -404,6 +430,7 @@ p YamlParser.parseSequenceEntry(YamlValue* sequence, unsigned long indent) {
 // sits at the first character of the first key, on exit at the start of the first
 // line that no longer belongs to the mapping.
 f<YamlValue*> YamlParser.parseBlockMapping(unsigned long indent) {
+    if !this.enterCollection() { return nil<YamlValue*>; }
     YamlValue* mapping = __new<YamlValue>(YamlValueKind::YAML_MAPPING);
     bool scanning = true;
     while scanning && !this.hasError {
@@ -429,6 +456,7 @@ f<YamlValue*> YamlParser.parseBlockMapping(unsigned long indent) {
         deleteYamlValue(mapping);
         mapping = nil<YamlValue*>;
     }
+    this.leaveCollection();
     return mapping;
 }
 
@@ -859,6 +887,7 @@ f<YamlValue*> YamlParser.parseFlowNode() {
 }
 
 f<YamlValue*> YamlParser.parseFlowSequence() {
+    if !this.enterCollection() { return nil<YamlValue*>; }
     this.pos++; // consume '['
     YamlValue* sequence = __new<YamlValue>(YamlValueKind::YAML_SEQUENCE);
     bool scanning = true;
@@ -892,10 +921,12 @@ f<YamlValue*> YamlParser.parseFlowSequence() {
         deleteYamlValue(sequence);
         sequence = nil<YamlValue*>;
     }
+    this.leaveCollection();
     return sequence;
 }
 
 f<YamlValue*> YamlParser.parseFlowMapping() {
+    if !this.enterCollection() { return nil<YamlValue*>; }
     this.pos++; // consume '{'
     YamlValue* mapping = __new<YamlValue>(YamlValueKind::YAML_MAPPING);
     bool scanning = true;
@@ -926,6 +957,7 @@ f<YamlValue*> YamlParser.parseFlowMapping() {
         deleteYamlValue(mapping);
         mapping = nil<YamlValue*>;
     }
+    this.leaveCollection();
     return mapping;
 }
 

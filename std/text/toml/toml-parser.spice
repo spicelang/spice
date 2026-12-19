@@ -6,6 +6,8 @@ import "std/data/vector";
 // Separator used to build the flat path keys with which already defined tables are tracked.
 // It is a control character, so it can never be part of a TOML key itself.
 const long PATH_SEPARATOR_CODE = 1l;
+// Maximum number of tables and arrays nested in each other
+public const unsigned long TOML_MAX_NESTING_DEPTH = 512l;
 
 /**
  * Recursive-descent parser for TOML v1.0.0.
@@ -18,6 +20,11 @@ const long PATH_SEPARATOR_CODE = 1l;
  * including `inf` and `nan`, booleans, date-times, arrays, inline tables,
  * `[table]` headers and `[[array of table]]` headers.
  *
+ * Tables and arrays may be nested at most `TOML_MAX_NESTING_DEPTH` levels deep, counting
+ * the tables of table headers and dotted keys as well as arrays and inline tables. The
+ * value tree is released and serialized recursively, so a deeper input is rejected with
+ * an error, instead of overflowing the stack and ending the program.
+ *
  * The TomlValue data model lives in "std/text/toml/toml-value" and serialization
  * in "std/text/toml/toml-serializer".
  */
@@ -28,6 +35,7 @@ public type TomlParser struct {
     bool hasError = false
     TomlValue* root = nil<TomlValue*>
     TomlValue* currentTable = nil<TomlValue*>
+    unsigned long depth = 0l          // number of tables and arrays, that enclose the current position
     Vector<String> definedTablePaths  // paths that were opened by a [table] header
     Vector<String> arrayTablePaths    // paths that were opened by a [[array of table]] header
 }
@@ -96,6 +104,21 @@ f<char> TomlParser.peekAt(unsigned long offset) {
 
 f<char> TomlParser.peek() {
     return this.peekAt(0l);
+}
+
+// Nest `levels` more tables or arrays, unless that nests them deeper than TOML_MAX_NESTING_DEPTH.
+// Each successful call has to be paired with a call of leaveLevels.
+f<bool> TomlParser.enterLevels(unsigned long levels) {
+    if levels > TOML_MAX_NESTING_DEPTH - this.depth {
+        this.fail("Maximum nesting depth exceeded");
+        return false;
+    }
+    this.depth += levels;
+    return true;
+}
+
+p TomlParser.leaveLevels(unsigned long levels) {
+    this.depth -= levels;
 }
 
 p TomlParser.fail(string msg) {
@@ -230,13 +253,23 @@ p TomlParser.parseTableHeaderInto(Vector<String>& path) {
         this.pos++;
     }
 
-    // Walk all but the last path segment, creating implicit tables on the way
+    // Walk all but the last path segment, creating implicit tables on the way. An array of
+    // tables on the way nests the table, that the walk continues in, one level deeper.
     TomlValue* target = this.root;
+    unsigned long levels = isArrayTable ? path.getSize() + 1l : path.getSize();
     for unsigned long i = 0l; i + 1l < path.getSize(); i++ {
         const String& segment = path.get(i);
+        TomlValue* child = target.getFieldOrNil(segment);
+        if child != nil<TomlValue*> && child.isArray() { levels++; }
         target = this.descendInto(target, segment);
         if this.hasError { return; }
     }
+    if levels > TOML_MAX_NESTING_DEPTH {
+        this.fail("Maximum nesting depth exceeded");
+        return;
+    }
+    // The key/value pairs, that follow the header, belong to the table of the header
+    this.depth = levels;
 
     const String& lastSegment = path.back();
     const String pathKey = joinKeyPath(path);
@@ -305,7 +338,10 @@ p TomlParser.parseKeyValuePairInto(TomlValue* table, Vector<String>& path) {
     }
     this.pos++;
     this.skipSpaces();
+    // The tables of a dotted key enclose the value just like the arrays and inline tables around it
+    if !this.enterLevels(path.getSize()) { return; }
     TomlValue* value = this.parseValue();
+    this.leaveLevels(path.getSize());
     if this.hasError { return; }
 
     // Walk all but the last path segment, creating implicit tables on the way
@@ -345,6 +381,10 @@ p TomlParser.parseKeyPathInto(Vector<String>& path) {
     while expectMoreSegments && !this.hasError {
         this.skipSpaces();
         const String segment = this.parseKeySegment();
+        if !this.hasError && path.getSize() >= TOML_MAX_NESTING_DEPTH {
+            // Fail early, before the tables of the key are created
+            this.fail("Maximum nesting depth exceeded");
+        }
         if !this.hasError {
             path.pushBack(segment);
             this.skipSpaces();
@@ -388,8 +428,12 @@ f<TomlValue*> TomlParser.parseValue() {
         }
         return stringValue;
     }
-    if c == '[' { return this.parseArray(); }
-    if c == '{' { return this.parseInlineTable(); }
+    if c == '[' || c == '{' {
+        if !this.enterLevels(1l) { return nil<TomlValue*>; }
+        TomlValue* collection = c == '[' ? this.parseArray() : this.parseInlineTable();
+        this.leaveLevels(1l);
+        return collection;
+    }
     if c == 't' || c == 'f' { return this.parseBool(); }
     if c == '+' || c == '-' || c == 'i' || c == 'n' || isDigit(c) { return this.parseNumberOrDateTime(); }
     this.fail("Expected value");

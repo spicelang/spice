@@ -1,0 +1,135 @@
+import "std/text/json/json-parser";
+import "std/text/json/json-value";
+import "std/text/toml/toml-parser";
+import "std/text/toml/toml-value";
+import "std/text/xml/xml-node";
+import "std/text/xml/xml-parser";
+import "std/text/yaml/yaml-parser";
+import "std/text/yaml/yaml-value";
+
+// Repeat the given text the given number of times
+f<String> repeatText(string text, unsigned long count) {
+    result = String();
+    for unsigned long i = 0l; i < count; i++ {
+        result += text;
+    }
+}
+
+// JSON array nested `depth` levels deep
+f<String> nestedJson(unsigned long depth) {
+    return repeatText("[", depth) + repeatText("]", depth);
+}
+
+// XML element nested `depth` levels deep
+f<String> nestedXml(unsigned long depth) {
+    return repeatText("<a>", depth) + repeatText("</a>", depth);
+}
+
+// YAML flow sequence nested `depth` levels deep
+f<String> nestedYamlFlow(unsigned long depth) {
+    return repeatText("[", depth) + repeatText("]", depth);
+}
+
+// YAML block sequence nested `depth` levels deep, all on one line
+f<String> nestedYamlBlock(unsigned long depth) {
+    return repeatText("- ", depth) + "x";
+}
+
+// TOML array nested `depth` levels deep, as the value of the key `a`
+f<String> nestedTomlArray(unsigned long depth) {
+    return "a = " + repeatText("[", depth) + repeatText("]", depth);
+}
+
+// TOML dotted key, that nests the value `depth` tables deep
+f<String> nestedTomlKey(unsigned long depth) {
+    return repeatText("a.", depth - 1l) + "a = 1";
+}
+
+// TOML table header, that nests the table `depth` tables deep
+f<String> nestedTomlHeader(unsigned long depth) {
+    return "[" + repeatText("a.", depth - 1l) + "a]";
+}
+
+p printJsonResult(string name, const String& input) {
+    Result<JsonValue*> result = parseJson(input);
+    if result.isOk() {
+        JsonValue* value = result.unwrap();
+        printf("%s: ok\n", name);
+        deleteJsonValue(value);
+    } else {
+        const Error& error = result.getErr();
+        printf("%s: %s\n", name, error.getMessage());
+    }
+}
+
+p printXmlResult(string name, const String& input) {
+    Result<XmlNode*> result = parseXml(input);
+    if result.isOk() {
+        XmlNode* node = result.unwrap();
+        printf("%s: ok\n", name);
+        deleteXmlNode(node);
+    } else {
+        const Error& error = result.getErr();
+        printf("%s: %s\n", name, error.getMessage());
+    }
+}
+
+p printYamlResult(string name, const String& input) {
+    Result<YamlValue*> result = parseYaml(input);
+    if result.isOk() {
+        YamlValue* value = result.unwrap();
+        printf("%s: ok\n", name);
+        deleteYamlValue(value);
+    } else {
+        const Error& error = result.getErr();
+        printf("%s: %s\n", name, error.getMessage());
+    }
+}
+
+p printTomlResult(string name, const String& input) {
+    Result<TomlValue*> result = parseToml(input);
+    if result.isOk() {
+        TomlValue* value = result.unwrap();
+        printf("%s: ok\n", name);
+        deleteTomlValue(value);
+    } else {
+        const Error& error = result.getErr();
+        printf("%s: %s\n", name, error.getMessage());
+    }
+}
+
+f<int> main() {
+    // Exactly at the limit, one level beyond it, and far beyond it, where the recursion used to overflow the stack
+    printJsonResult("JSON at the limit", nestedJson(JSON_MAX_NESTING_DEPTH));
+    printJsonResult("JSON beyond the limit", nestedJson(JSON_MAX_NESTING_DEPTH + 1l));
+    printJsonResult("JSON far beyond the limit", nestedJson(200000l));
+    printJsonResult("JSON objects beyond the limit", repeatText("{\"a\":", JSON_MAX_NESTING_DEPTH + 1l) + "1" + repeatText("}", JSON_MAX_NESTING_DEPTH + 1l));
+
+    printXmlResult("XML at the limit", nestedXml(XML_MAX_NESTING_DEPTH));
+    printXmlResult("XML beyond the limit", nestedXml(XML_MAX_NESTING_DEPTH + 1l));
+    printXmlResult("XML far beyond the limit", nestedXml(200000l));
+
+    printYamlResult("YAML flow at the limit", nestedYamlFlow(YAML_MAX_NESTING_DEPTH));
+    printYamlResult("YAML flow beyond the limit", nestedYamlFlow(YAML_MAX_NESTING_DEPTH + 1l));
+    printYamlResult("YAML flow far beyond the limit", nestedYamlFlow(200000l));
+    printYamlResult("YAML block at the limit", nestedYamlBlock(YAML_MAX_NESTING_DEPTH));
+    printYamlResult("YAML block beyond the limit", nestedYamlBlock(YAML_MAX_NESTING_DEPTH + 1l));
+    printYamlResult("YAML block far beyond the limit", nestedYamlBlock(200000l));
+    printYamlResult("YAML mixed at the limit", repeatText("- ", YAML_MAX_NESTING_DEPTH / 2l) + nestedYamlFlow(YAML_MAX_NESTING_DEPTH / 2l));
+    printYamlResult("YAML mixed beyond the limit", repeatText("- ", YAML_MAX_NESTING_DEPTH / 2l) + nestedYamlFlow(YAML_MAX_NESTING_DEPTH / 2l + 1l));
+
+    // The tables of headers and dotted keys count as well, since the value tree is released recursively
+    printTomlResult("TOML array at the limit", nestedTomlArray(TOML_MAX_NESTING_DEPTH - 1l));
+    printTomlResult("TOML array beyond the limit", nestedTomlArray(TOML_MAX_NESTING_DEPTH));
+    printTomlResult("TOML array far beyond the limit", nestedTomlArray(200000l));
+    printTomlResult("TOML dotted key at the limit", nestedTomlKey(TOML_MAX_NESTING_DEPTH));
+    printTomlResult("TOML dotted key beyond the limit", nestedTomlKey(TOML_MAX_NESTING_DEPTH + 1l));
+    printTomlResult("TOML dotted key far beyond the limit", nestedTomlKey(100000l));
+    printTomlResult("TOML header at the limit", nestedTomlHeader(TOML_MAX_NESTING_DEPTH));
+    printTomlResult("TOML header beyond the limit", nestedTomlHeader(TOML_MAX_NESTING_DEPTH + 1l));
+    printTomlResult("TOML header and dotted key at the limit", nestedTomlHeader(TOML_MAX_NESTING_DEPTH / 2l) + "\n" + nestedTomlKey(TOML_MAX_NESTING_DEPTH / 2l));
+    printTomlResult("TOML header and dotted key beyond the limit", nestedTomlHeader(TOML_MAX_NESTING_DEPTH / 2l) + "\n" + nestedTomlKey(TOML_MAX_NESTING_DEPTH / 2l + 1l));
+    printTomlResult("TOML inline table beyond the limit", "a = " + repeatText("{ b = ", TOML_MAX_NESTING_DEPTH) + "1" + repeatText(" }", TOML_MAX_NESTING_DEPTH));
+    printTomlResult("TOML header in an array of tables beyond the limit", "[[a]]\n" + nestedTomlHeader(TOML_MAX_NESTING_DEPTH));
+    printTomlResult("TOML array of tables beyond the limit", "[[" + repeatText("a.", TOML_MAX_NESTING_DEPTH - 1l) + "a]]");
+}

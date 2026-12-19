@@ -1,0 +1,28 @@
+JSON at the limit: ok
+JSON beyond the limit: Maximum nesting depth exceeded
+JSON far beyond the limit: Maximum nesting depth exceeded
+JSON objects beyond the limit: Maximum nesting depth exceeded
+XML at the limit: ok
+XML beyond the limit: Maximum nesting depth exceeded
+XML far beyond the limit: Maximum nesting depth exceeded
+YAML flow at the limit: ok
+YAML flow beyond the limit: Maximum nesting depth exceeded
+YAML flow far beyond the limit: Maximum nesting depth exceeded
+YAML block at the limit: ok
+YAML block beyond the limit: Maximum nesting depth exceeded
+YAML block far beyond the limit: Maximum nesting depth exceeded
+YAML mixed at the limit: ok
+YAML mixed beyond the limit: Maximum nesting depth exceeded
+TOML array at the limit: ok
+TOML array beyond the limit: Maximum nesting depth exceeded
+TOML array far beyond the limit: Maximum nesting depth exceeded
+TOML dotted key at the limit: ok
+TOML dotted key beyond the limit: Maximum nesting depth exceeded
+TOML dotted key far beyond the limit: Maximum nesting depth exceeded
+TOML header at the limit: ok
+TOML header beyond the limit: Maximum nesting depth exceeded
+TOML header and dotted key at the limit: ok
+TOML header and dotted key beyond the limit: Maximum nesting depth exceeded
+TOML inline table beyond the limit: Maximum nesting depth exceeded
+TOML header in an array of tables beyond the limit: Maximum nesting depth exceeded
+TOML array of tables beyond the limit: Maximum nesting depth exceeded

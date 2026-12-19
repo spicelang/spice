@@ -1,6 +1,9 @@
 import "std/text/xml/xml-node";
 import "std/text/analysis";
 
+// Constants
+public const unsigned long XML_MAX_NESTING_DEPTH = 512l; // Maximum number of elements nested in each other
+
 /**
  * Recursive-descent XML parser. Use `parseXml` for one-shot parsing.
  *
@@ -11,6 +14,10 @@ import "std/text/analysis";
  * declaration / processing instructions (which are skipped). DTDs,
  * namespaces and external entities are not interpreted.
  *
+ * Elements may be nested at most `XML_MAX_NESTING_DEPTH` levels deep. Every level takes
+ * a frame of the stack, so a deeper input is rejected with an error, instead of
+ * overflowing the stack and ending the program.
+ *
  * The XmlNode data model lives in "std/text/xml/xml-node" and serialization in
  * "std/text/xml/xml-serializer".
  */
@@ -19,6 +26,7 @@ public type XmlParser struct {
     unsigned long pos = 0l
     string errorMessage = "" // always points to a string literal, so it outlives the parser
     bool hasError = false
+    unsigned long depth = 0l // number of elements, that enclose the current position
 }
 
 /**
@@ -437,10 +445,15 @@ f<XmlNode*> XmlParser.parseElement() {
     // `name` has to stay alive until the end of the scope, so that it gets cleaned up
     const String name = this.readName();
     XmlNode* element = nil<XmlNode*>;
+    if !this.hasError && this.depth >= XML_MAX_NESTING_DEPTH {
+        this.fail("Maximum nesting depth exceeded");
+    }
     if !this.hasError {
         element = __new<XmlNode>(XmlNodeKind::XML_ELEMENT);
         element.setName(name);
+        this.depth++;
         this.parseElementBody(element);
+        this.depth--;
         if this.hasError { deleteXmlNode(element); }
     }
     return element;
