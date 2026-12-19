@@ -203,6 +203,17 @@ since it is ambiguous where its body ends - which is how request smuggling works
 return an error then, and `HttpServer` answers such a request with `400 Bad Request`. Announcing the same length more
 than once, e.g. as `Content-Length: 5, 5`, is fine.
 
+A body is chunked, if `chunked` is the final transfer coding of all `Transfer-Encoding` fields together, as a list
+element of its own (`HttpHeaders.isChunked`, `HttpHeaders.getTransferCodings`). The chunked framing is checked just as
+strictly:
+
+- `chunked` more than once or not as the final coding is an error.
+- A request with both `Transfer-Encoding` and `Content-Length`, or with `Transfer-Encoding` but without `chunked`, is
+  rejected. A response without `chunked` as final coding runs until the connection closes.
+- A chunk size, that does not fit into a `long`, chunk data, that is not followed by CRLF, and a body, that ends without
+  the empty line after the last chunk (and its trailer fields), are errors.
+- A chunk size line, that does not end within the maximum message size, is cut off.
+
 ## TLS / HTTPS
 
 `HttpClient.get` (and the other request methods) transparently use TLS whenever the URL starts with `https://` - no

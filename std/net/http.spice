@@ -597,17 +597,45 @@ f<Result<long>> HttpHeaders.parseContentLength() {
 }
 
 /**
- * Checks whether the message body is chunked, i.e. whether the Transfer-Encoding field ends in
- * "chunked" (RFC 9112 section 6.1)
+ * Returns the transfer codings of the message: the comma-separated elements of all Transfer-Encoding
+ * fields, in order, in lower case and without the whitespace around them. Empty list elements are
+ * left out (RFC 9110 section 5.6.1).
+ *
+ * @return Transfer codings, empty if there is no Transfer-Encoding field
+ */
+public f<Vector<String>> HttpHeaders.getTransferCodings() {
+    Vector<String> codings;
+    const unsigned long entryCount = this.entries.getSize();
+    for unsigned long i = 0l; i < entryCount; i++ {
+        HttpHeader& entry = this.entries.get(i);
+        if equalsIgnoreCase(entry.name.getRaw(), HEADER_TRANSFER_ENCODING) {
+            const String& value = entry.value;
+            const unsigned long valueLength = value.getLength();
+            unsigned long elementStart = 0l;
+            while elementStart <= valueLength {
+                const long commaIndex = value.find(',', elementStart);
+                const unsigned long elementEnd = commaIndex == -1l ? valueLength : cast<unsigned long>(commaIndex);
+                const String element = value.getSubstring(elementStart, cast<long>(elementEnd - elementStart)).trim();
+                if !element.isEmpty() {
+                    codings.pushBack(toLower(element));
+                }
+                elementStart = elementEnd + 1l;
+            }
+        }
+    }
+    return codings;
+}
+
+/**
+ * Checks whether the message body is chunked, i.e. whether "chunked" is the final transfer coding
+ * (RFC 9112 section 6.1). A list element, that only contains "chunked", does not count, e.g.
+ * "xchunked" or "chunked;x=1".
+ *
+ * @return true if the final transfer coding is chunked
  */
 public f<bool> HttpHeaders.isChunked() {
-    result = false;
-    const long index = this.indexOf(HEADER_TRANSFER_ENCODING);
-    if index != -1l {
-        HttpHeader& entry = this.entries.get(cast<unsigned long>(index));
-        const String lowered = toLower(entry.value);
-        result = lowered.endsWith("chunked");
-    }
+    Vector<String> codings = this.getTransferCodings();
+    return !codings.isEmpty() && codings.back() == "chunked";
 }
 
 f<bool> isDecimalNumber(const String& text) {
@@ -1662,14 +1690,44 @@ f<Result<String>> readBody<C>(C& socket, HttpHeaders& headers, String& buffer, u
     String body = String();
     string errorMessage = "";
 
-    if headers.isChunked() {
-        Result<String> chunkedResult = readChunkedBody(socket, buffer, maxSize);
-        if chunkedResult.isErr() {
-            const Error& error = chunkedResult.getErr();
-            errorMessage = error.getMessage();
+    if headers.contains(HEADER_TRANSFER_ENCODING) {
+        // The transfer codings decide where the body ends (RFC 9112 section 6.3). Recipients, that disagree about it, are
+        // the root of request smuggling, so every message, that they could read differently, is an error.
+        Vector<String> codings = headers.getTransferCodings();
+        unsigned long chunkedCount = 0l;
+        foreach const String& coding : codings {
+            if coding == "chunked" { chunkedCount++; }
+        }
+        const bool chunked = chunkedCount == 1l && codings.back() == "chunked";
+        if chunkedCount > 1l || (chunkedCount == 1l && !chunked) {
+            // Chunked must be applied only once, as the final coding (RFC 9112 section 6.1)
+            errorMessage = "Malformed Transfer-Encoding field";
+        } else if !readUntilClose && headers.contains(HEADER_CONTENT_LENGTH) {
+            // Transfer-Encoding overrides Content-Length, but a recipient, that does it the other way round, takes the
+            // rest of the body for the next request. RFC 9112 section 6.3 allows to reject such a request.
+            errorMessage = "Request with both Transfer-Encoding and Content-Length";
+        } else if chunked {
+            Result<String> chunkedResult = readChunkedBody(socket, buffer, maxSize);
+            if chunkedResult.isErr() {
+                const Error& error = chunkedResult.getErr();
+                errorMessage = error.getMessage();
+            } else {
+                const String& decoded = chunkedResult.unwrap();
+                body = decoded;
+            }
+        } else if readUntilClose {
+            // A response, whose final transfer coding is not chunked, ends with the connection
+            Result<String> untilCloseResult = readBodyUntilClose(socket, buffer, maxSize);
+            if untilCloseResult.isErr() {
+                const Error& error = untilCloseResult.getErr();
+                errorMessage = error.getMessage();
+            } else {
+                const String& received = untilCloseResult.unwrap();
+                body = received;
+            }
         } else {
-            const String& decoded = chunkedResult.unwrap();
-            body = decoded;
+            // Without chunked as final coding, the end of a request body is unknown
+            errorMessage = "Request body without the chunked transfer coding";
         }
     } else {
         Result<long> contentLengthResult = headers.parseContentLength();
@@ -1697,20 +1755,38 @@ f<Result<String>> readBody<C>(C& socket, HttpHeaders& headers, String& buffer, u
                 }
             } else if contentLength == -1l && readUntilClose {
                 // No framing at all, so the body ends with the connection
-                bool connectionAlive = true;
-                while connectionAlive && buffer.getLength() <= maxSize {
-                    connectionAlive = readChunkInto(socket, buffer);
-                }
-                if buffer.getLength() > maxSize {
-                    errorMessage = "Message body exceeds the maximum message size";
+                Result<String> untilCloseResult = readBodyUntilClose(socket, buffer, maxSize);
+                if untilCloseResult.isErr() {
+                    const Error& error = untilCloseResult.getErr();
+                    errorMessage = error.getMessage();
                 } else {
-                    body = buffer;
+                    const String& received = untilCloseResult.unwrap();
+                    body = received;
                 }
             }
         }
     }
 
     return errorMessage == "" ? ok(body) : err<String>(Error(errorMessage));
+}
+
+/**
+ * Reads a body, that ends with the connection
+ *
+ * @param socket Socket to read from
+ * @param buffer Body bytes that already arrived together with the head
+ * @param maxSize Maximum number of body bytes to accept
+ * @return The body
+ */
+f<Result<String>> readBodyUntilClose<C>(C& socket, String& buffer, unsigned long maxSize) {
+    bool connectionAlive = true;
+    while connectionAlive && buffer.getLength() <= maxSize {
+        connectionAlive = readChunkInto(socket, buffer);
+    }
+    if buffer.getLength() > maxSize {
+        return err<String>(Error("Message body exceeds the maximum message size"));
+    }
+    return ok(buffer);
 }
 
 /**
@@ -1729,10 +1805,13 @@ f<Result<String>> readChunkedBody<C>(C& socket, String& buffer, unsigned long ma
     bool done = false;
 
     while !done {
-        // The chunk size line ends at the next CRLF, so wait until we have seen one
+        // The chunk size line ends at the next CRLF, so wait until we have seen one. A line, that never ends, is cut off
+        // at the maximum message size.
         long lineEnd = buffer.find(CRLF, pos);
         while lineEnd == -1l && errorMessage == "" {
-            if !readChunkInto(socket, buffer) {
+            if buffer.getLength() - pos > maxSize {
+                errorMessage = "Chunk size line exceeds the maximum message size";
+            } else if !readChunkInto(socket, buffer) {
                 errorMessage = "Connection closed inside a chunked body";
             } else {
                 lineEnd = buffer.find(CRLF, pos);
@@ -1742,21 +1821,35 @@ f<Result<String>> readChunkedBody<C>(C& socket, String& buffer, unsigned long ma
         if errorMessage != "" {
             done = true;
         } else {
-            // Everything behind a ';' is a chunk extension, which carries no data
+            // Everything behind a ';' is a chunk extension, which carries no data. Whitespace may precede it (BWS,
+            // RFC 9112 section 7.1.1).
             const String sizeLine = buffer.getSubstring(pos, lineEnd - cast<long>(pos));
             const long extensionStart = sizeLine.find(';');
             String sizeText = String();
             if extensionStart == -1l {
                 sizeText = sizeLine;
             } else {
-                sizeText = sizeLine.getSubstring(0l, extensionStart);
+                sizeText = trimTrailingBlanks(sizeLine.getSubstring(0l, extensionStart));
             }
             const long chunkSize = parseHexNumber(sizeText);
             if chunkSize < 0l {
                 errorMessage = "Malformed chunk size";
                 done = true;
             } else if chunkSize == 0l {
-                // The last chunk is followed by an optional trailer and a final empty line
+                // The last chunk is followed by the trailer section, whose fields are discarded, and an empty line. The
+                // search starts at the CRLF, that ends the line of the last chunk: without trailer fields, the empty
+                // line follows right behind it.
+                const unsigned long trailerStart = cast<unsigned long>(lineEnd);
+                long trailerEnd = buffer.find("\r\n\r\n", trailerStart);
+                while trailerEnd == -1l && errorMessage == "" {
+                    if buffer.getLength() - trailerStart > maxSize {
+                        errorMessage = "Trailer section exceeds the maximum message size";
+                    } else if !readChunkInto(socket, buffer) {
+                        errorMessage = "Connection closed inside a chunked body";
+                    } else {
+                        trailerEnd = buffer.find("\r\n\r\n", trailerStart);
+                    }
+                }
                 done = true;
             } else if body.getLength() + cast<unsigned long>(chunkSize) > maxSize {
                 errorMessage = "Message body exceeds the maximum message size";
@@ -1771,6 +1864,11 @@ f<Result<String>> readChunkedBody<C>(C& socket, String& buffer, unsigned long ma
                 }
                 if buffer.getLength() < chunkEnd {
                     errorMessage = "Connection closed inside a chunked body";
+                    done = true;
+                } else if buffer[chunkEnd - 2l] != '\r' || buffer[chunkEnd - 1l] != '\n' {
+                    // The chunk data has to end exactly where its size says, a recipient could see the next chunk
+                    // elsewhere otherwise
+                    errorMessage = "Chunk data does not end with CRLF";
                     done = true;
                 } else {
                     const String chunkData = buffer.getSubstring(dataStart, chunkSize);
@@ -1788,7 +1886,8 @@ f<Result<String>> readChunkedBody<C>(C& socket, String& buffer, unsigned long ma
  * Parses a hexadecimal number such as a chunk size
  *
  * @param text Hexadecimal digits, without any prefix
- * @return The parsed value, or -1 if the text is empty or carries a non-hex digit
+ * @return The parsed value, or -1 if the text is empty, carries a non-hex digit or the value does not fit
+ *         into a long. Wrapping around would let a huge size pass for a small one.
  */
 f<long> parseHexNumber(const String& text) {
     const unsigned long length = text.getLength();
@@ -1797,7 +1896,23 @@ f<long> parseHexNumber(const String& text) {
     for unsigned long i = 0l; i < length; i++ {
         const char c = text[i];
         if !isHexDigit(c) { return -1l; }
-        value = value * 16l + cast<long>(getHexDigitValue(c));
+        const long digit = cast<long>(getHexDigitValue(c));
+        if value > (MAX_LONG_VALUE - digit) / 16l { return -1l; }
+        value = value * 16l + digit;
     }
     return value;
+}
+
+/**
+ * Removes the spaces and horizontal tabs at the end of a text
+ *
+ * @param text Text to trim
+ * @return Text without trailing blanks
+ */
+f<String> trimTrailingBlanks(const String& text) {
+    long end = cast<long>(text.getLength());
+    while end > 0l && (text[end - 1l] == ' ' || text[end - 1l] == '\t') {
+        end--;
+    }
+    return text.getSubstring(0l, end);
 }
