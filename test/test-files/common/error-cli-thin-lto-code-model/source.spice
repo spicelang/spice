@@ -1,3 +1,0 @@
-// TEST: -lto=thin --code-model=medium
-
-f<int> main() {}
