@@ -6,6 +6,13 @@ on:
       - 'docs/**'
       - 'media/**'
       - '**.md'
+  # Nightly run on main, so that the bootstrap of all platforms is verified at least once a day
+  schedule:
+    - cron: '0 3 * * *'
+
+env:
+  # Bootstrapping is expensive. Branches only bootstrap on Linux/x86_64. All platforms bootstrap on main and nightly
+  FULL_BOOTSTRAP: ${{ github.ref == 'refs/heads/main' || github.event_name == 'schedule' }}
 
 jobs:
   build-linux:
@@ -56,10 +63,11 @@ jobs:
         run: python test/run-tests.py --build-compiler build/stage0/spice --is-github-actions
 
       - name: Bootstrap until fixed point
+        if: matrix.platform == 'linux-x64' || env.FULL_BOOTSTRAP == 'true'
         run: python bootstrap.py --stage0-compiler build/stage0/spice
 
       - name: Upload bootstrap stage executables
-        if: failure()
+        if: failure() && (matrix.platform == 'linux-x64' || env.FULL_BOOTSTRAP == 'true')
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-stages-${{ matrix.platform }}
@@ -128,10 +136,11 @@ jobs:
         run: python test/run-tests.py --build-compiler build/stage0/spice.exe --is-github-actions
 
       - name: Bootstrap until fixed point
+        if: env.FULL_BOOTSTRAP == 'true'
         run: python bootstrap.py --stage0-compiler build/stage0/spice.exe
 
       - name: Upload bootstrap stage executables
-        if: failure()
+        if: failure() && env.FULL_BOOTSTRAP == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-stages-win-x64
@@ -180,10 +189,11 @@ jobs:
         run: python test/run-tests.py --build-compiler build/stage0/spice --is-github-actions
 
       - name: Bootstrap until fixed point
+        if: env.FULL_BOOTSTRAP == 'true'
         run: python bootstrap.py --stage0-compiler build/stage0/spice
 
       - name: Upload bootstrap stage executables
-        if: failure()
+        if: failure() && env.FULL_BOOTSTRAP == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: bootstrap-stages-macos-aarch64
