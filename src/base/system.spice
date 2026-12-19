@@ -130,7 +130,9 @@ public f<unsigned long> getCommandLineLength(const String& program, const Vector
  *
  * Unlike a shell, only these two specific substitutions are recognized, and the backtick-quoted command is executed
  * directly (argv-based, whitespace-split) rather than through a shell - no other shell metacharacters (';', '&&', pipes,
- * redirects, quoting, globbing, ...) are interpreted, so this cannot be used to inject additional commands.
+ * redirects, quoting, globbing, ...) are interpreted. The program of the command has to be pkg-config (see
+ * isAllowedLinkerFlagCommand): the flags come from any source file of the compilation, the ones of packages included,
+ * and any other program, e.g. a shell, would let them run arbitrary commands at build time.
  *
  * TPDE_FLAGS (see the tpde package) is the only variable with a default: if it is not set, it expands to the flags for the
  * TPDE libraries that the std ships (see getStdTPDEFlags), or to nothing if it does not ship them.
@@ -148,7 +150,7 @@ public f<unsigned long> getCommandLineLength(const String& program, const Vector
  * @param failedCommand Receives the program, if it could not be started, or the whole command, if it exited with an error.
  *                      The caller builds the diagnostic from it
  * @return One or more expanded flags (an expansion can result in several whitespace-separated flags), or an error if the
- *         command of a command substitution failed
+ *         command of a command substitution is not allowed or failed
  */
 public f<Result<Vector<String>>> expandLinkerFlag(const String& flag, bool staticLinking, String& failedCommand) {
     // Expand environment variable references within the flag ('$VAR' on Unix, '%VAR%' on Windows)
@@ -202,6 +204,11 @@ public f<Result<Vector<String>>> expandLinkerFlag(const String& flag, bool stati
             return ok<Vector<String>>(Vector<String>());
         }
         const String program = tokens.front();
+        // The flag may have become a command through an environment variable, so this is checked here as well
+        if !isAllowedLinkerFlagProgram(program) {
+            failedCommand = program;
+            return err<Vector<String>>("The command of a linker flag runs a program other than pkg-config");
+        }
         const Vector<String> cmdArgs = getLinkerFlagCommandArgs(tokens, staticLinking);
         const Result<ExecResult> cmdResult = exec(program, cmdArgs);
         if cmdResult.isErr() {
@@ -221,6 +228,40 @@ public f<Result<Vector<String>>> expandLinkerFlag(const String& flag, bool stati
 }
 
 /**
+ * Check whether a linker flag, as written in a 'core.[os.]linker.flag' attribute, runs no program other than pkg-config.
+ * A command substitution (the whole flag quoted in backticks) runs a program at build time, so a source file, e.g. one of
+ * a package, could run any command through it otherwise. Only pkg-config (or its drop-in replacement pkgconf), looked up
+ * on the PATH, may run: it prints the flags of an installed library and runs nothing itself.
+ *
+ * @param flag Raw linker flag
+ * @param program Receives the program of the command substitution, if there is one
+ * @return true if the flag runs no program or pkg-config
+ */
+public f<bool> isAllowedLinkerFlagCommand(const String& flag, String& program) {
+    const String trimmed = flag.trim();
+    if trimmed.getLength() < 2l || trimmed[0l] != '`' || trimmed[trimmed.getLength() - 1l] != '`' {
+        return true;
+    }
+    const Vector<String> tokens = splitAtWhitespace(trimmed.getSubstring(1l, cast<long>(trimmed.getLength() - 2l)));
+    if tokens.isEmpty() {
+        return true;
+    }
+    program = tokens.front();
+    return isAllowedLinkerFlagProgram(program);
+}
+
+/**
+ * Check whether a linker flag may run the given program in a command substitution. Only the plain names of pkg-config
+ * and pkgconf are allowed, no paths, so the program cannot come from the sources themselves.
+ *
+ * @param program Program of the command substitution
+ * @return true for pkg-config and pkgconf
+ */
+public f<bool> isAllowedLinkerFlagProgram(const String& program) {
+    return program == "pkg-config" || program == "pkgconf";
+}
+
+/**
  * Get the arguments for the command of a backtick-quoted linker flag, without the program itself
  *
  * @param tokens Whitespace-split command, starting with the program
@@ -230,7 +271,7 @@ public f<Result<Vector<String>>> expandLinkerFlag(const String& flag, bool stati
 public f<Vector<String>> getLinkerFlagCommandArgs(const Vector<String>& tokens, bool staticLinking) {
     Vector<String> cmdArgs;
     // A static link needs the private dependencies of the libraries as well
-    if staticLinking && tokens.front() == "pkg-config" {
+    if staticLinking && isAllowedLinkerFlagProgram(tokens.front()) {
         cmdArgs.pushBack(String("--static"));
     }
     for unsigned long k = 1l; k < tokens.getSize(); k++ {

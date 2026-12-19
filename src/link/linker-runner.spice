@@ -124,8 +124,12 @@ f<bool> LinkerRunner.expandLinkerFlags(Vector<String>& expandedFlags, LinkFailur
             String failedCommand;
             Result<Vector<String>> expanded = expandLinkerFlag(linkerFlag, this.settings.staticLinking, failedCommand);
             if expanded.isErr() {
-                if String(expanded.getErr().message) == "Failed to execute the command of a linker flag" {
+                const String message = String(expanded.getErr().message);
+                if message == "Failed to execute the command of a linker flag" {
                     failure.setIoError("Failed to execute '" + failedCommand + "'");
+                } else if message == "The command of a linker flag runs a program other than pkg-config" {
+                    failure.setLinkerError(LinkerErrorType::LINKER_ERROR,
+                                           "A linker flag can only run pkg-config, not '" + failedCommand + "'");
                 } else {
                     failure.setLinkerError(LinkerErrorType::LINKER_ERROR, "Command substitution for linker flag failed: " + failedCommand);
                 }

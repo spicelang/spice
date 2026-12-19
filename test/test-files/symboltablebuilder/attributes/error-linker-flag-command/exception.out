@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:4:5:
+Unsupported attribute value: A linker flag can only run pkg-config, not 'sh'
+
+4  core.windows.linker.flag = "`sh -c id`"
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

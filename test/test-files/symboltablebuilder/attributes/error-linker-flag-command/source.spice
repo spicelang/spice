@@ -1,0 +1,7 @@
+// A linker flag may not run a shell, or any other program than pkg-config, at build time
+#![
+    core.linux.linker.flag = "`pkg-config --cflags --libs openssl`",
+    core.windows.linker.flag = "`sh -c id`"
+]
+
+f<int> main() {}
