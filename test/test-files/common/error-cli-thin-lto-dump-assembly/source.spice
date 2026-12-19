@@ -1,0 +1,3 @@
+// TEST: -lto=thin --dump-assembly
+
+f<int> main() {}
