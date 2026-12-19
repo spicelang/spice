@@ -1,0 +1,83 @@
+import "std/text/yaml/yaml-parser";
+import "std/text/yaml/yaml-value";
+import "std/type/type-conversion";
+
+// Repeat the given text the given number of times
+f<String> repeatText(string text, unsigned long count) {
+    result = String();
+    for unsigned long i = 0l; i < count; i++ {
+        result += text;
+    }
+}
+
+// A "billion laughs" document: every level holds ten aliases of the level before, so the copies grow tenfold per level
+f<String> laughs(unsigned int levels) {
+    result = String("l0: &l0 [x, x, x, x, x, x, x, x, x, x]\n");
+    for unsigned int level = 1u; level < levels; level++ {
+        const String name = "l" + toString(level);
+        const String previous = "*l" + toString(level - 1u);
+        result += name + ": &" + name + " [";
+        for unsigned int i = 0u; i < 10u; i++ {
+            if i > 0u { result += ", "; }
+            result += previous;
+        }
+        result += "]\n";
+    }
+}
+
+// A chain of anchors, where every anchor wraps the one before into one more sequence
+f<String> aliasChain(unsigned long length) {
+    result = String("c0: &c0 x\n");
+    for unsigned long i = 1l; i < length; i++ {
+        result += "c" + toString(i) + ": &c" + toString(i) + " [*c" + toString(i - 1l) + "]\n";
+    }
+}
+
+p printYamlResult(string name, const String& input) {
+    Result<YamlValue*> result = parseYaml(input);
+    if result.isOk() {
+        YamlValue* value = result.unwrap();
+        printf("%s: ok\n", name);
+        deleteYamlValue(value);
+    } else {
+        const Error& error = result.getErr();
+        printf("%s: %s\n", name, error.getMessage());
+    }
+}
+
+f<int> main() {
+    // Ordinary use of anchors and aliases is not affected
+    printYamlResult("Defaults", String("defaults: &defaults\n  adapter: postgres\n  host: localhost\ndev:\n  db: *defaults\ntest:\n  db: *defaults\n"));
+    // 4 levels copy 1,000 + 10,000 + ... nodes, well within the limit
+    printYamlResult("Four levels of laughs", laughs(4u));
+    printYamlResult("Five levels of laughs", laughs(5u));
+    // 7 levels used to take seconds and gigabytes of memory, the copies now stop at the limit
+    printYamlResult("Seven levels of laughs", laughs(7u));
+    printYamlResult("Nine levels of laughs", laughs(9u));
+
+    // Long strings count with their characters
+    const String longText = repeatText("a", 100000l);
+    printYamlResult("Long string aliased 9 times", "s: &s " + longText + "\nl: [*s, *s, *s, *s, *s, *s, *s, *s, *s]\n");
+    printYamlResult("Long string aliased 10 times", "s: &s " + longText + "\nl: [*s, *s, *s, *s, *s, *s, *s, *s, *s, *s]\n");
+    printYamlResult("Long key aliased 10 times", "m: &m {" + longText + ": 1}\nl: [*m, *m, *m, *m, *m, *m, *m, *m, *m, *m]\n");
+
+    // The limit counts all documents of a stream together: each document is fine on its own, but ten of them are not
+    String stream;
+    for unsigned int i = 0u; i < 10u; i++ {
+        stream += "---\n" + laughs(5u);
+    }
+    Result<YamlValue*> streamResult = parseYamlDocuments(stream);
+    if streamResult.isOk() {
+        YamlValue* documents = streamResult.unwrap();
+        printf("Stream of laughs: ok\n");
+        deleteYamlValue(documents);
+    } else {
+        const Error& error = streamResult.getErr();
+        printf("Stream of laughs: %s\n", error.getMessage());
+    }
+
+    // Copies nest within the nesting limit as well
+    printYamlResult("Alias chain at the limit", aliasChain(YAML_MAX_NESTING_DEPTH - 1l));
+    printYamlResult("Alias chain beyond the limit", aliasChain(YAML_MAX_NESTING_DEPTH + 1l));
+    printYamlResult("Alias chain far beyond the limit", aliasChain(20000l));
+}

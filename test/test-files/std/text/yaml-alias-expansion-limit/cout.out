@@ -1,0 +1,12 @@
+Defaults: ok
+Four levels of laughs: ok
+Five levels of laughs: ok
+Seven levels of laughs: Aliases expand to too many nodes
+Nine levels of laughs: Aliases expand to too many nodes
+Long string aliased 9 times: ok
+Long string aliased 10 times: Aliases expand to too many nodes
+Long key aliased 10 times: Aliases expand to too many nodes
+Stream of laughs: Aliases expand to too many nodes
+Alias chain at the limit: ok
+Alias chain beyond the limit: Maximum nesting depth exceeded
+Alias chain far beyond the limit: Maximum nesting depth exceeded
