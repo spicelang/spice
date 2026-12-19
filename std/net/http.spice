@@ -1743,6 +1743,10 @@ f<Result<String>> readHead<C>(C& socket, String& buffer, unsigned long maxSize) 
         } else {
             headEnd = pending.find("\r\n\r\n", scannedLength > 3l ? scannedLength - 3l : 0l);
             if headEnd != -1l {
+                // The head may have arrived in one piece with more bytes than allowed
+                if cast<unsigned long>(headEnd) > maxSize {
+                    errorMessage = "Message head exceeds the maximum message size";
+                }
                 done = true;
             } else if pending.getLength() > maxSize {
                 errorMessage = "Message head exceeds the maximum message size";

@@ -97,12 +97,15 @@ f<int> main() {
     HttpResponse& bigResponse = big.unwrap();
     printf("head of 70 KB: %d [%s]\n", bigResponse.statusCode, bigResponse.body);
 
-    // ----- stop ends the run loop, once the next connection came in -----
-    server.stop();
-    Result<HttpResponse> last = client.get(URL);
-    HttpResponse& lastResponse = last.unwrap();
-    pool.join();
-    printf("last request: %d, run ended: %d\n", lastResponse.statusCode, RunEndedOk);
+    // ----- close during run acts like stop, and run closes the server once it is done -----
     server.close();
+    // The run loop may wait for a connection already, which this one hands it. It needs no answer.
+    Result<Socket> wake = openClientSocket("127.0.0.1", PORT);
+    if wake.isOk() {
+        Socket& wakeSocket = wake.unwrap();
+        wakeSocket.close();
+    }
+    pool.join();
+    printf("run ended: %d, still listening: %d\n", RunEndedOk, server.isListening());
     return 0;
 }

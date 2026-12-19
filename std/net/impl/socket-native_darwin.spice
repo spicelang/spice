@@ -278,3 +278,26 @@ public f<long> getNativeMonotonicMillis() {
     clock_gettime(NATIVE_CLOCK_MONOTONIC, &time);
     return time.tvSec * 1000l + time.tvNsec / 1000000l;
 }
+
+/**
+ * State of SIGPIPE, that blockNativeSigPipe saves. Every socket carries SO_NOSIGPIPE here, so a write never raises SIGPIPE.
+ */
+public type NativeSigPipeGuard struct {
+    bool unused
+}
+
+/**
+ * Blocks SIGPIPE for the calling thread. Every socket carries SO_NOSIGPIPE here, so a write never raises SIGPIPE.
+ *
+ * @return State to hand to unblockNativeSigPipe
+ */
+public f<NativeSigPipeGuard> blockNativeSigPipe() {
+    return NativeSigPipeGuard{false};
+}
+
+/**
+ * Restores the state of SIGPIPE, that blockNativeSigPipe saved. Every socket carries SO_NOSIGPIPE here, so a write never raises SIGPIPE.
+ *
+ * @param _guard State, that blockNativeSigPipe returned
+ */
+public p unblockNativeSigPipe(NativeSigPipeGuard& _guard) {}

@@ -208,7 +208,9 @@ server.maxMessageSize = 8388608l;        // size of the request body
 The values above are the defaults. `start` launches a watchdog thread, that shuts down every connection, that is not done
 after `connectionTimeoutMillis`, e.g. because its client sends the request one byte at a time, so set it before `start`.
 A request, whose head or body is too large, is answered with `400 Bad Request`. The worker threads and the watchdog refer
-to the server, so it must stay in place, i.e. not be moved or copied, from `start` until `close`.
+to the server, so it must stay in place, i.e. not be moved or copied, from `start` until `close`. Called while `run`
+serves on another thread, `close` acts like `stop`, and `run` closes the server, once it has served the connections, that
+it accepted until then.
 
 ## Header fields and message framing
 

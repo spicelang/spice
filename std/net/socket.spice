@@ -148,7 +148,8 @@ public f<bool> Socket.setTimeout(unsigned long milliseconds) {
 /**
  * Ends the current connection in both directions, without closing it: a read or write, that blocks on
  * the connection in another thread, returns right away, and so does every later one. The connection
- * still has to be closed with `closeConnection` afterwards.
+ * still has to be closed afterwards: with `closeConnection` for a connection, that a server accepted,
+ * and with `close` for a socket, that `openClientSocket` opened.
  *
  * @return Shutting the connection down was successful or not
  */
@@ -181,7 +182,11 @@ public f<bool> Socket.closeConnection() {
  */
 public f<bool> Socket.close() {
     const bool connectionClosed = this.closeConnection();
-    return closeNativeSocket(this.sockFd) && connectionClosed;
+    const bool socketClosed = closeNativeSocket(this.sockFd);
+    // The system may hand the descriptors to the next socket, which this one must not reach anymore
+    this.sockFd = -1;
+    this.connFd = 0;
+    return socketClosed && connectionClosed;
 }
 
 /**

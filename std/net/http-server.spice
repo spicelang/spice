@@ -92,7 +92,9 @@ public type HttpServer struct {
     // guarded by stateMutex.
     Mutex stateMutex
     ConditionVariable stateChanged             // Notified whenever a connection or one of the flags below changes
-    bool running
+    bool running                               // run keeps accepting connections
+    bool serving                               // A run loop is active, until its workers are joined
+    bool closeRequested                        // close was called during run, which closes the server once drained
     bool acceptingDone                         // run accepts no more connections, workers exit once none is pending
     bool watchdogStopRequested
     Vector<ActiveConnection> activeConnections // Accepted connections, that are not closed yet
@@ -118,6 +120,9 @@ const unsigned long DEFAULT_TIMEOUT_MILLIS = 30000l;
 // Interval in which the watchdog looks for connections, that ran out of time
 const int WATCHDOG_INTERVAL_MILLIS = 100;
 
+// Latest deadline of a connection on the monotonic clock
+const long MAX_DEADLINE = 0x7FFFFFFFFFFFFFFFl;
+
 /**
  * Constructs a server for the given port. Nothing is bound yet - that happens in `start`.
  *
@@ -134,6 +139,8 @@ public p HttpServer.ctor(unsigned short port = HTTP_PORT_FALLBACK) {
     this.hasNotFoundHandler = false;
     this.listening = false;
     this.running = false;
+    this.serving = false;
+    this.closeRequested = false;
     this.acceptingDone = false;
     this.watchdogStopRequested = false;
     this.tlsEnabled = false;
@@ -367,7 +374,13 @@ f<Result<Socket>> HttpServer.acceptNextConnection() {
     }
     // The connection gets a socket of its own, so the listening socket can accept the next one meanwhile
     const Socket connection = this.socket.detachConnection();
-    const long deadline = this.connectionTimeoutMillis == 0l ? 0l : getNativeMonotonicMillis() + cast<long>(this.connectionTimeoutMillis);
+    long deadline = 0l;
+    if this.connectionTimeoutMillis != 0l {
+        // A timeout, that does not fit into the clock anymore, is as good as none
+        const long now = getNativeMonotonicMillis();
+        const unsigned long latest = cast<unsigned long>(MAX_DEADLINE - now);
+        deadline = this.connectionTimeoutMillis >= latest ? MAX_DEADLINE : now + cast<long>(this.connectionTimeoutMillis);
+    }
     const ActiveConnection activeConnection = ActiveConnection{connection, deadline, false};
     LockGuard _ = LockGuard(this.stateMutex);
     this.activeConnections.pushBack(activeConnection);
@@ -400,6 +413,8 @@ f<bool> HttpServer.serveConnection(Socket& connection) {
             TlsSocket tlsSocket = tlsResult.unwrap();
             const HttpResponse response = this.buildResponse(tlsSocket);
             served = sendResponse(tlsSocket, response);
+            // The close_notify is a write as well, so the watchdog has to be able to end it
+            tlsSocket.endTls();
             this.unregisterConnection(connFd);
             tlsSocket.closeConnection();
         }
@@ -473,8 +488,9 @@ public f<Result<bool>> HttpServer.run() {
     string errorMessage = "";
     if !this.listening {
         errorMessage = "Server is not listening, call start() first";
+    } else if !this.beginServing() {
+        errorMessage = "Server is already running";
     } else {
-        this.setRunning(true);
         p() workerRoutine = p() {
             Socket connection = Socket{};
             while this.takePendingConnection(connection) {
@@ -517,10 +533,42 @@ public f<Result<bool>> HttpServer.run() {
             if joined.isErr() { panic(joined.getErr()); }
         }
         this.setAcceptingDone(false);
-        this.setRunning(false);
+        if this.endServing() {
+            // close was called meanwhile, which is safe now, that no connection is served anymore
+            this.close();
+        }
     }
 
     return errorMessage == "" ? ok(true) : err<bool>(Error(errorMessage));
+}
+
+/**
+ * Marks a run loop as active and lets it accept connections
+ *
+ * @return false if another run loop is active still
+ */
+f<bool> HttpServer.beginServing() {
+    LockGuard _ = LockGuard(this.stateMutex);
+    if this.serving { return false; }
+    this.serving = true;
+    this.running = true;
+    this.stateChanged.notifyAll();
+    return true;
+}
+
+/**
+ * Marks the run loop as done, after its workers were joined
+ *
+ * @return Whether close was called meanwhile, so the run loop has to close the server
+ */
+f<bool> HttpServer.endServing() {
+    LockGuard _ = LockGuard(this.stateMutex);
+    this.serving = false;
+    this.running = false;
+    const bool closeRequested = this.closeRequested;
+    this.closeRequested = false;
+    this.stateChanged.notifyAll();
+    return closeRequested;
 }
 
 /**
@@ -578,9 +626,20 @@ public f<bool> HttpServer.isListening() {
 
 /**
  * Closes the listening socket and stops the watchdog. The server can be started again afterwards.
+ *
+ * Called while `run` serves on another thread, `close` acts like `stop`, and `run` closes the server,
+ * once it served the connections, that it accepted until then: those keep their deadlines meanwhile.
  */
 public p HttpServer.close() {
-    this.setRunning(false);
+    {
+        LockGuard _ = LockGuard(this.stateMutex);
+        this.running = false;
+        this.stateChanged.notifyAll();
+        if this.serving {
+            this.closeRequested = true;
+            return;
+        }
+    }
     this.stopWatchdog();
     if this.listening {
         this.socket.close();
