@@ -398,7 +398,14 @@ p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
  */
 p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
     // --llvm-args
-    CliOption<String>& llvmArgsOption = subCmd.addOption("--llvm-args", this.raw.options.llvmArgs, "Additional arguments for LLVM");
+    const p(const string&) llvmArgsCallback = p(const string& llvmArgs) {
+        // The option can be passed multiple times. The arguments are collected in the order they were given
+        if !this.raw.options.llvmArgs.isEmpty() {
+            this.raw.options.llvmArgs += ' ';
+        }
+        this.raw.options.llvmArgs += llvmArgs;
+    };
+    CliOption<string>& llvmArgsOption = subCmd.addOption("--llvm-args", llvmArgsCallback, "Additional arguments for LLVM");
     llvmArgsOption.addAlias("-llvm");
     // --jobs
     CliOption<int>& jobsOption = subCmd.addOption("--jobs", this.raw.options.compileJobCount, "Number of source files to compile in parallel in the back end (0 = auto)");

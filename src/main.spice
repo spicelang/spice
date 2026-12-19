@@ -1,7 +1,6 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports. The builtin tests in the other source files are found by `spice test` and the test build mode
-import "@/base/id";
 import "@/diag/codes";
 import "@/driver/cli/cli-declaration";
 import "@/driver/cli/command-line";
@@ -49,6 +48,9 @@ f<int> main(int argc, string[] argv) {
     if !resolver.enrich(raw, options, plan) {
         printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(resolver.failure.code), resolver.failure.message.getRaw());
         return 1;
+    }
+    if plan.applyLlvmArgs {
+        applyLlvmArgs(options.llvmArgs);
     }
     // The front end is there: load the main file and the files it imports, and dump the ASTs that were asked for
     bool aborted = false;
