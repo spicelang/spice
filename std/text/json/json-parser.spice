@@ -2,11 +2,18 @@ import "std/text/json/json-value";
 import "std/text/analysis";
 import "std/type/type-conversion";
 
+// Constants
+public const unsigned long JSON_MAX_NESTING_DEPTH = 512l; // Maximum number of arrays and objects nested in each other
+
 /**
  * Recursive-descent JSON parser.
  *
  * Use `parseJson` for one-shot parsing; the struct is exposed mainly so the
  * parser state (position, error message) can be inspected when needed.
+ *
+ * Arrays and objects may be nested at most `JSON_MAX_NESTING_DEPTH` levels deep. Every
+ * level takes a frame of the stack, so a deeper input is rejected with an error, instead
+ * of overflowing the stack and ending the program.
  *
  * The JsonValue data model lives in "std/text/json/json-value" and serialization
  * in "std/text/json/json-serializer".
@@ -16,6 +23,7 @@ public type JsonParser struct {
     unsigned long pos = 0l
     string errorMessage = "" // always points to a string literal, so it outlives the parser
     bool hasError = false
+    unsigned long depth = 0l // number of arrays and objects, that enclose the current position
 }
 
 /**
@@ -70,8 +78,16 @@ f<JsonValue*> JsonParser.parseValue() {
         return nil<JsonValue*>;
     }
     const char c = this.input[this.pos];
-    if c == '{' { return this.parseObject(); }
-    if c == '[' { return this.parseArray(); }
+    if c == '{' || c == '[' {
+        if this.depth >= JSON_MAX_NESTING_DEPTH {
+            this.fail("Maximum nesting depth exceeded");
+            return nil<JsonValue*>;
+        }
+        this.depth++;
+        JsonValue* collection = c == '{' ? this.parseObject() : this.parseArray();
+        this.depth--;
+        return collection;
+    }
     if c == '"' { return this.parseStringValue(); }
     if c == 't' || c == 'f' { return this.parseBool(); }
     if c == 'n' { return this.parseNull(); }
