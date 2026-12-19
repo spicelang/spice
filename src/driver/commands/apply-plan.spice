@@ -1,11 +1,14 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/io/dir";
+import "std/text/string-ext";
 
 // Own imports
 import "@/driver/commands/uninstall-command";
 import "@/driver/options/option-resolver";
+import "@/spice_packages/llvm/llvm" as llvm;
 
 /**
  * Create the directories of the plan. A failure is fatal
@@ -38,4 +41,20 @@ public f<bool> applyPlan(const ResolvePlan& plan) {
         uninstallExecutable(plan.uninstallPath);
     }
     return true;
+}
+
+/**
+ * Pass the --llvm-args on to LLVM, e.g. -print-after-all. Has to run before the first LLVM pass is set up
+ *
+ * @param llvmArgs Space-separated arguments for LLVM
+ */
+public p applyLlvmArgs(const String& llvmArgs) {
+    const Vector<String> args = split("llvm " + llvmArgs, ' ');
+    Vector<string> rawArgs = Vector<string>(args.getSize());
+    foreach const String& arg : args {
+        if !arg.isEmpty() {
+            rawArgs.pushBack(arg.getRaw());
+        }
+    }
+    llvm::parseCommandLineOptions(cast<int>(rawArgs.getSize()), rawArgs);
 }
