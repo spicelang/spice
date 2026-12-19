@@ -1,0 +1,3 @@
+// TEST: -lto=unknown
+
+f<int> main() {}

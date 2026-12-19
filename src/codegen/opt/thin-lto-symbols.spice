@@ -1,0 +1,89 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// The LLVM C API calls to walk the symbols of a module. The bindings of the llvm package do not export them
+ext f<byte*> LLVMGetFirstFunction(byte* /*Module*/);
+ext f<byte*> LLVMGetNextFunction(byte* /*Function*/);
+ext f<byte*> LLVMGetFirstGlobal(byte* /*Module*/);
+ext f<byte*> LLVMGetNextGlobal(byte* /*Global*/);
+ext f<byte*> LLVMGetFirstGlobalAlias(byte* /*Module*/);
+ext f<byte*> LLVMGetNextGlobalAlias(byte* /*Alias*/);
+ext f<int> LLVMIsDeclaration(byte* /*Global*/);
+ext f<int> LLVMGetLinkage(byte* /*Global*/);
+ext f<string> LLVMGetValueName2(byte* /*Value*/, unsigned long* /*Length*/);
+
+const int LINKAGE_AVAILABLE_EXTERNALLY = 1; // The values of `LLVMLinkage`
+const int LINKAGE_INTERNAL = 8;
+const int LINKAGE_PRIVATE = 9;
+
+/**
+ * The prefix that the target puts in front of the name of a global symbol in the object file, which is `_` for Mach-O and for 32-bit Windows, and nothing for ELF and 64-bit
+ * Windows. The mangling mode is the `m:` component of the data layout of the module
+ *
+ * @param module The module
+ * @return The prefix
+ */
+public f<String> getSymbolPrefix(llvm::Module& module) {
+    const String layout = "-" + module.getDataLayoutString() + "-";
+    if layout.contains("-m:o-") || layout.contains("-m:x-") {
+        return String("_");
+    }
+    return String("");
+}
+
+/**
+ * Add the name of a global value to the list, if the module defines it for other modules: a definition with a linkage other than internal and private. A value that is only a
+ * copy for the inliner (available externally) is not a definition of the module either
+ *
+ * @param value The global value
+ * @param prefix The prefix of the symbols of the target
+ * @param symbols Receives the name
+ */
+p addSymbolIfExported(byte* value, const String& prefix, Vector<String>& symbols) {
+    if LLVMIsDeclaration(value) != 0 {
+        return;
+    }
+    const int linkage = LLVMGetLinkage(value);
+    if linkage == LINKAGE_INTERNAL || linkage == LINKAGE_PRIVATE || linkage == LINKAGE_AVAILABLE_EXTERNALLY {
+        return;
+    }
+    unsigned long length = 0ul;
+    const string name = LLVMGetValueName2(value, &length);
+    if length > 0ul {
+        symbols.pushBack(prefix + name); // The names of the symbols have no NUL
+    }
+}
+
+/**
+ * The symbols that a module defines for other modules, which are the functions, the global variables and the aliases with external linkage. ThinLTO internalizes and removes the
+ * symbols that no module references, so the ones that the program needs from the outside (the entry point, the symbols that C code or the linker reference) are passed to the
+ * ThinLTO code generator as preserved symbols
+ *
+ * @param module The module
+ * @return The names of the symbols as the linker sees them, so with the prefix of the target, which is how the ThinLTO code generator matches the preserved symbols.
+ * Functions first, then variables and aliases, each in the order of the module
+ */
+public f<Vector<String>> collectExportedSymbols(llvm::Module& module) {
+    Vector<String> symbols;
+    const String prefix = getSymbolPrefix(module);
+    byte* ref = module.getRef();
+    byte* function = LLVMGetFirstFunction(ref);
+    while function != nil<byte*> {
+        addSymbolIfExported(function, prefix, symbols);
+        function = LLVMGetNextFunction(function);
+    }
+    byte* global = LLVMGetFirstGlobal(ref);
+    while global != nil<byte*> {
+        addSymbolIfExported(global, prefix, symbols);
+        global = LLVMGetNextGlobal(global);
+    }
+    byte* aliasValue = LLVMGetFirstGlobalAlias(ref);
+    while aliasValue != nil<byte*> {
+        addSymbolIfExported(aliasValue, prefix, symbols);
+        aliasValue = LLVMGetNextGlobalAlias(aliasValue);
+    }
+    return symbols;
+}

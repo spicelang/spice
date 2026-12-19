@@ -33,7 +33,7 @@ public f<unsigned int> getLinkerErrorTypeCount() {
 
 // Number of codes of CliErrorType
 public f<unsigned int> getCliErrorTypeCount() {
-    return 13u;
+    return 14u;
 }
 
 // Number of codes of CompilerWarningType

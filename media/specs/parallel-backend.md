@@ -78,12 +78,26 @@ The job count is additionally capped at the number of modules.
 
 `shouldRunBackEndInParallel` decides:
 
-- **LTO** (`--lto`). All modules share one LTO context and module, and the bitcode linker merges the modules of all
+- **Full LTO** (`-lto`). All modules share one LTO context and module, and the bitcode linker merges the modules of all
   files (`src/driver/pipeline/back-end-lto.spice`). Parallelizing this requires every module to get its own context,
-  with the modules moved into the LTO context explicitly.
+  with the modules moved into the LTO context explicitly. ThinLTO (`-lto=thin`) does not stay serial, see below.
 - **Dump modes** (`-ir`, `-s`, `--dump-object-file`). Their output goes to the console/output dir and its ordering is
   part of what the user reads. `--abort-after-dump` also expects to stop the pipeline at a well-defined point.
 - **Single module**, since there is nothing to overlap.
+
+### ThinLTO
+
+`-lto=thin` has its own back end (`src/driver/pipeline/back-end-thin-lto.spice`), which is parallel because every module
+keeps a context of its own. The job of a module generates the IR, runs the `thinlto-pre-link<Ox>` pipeline (and the
+sanitizer passes, which cannot run later), and serializes the module to bitcode with its module summary into the slot of
+its index. The jobs share nothing else. Then the main thread hands the bitcode of all modules, in the order of the
+worklist, to `llvm::ThinLTOCodeGenerator` of the `llvm` package. The generator builds the combined index, imports the
+called functions into every module, optimizes the modules with the post-link pipeline on its own thread pool (its size
+cannot be limited, `--jobs` applies to the jobs of the modules only) and emits one object file per module, which
+the back end writes to the planned object paths. The symbols that a module defines with external linkage are preserved,
+so the objects stay compatible with what the linker and the C code expect; ThinLTO gains the cross-module inlining, but
+does not internalize the symbols of the modules. The dump modes run the jobs serially, like without LTO, and
+`--dump-assembly` is rejected, because the generator emits the objects.
 
 ## Shared state
 

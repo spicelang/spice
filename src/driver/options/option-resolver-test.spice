@@ -289,6 +289,39 @@ f<bool> testResolveFreestanding() {
 }
 
 #[test]
+f<bool> testResolveThinLtoGuards() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    raw.options.useLTO = true;
+    raw.options.useThinLTO = true;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.useLTO && options.useThinLTO;
+    // The ThinLTO code generator emits the objects, so there is no assembly to dump
+    raw.options.dump.dumpAssembly = true;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.code == CliErrorType::INCOMPATIBLE_OPTIONS;
+    assert failure.message == "The assembly cannot be dumped with ThinLTO";
+    raw.options.useThinLTO = false;
+    assert resolveRaw(raw, options, plan, failure); // Full LTO dumps it
+    raw.options.dump.dumpAssembly = false;
+    // It has no setting for the code model either
+    raw.options.useThinLTO = true;
+    raw.options.codeModel = CodeModel::MEDIUM;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "ThinLTO supports only the default code model";
+    raw.options.codeModel = CodeModel::SMALL;
+    assert resolveRaw(raw, options, plan, failure);
+    // The coverage instrumentation does not work with any LTO
+    raw.options.codeModel = CodeModel::DEFAULT;
+    raw.options.instrumentation.codeCoverage = true;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "Code coverage instrumentation is not supported in combination with LTO";
+    return true;
+}
+
+#[test]
 f<bool> testResolveTpdeGuards() {
     ResolvedOptions options;
     ResolvePlan plan;

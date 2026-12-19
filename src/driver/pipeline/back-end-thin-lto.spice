@@ -1,0 +1,277 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/opt/ir-optimizer";
+import "@/codegen/opt/thin-lto-symbols";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/diag/diagnostic";
+import "@/driver/observers/dot-dump";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/back-end-jobs";
+import "@/driver/pipeline/back-end-lto";
+import "@/driver/pipeline/back-end-merge";
+import "@/driver/pipeline/object-paths";
+import "@/driver/progress/compile-progress";
+import "@/driver/stats/compile-stats";
+import "@/driver/stats/stage-timers";
+import "@/link/link-settings";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/model-env";
+import "@/sema/types/target-layout";
+
+// The back end with ThinLTO (`-lto=thin`). The jobs of the modules run like the ones without LTO, in parallel if there are several modules: each job generates the IR of
+// its module in a context of its own, runs the pre-link pipeline of ThinLTO and serializes the module to bitcode with its module summary. Then the ThinLTO code generator of
+// LLVM (`llvm::ThinLTOCodeGenerator`) does the rest in one step on its own pool of threads: it builds the combined index of all modules, imports the functions that a module
+// calls into it, optimizes the modules with the post-link pipeline and emits the object file of every module. The back end writes the objects to the planned paths of the
+// modules, so the link step sees one object file per module, like without LTO.
+
+ext f<byte*> fopen(string /*path*/, string /*mode*/);
+ext f<unsigned long> fwrite(string /*data*/, unsigned long /*size*/, unsigned long /*count*/, byte* /*stream*/);
+ext f<int> fclose(byte* /*stream*/);
+
+/**
+ * What the job of a module hands to the ThinLTO code generator
+ */
+public type ThinModuleSlot struct {
+    llvm::ThinLTOBitcode bitcode // The module after the pre-link pipeline, with its module summary
+    Vector<String> symbols // The symbols that the module defines for other modules
+}
+
+public p ThinModuleSlot.ctor() {}
+
+/**
+ * The jobs of the modules of the ThinLTO back end: `run(i)` runs the job of the i-th module of the worklist into the i-th result and slot
+ */
+type ThinModuleJobs struct : IBackEndJobs {
+    const BackEndInputs* inputs
+    const Vector<ModuleId>* worklist
+    Vector<BackEndResult>* results
+    Vector<ThinModuleSlot>* slots
+}
+
+p ThinModuleJobs.ctor(const BackEndInputs* inputs, const Vector<ModuleId>* worklist, Vector<BackEndResult>* results, Vector<ThinModuleSlot>* slots) {
+    this.inputs = inputs;
+    this.worklist = worklist;
+    this.results = results;
+    this.slots = slots;
+}
+
+p ThinModuleJobs.run(unsigned long index) {
+    runThinModuleJob(*this.inputs, this.worklist.get(index), this.results.get(index), this.slots.get(index));
+}
+
+/**
+ * The job of one module: generate its IR, run the pre-link pipeline and serialize the module. The module is gone after the job, only the bitcode is kept
+ *
+ * @param inputs The inputs that all jobs share
+ * @param module The module
+ * @param jobResult Receives the outcome. A failure is in `jobResult.failure`, nothing else reaches the sink
+ * @param slot Receives the bitcode and the symbols of the module
+ */
+p runThinModuleJob(const BackEndInputs& inputs, ModuleId module, BackEndResult& jobResult, ThinModuleSlot& slot) {
+    const ResolvedOptions& options = *inputs.options;
+    SemaContext& sema = *inputs.sema;
+    IDiagnosticSink* sink = &jobResult;
+    const String modulePath = inputs.graph.get(module).path;
+    const TargetSettings settings = createModuleSettings(inputs, modulePath);
+    // The target machine is not shared between the jobs
+    TargetInfo target;
+    String error;
+    if !target.init(settings, error) {
+        reportTargetNotFound(sink, error);
+        return;
+    }
+    const long irGeneratorStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::IR_GENERATOR);
+    ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit(FilePath(modulePath).getFileName().getRaw(), &target, &settings, &sema.types, inputs.interner, shapePtr);
+    if !generateModuleIr(inputs, module, 0u, unit, jobResult) {
+        return;
+    }
+    inputs.progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+    jobResult.irGeneratorMicros = cast<unsigned long>(inputs.clock.getMicros() - irGeneratorStart);
+    if options.dump.dumpIR && !dumpLtoStage(options, sink, "Unoptimized IR Code", modulePath, "ir-code.ll", unit.printIR(), jobResult.aborted) {
+        return;
+    }
+    if jobResult.aborted {
+        return;
+    }
+    // The pre-link pipeline runs at -O0 as well, for the sanitizer passes
+    IrOptimizer optimizer = IrOptimizer(&target, &settings);
+    const long irOptimizerStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
+    if !optimizer.run(unit.module, PipelineStage::THIN_PRE_LINK, error) {
+        reportIoError(sink, "The optimizer failed: " + error);
+        return;
+    }
+    inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+    jobResult.irOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - irOptimizerStart);
+    if options.dump.dumpIR && !dumpLtoStage(options, sink, "Optimized IR Code (thin pre-link)", modulePath, "ir-code-thin-pre-link.ll", unit.printIR(), jobResult.aborted) {
+        return;
+    }
+    if jobResult.aborted {
+        return;
+    }
+    if !options.dump.statsFile.isEmpty() {
+        jobResult.irFunctions = unit.module.getDefinedFunctionCount();
+        jobResult.irInstructions = unit.module.getInstructionCount();
+    }
+    // The module summary is made from the module as it is now, so the symbols are collected before the code generator changes anything
+    slot.symbols = collectExportedSymbols(unit.module);
+    const long serializeStart = inputs.clock.getMicros();
+    if unit.module.writeThinLTOBitcode(slot.bitcode, error) {
+        reportIoError(sink, "The module '" + modulePath + "' could not be serialized for ThinLTO: " + error);
+        return;
+    }
+    jobResult.bitcodeLinkerMicros = cast<unsigned long>(inputs.clock.getMicros() - serializeStart);
+    jobResult.requestsLibMath = unit.requestsLibMath;
+}
+
+/**
+ * Write the bytes of an object file
+ *
+ * @param path Where the file goes
+ * @param data First byte of the object, which is not null-terminated
+ * @param size Size of the object in bytes
+ * @return Whether the whole file was written
+ */
+f<bool> writeObjectFile(const String& path, string data, unsigned long size) {
+    byte* file = fopen(path.getRaw(), "wb");
+    if file == nil<byte*> {
+        return false;
+    }
+    const bool written = fwrite(data, 1ul, size, file) == size;
+    const bool closed = fclose(file) == 0;
+    return written && closed;
+}
+
+/**
+ * The back end with ThinLTO: one object file per module
+ *
+ * @param inputs The inputs that all jobs share
+ * @param graph The module graph
+ * @param worklist The modules of the back end, dependencies first
+ * @param plan The object files of the compilation
+ * @param sink Sink for the error
+ * @param timers Receives the times of the stages
+ * @param counters Receives the size of the modules for the statistics
+ * @param linkRequest Receives the object files and the request for libm, for the link step
+ * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
+ * @param jobCount Number of modules that are processed at the same time
+ * @param parallel Whether the jobs of the modules run on several threads
+ * @return Whether the back end went through. If not, the error went to the sink
+ */
+public f<bool> runThinLtoBackEnd(BackEndInputs& inputs, const ModuleGraph& graph, const Vector<ModuleId>& worklist, const ObjectFilePlan& plan, IDiagnosticSink* sink,
+    StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted, unsigned long jobCount, bool parallel) {
+    // The slots exist before the jobs start, so that a job writes only into the slot of its own module
+    Vector<BackEndResult> results;
+    Vector<ThinModuleSlot> slots;
+    results.reserve(worklist.getSize());
+    slots.reserve(worklist.getSize());
+    foreach const ModuleId _module : worklist {
+        results.pushBack(BackEndResult());
+        slots.pushBack(ThinModuleSlot());
+    }
+    ThinModuleJobs moduleJobs = ThinModuleJobs(&inputs, &worklist, &results, &slots);
+    bool ran = false;
+    if parallel {
+        IBackEndJobs* jobs = &moduleJobs;
+        ran = runJobsInParallel(jobs, worklist.getSize(), jobCount);
+    }
+    // The worker threads did not start, or the jobs are serial: run them one after the other, up to the first module that fails or ends the compilation
+    for unsigned long i = 0ul; !ran && i < worklist.getSize(); i++ {
+        moduleJobs.run(i);
+        if results.get(i).failed || results.get(i).aborted {
+            break;
+        }
+    }
+    // Merge in the order of the modules, not in the order in which the jobs finished: the first failing module is the one that is reported
+    if !mergeResults(worklist, results, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted) {
+        return false;
+    }
+    if aborted {
+        return true;
+    }
+    return runThinLtoCodeGenerator(inputs, graph, worklist, plan, slots, results, sink, timers, counters, linkRequest, aborted);
+}
+
+/**
+ * The second half of the back end with ThinLTO: hand the bitcode of the modules to the ThinLTO code generator, run it and write the objects it emits
+ *
+ * @param inputs The inputs that all jobs share
+ * @param graph The module graph
+ * @param worklist The modules of the back end, dependencies first
+ * @param plan The object files of the compilation
+ * @param slots The bitcode and the symbols of the modules, in the order of the worklist
+ * @param results The results of the jobs of the modules, in the order of the worklist
+ * @param sink Sink for the error
+ * @param timers Receives the times of the stages
+ * @param counters Receives the size of the modules for the statistics
+ * @param linkRequest Receives the object files and the request for libm, for the link step
+ * @param aborted Receives whether the compilation ends here
+ * @return Whether the code generator went through. If not, the error went to the sink
+ */
+f<bool> runThinLtoCodeGenerator(BackEndInputs& inputs, const ModuleGraph& graph, const Vector<ModuleId>& worklist, const ObjectFilePlan& plan,
+    const Vector<ThinModuleSlot>& slots, const Vector<BackEndResult>& results, IDiagnosticSink* sink, StageTimers& timers, CompileStatsCounters& counters,
+    LinkRequest& linkRequest, bool& aborted) {
+    const ModuleId mainModule = makeModuleId(0u);
+    const String mainPath = graph.get(mainModule).path;
+    // The target machine of the main module serves the whole run: the code generator takes the CPU and the relocation model from it, the triple from the first module
+    const TargetSettings settings = createModuleSettings(inputs, mainPath);
+    BackEndResult finalResult;
+    inputs.progress.startBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    const long ltoStart = inputs.clock.getMicros();
+    llvm::ThinLTOCodeGenerator generator = llvm::ThinLTOCodeGenerator(settings.cpuName.getRaw(), settings.cpuFeatures.getRaw(), getLLVMRelocMode(settings.relocModel),
+        getCodeGenOptLevel(settings.optLevel), getThinLtoOptLevel(settings.optLevel));
+    String error;
+    for unsigned long i = 0ul; i < worklist.getSize(); i++ {
+        // The identifier of a module is its object path, which is unique among the modules
+        const String identifier = String(plan.paths.get(cast<unsigned long>(worklist.get(i).index)).toString());
+        if generator.addModule(identifier.getRaw(), slots.get(i).bitcode, error) {
+            reportIoError(sink, "ThinLTO rejected the module '" + graph.get(worklist.get(i)).path + "': " + error);
+            return false;
+        }
+        foreach const String& symbol : slots.get(i).symbols {
+            generator.preserveSymbol(symbol);
+        }
+    }
+    // The entry point `main`, which the startup code of the C runtime calls and ThinLTO does not see, is among the collected symbols
+    if generator.run(error) {
+        reportIoError(sink, "ThinLTO failed: " + error);
+        return false;
+    }
+    inputs.progress.finishBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    finalResult.ltoOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - ltoStart);
+    if generator.getObjectCount() != worklist.getSize() {
+        reportIoError(sink, "ThinLTO emitted " + toString(cast<long>(generator.getObjectCount())) + " object files for " + toString(cast<long>(worklist.getSize())) + " modules");
+        return false;
+    }
+    const long emitStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
+    bool requestsLibMath = false;
+    for unsigned long i = 0ul; i < worklist.getSize(); i++ {
+        const FilePath& objectPath = plan.paths.get(cast<unsigned long>(worklist.get(i).index));
+        if !writeObjectFile(String(objectPath.toString()), generator.getObjectStart(i), generator.getObjectSize(i)) {
+            reportIoError(sink, "File '" + String(objectPath.toString()) + "' could not be written");
+            return false;
+        }
+        linkRequest.addEmittedObjectFile(objectPath);
+        requestsLibMath = requestsLibMath || results.get(i).requestsLibMath;
+    }
+    linkRequest.linkLibMath = linkRequest.linkLibMath || requestsLibMath;
+    inputs.progress.finishBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
+    finalResult.objectEmitterMicros = cast<unsigned long>(inputs.clock.getMicros() - emitStart);
+    // The times of the whole program go to the main module, like with full LTO
+    return mergeResult(mainModule, finalResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
+}

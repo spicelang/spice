@@ -42,7 +42,7 @@ $SPICE test path/to/main.spice
 ## Useful options (build / run / test)
 
 - `-o, --output <path>` — output file path (build).
-- `-O0`..`-O3`, `-Os`, `-Oz` — optimization level; `-lto` enables LTO.
+- `-O0`..`-O3`, `-Os`, `-Oz` — optimization level; `-lto` enables full LTO, `-lto=thin` ThinLTO.
 - `-m, --build-mode debug|release|test` — build mode.
 - `--sanitizer=address` (and friends: TSAN, TYSAN, …) — run under a sanitizer,
   e.g. `$SPICE run --sanitizer=address file.spice`.

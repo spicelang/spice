@@ -260,6 +260,9 @@ public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& opt
     if !this.resolveRelocAndCodeModel(options) {
         return false;
     }
+    if options.useLTO && options.useThinLTO && !this.checkThinLto(options) {
+        return false;
+    }
     if options.backend == Backend::TPDE {
         return this.checkTpde(options, plan);
     }
@@ -428,6 +431,21 @@ f<bool> OptionResolver.resolveRelocAndCodeModel(ResolvedOptions& options) {
     // So like Clang, only static code is accepted, except on Darwin, which is always position independent.
     if codeModel == CodeModel::LARGE && archName == "aarch64" && !isMachO && options.isPositionIndependent() {
         return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The code model large requires the relocation model static on AArch64"));
+    }
+    return true;
+}
+
+/**
+ * Guards for ThinLTO. The ThinLTO code generator emits the objects of the modules itself, which keeps it from some features of
+ * the other pipelines
+ */
+f<bool> OptionResolver.checkThinLto(const ResolvedOptions& options) {
+    if options.dump.dumpAssembly {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The assembly cannot be dumped with ThinLTO"));
+    }
+    // The code generator has no setting for the code model
+    if options.codeModel != CodeModel::DEFAULT && options.codeModel != CodeModel::SMALL {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("ThinLTO supports only the default code model"));
     }
     return true;
 }

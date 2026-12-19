@@ -1,0 +1,18 @@
+// TEST: -O2 -lto=thin
+
+import "source1";
+import "source2";
+
+// A global variable of the main module, which the other modules use through a function
+int GLOBAL_VALUE = 100;
+
+f<int> main() {
+  Rect rect = Rect(3, 4);
+  IShape* shape = &rect;
+  printf("Area: %d\n", shape.area());
+  printf("Larger: %d\n", larger<int>(7, 5));
+  printf("Larger double: %.1f\n", larger<double>(1.5, 0.5));
+  printf("Sum: %d\n", sumUpTo(10));
+  printf("Global: %d\n", GLOBAL_VALUE);
+  return 0;
+}

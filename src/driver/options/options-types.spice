@@ -162,6 +162,20 @@ public f<bool> parseDebugInfoLevel(const String& input, DebugInfoLevel& value) {
 }
 
 /**
+ * Parse the value of the -lto option
+ *
+ * @param input Value: `full` or `thin`
+ * @param thin Receives whether the value names ThinLTO
+ * @return Whether the value is valid
+ */
+public f<bool> parseLtoMode(const String& input, bool& thin) {
+    const String name = toLower(input);
+    if name == "full" || name == "true" { thin = false; return true; }
+    if name == "thin" { thin = true; return true; }
+    return false;
+}
+
+/**
  * Get the name of the given code model, as it is passed to --code-model
  *
  * @param codeModel Code model
@@ -240,7 +254,8 @@ public type ResolvedOptions struct {
     public bool useLifetimeMarkers = false
     public bool useTBAAMetadata = false
     public OptLevel optLevel = OptLevel::O0
-    public bool useLTO = false
+    public bool useLTO = false // Link time optimization, full or thin (`useThinLTO`)
+    public bool useThinLTO = false // With `useLTO`: ThinLTO instead of full LTO. The modules are optimized in parallel after importing the functions that they call
     public Backend backend = Backend::LLVM
     public bool noEntryFct = false
     public bool generateTestMain = false

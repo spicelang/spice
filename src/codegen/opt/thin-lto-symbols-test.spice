@@ -1,0 +1,96 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/opt/thin-lto-symbols";
+
+// Tests of the collection of the symbols that a module defines for other modules
+
+/**
+ * Define `void <name>() {}` with the linkage in the module
+ */
+p defineFunction(llvm::LLVMContext& context, llvm::Module& module, string name, llvm::LLVMLinkage linkage) {
+    llvm::IRBuilder builder = llvm::IRBuilder(context);
+    Vector<llvm::Type> noArgs;
+    llvm::Function function = llvm::Function(module, name, llvm::getFunctionType(builder.getVoidTy(), noArgs));
+    function.setLinkage(linkage);
+    llvm::BasicBlock entry = llvm::BasicBlock(context, "");
+    function.pushBack(entry);
+    builder.setInsertPoint(entry);
+    builder.createRetVoid();
+}
+
+/**
+ * @return Whether the name is in the list
+ */
+f<bool> hasSymbol(const Vector<String>& symbols, const string name) {
+    foreach const String& symbol : symbols {
+        if symbol == name {
+            return true;
+        }
+    }
+    return false;
+}
+
+#[test]
+f<bool> testCollectExportedSymbols() {
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("symbols", context);
+    defineFunction(context, module, "exported", llvm::LLVMLinkage::ExternalLinkage);
+    defineFunction(context, module, "mergeable", llvm::LLVMLinkage::LinkOnceODRLinkage);
+    defineFunction(context, module, "hidden", llvm::LLVMLinkage::InternalLinkage);
+    defineFunction(context, module, "secret", llvm::LLVMLinkage::PrivateLinkage);
+    // A declaration is defined by another module
+    llvm::IRBuilder builder = llvm::IRBuilder(context);
+    Vector<llvm::Type> noArgs;
+    llvm::Function declaration = llvm::Function(module, "elsewhere", llvm::getFunctionType(builder.getVoidTy(), noArgs));
+    declaration.setLinkage(llvm::LLVMLinkage::ExternalLinkage);
+
+    const Vector<String> symbols = collectExportedSymbols(module);
+    assert symbols.getSize() == 2ul;
+    assert hasSymbol(symbols, "exported");
+    assert hasSymbol(symbols, "mergeable");
+    assert !hasSymbol(symbols, "hidden");
+    assert !hasSymbol(symbols, "secret");
+    assert !hasSymbol(symbols, "elsewhere");
+    return true;
+}
+
+#[test]
+f<bool> testCollectExportedSymbolsOfAnEmptyModule() {
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("empty", context);
+    assert collectExportedSymbols(module).isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testSymbolPrefixFollowsTheMangling() {
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("prefix", context);
+    assert getSymbolPrefix(module) == "";
+    module.setDataLayoutString("e-m:e-i64:64-n32:64-S128");
+    assert getSymbolPrefix(module) == "";
+    module.setDataLayoutString("e-m:o-i64:64-n32:64-S128");
+    assert getSymbolPrefix(module) == "_";
+    module.setDataLayoutString("e-m:x-p:32:32-i64:64-n8:16:32-S32");
+    assert getSymbolPrefix(module) == "_";
+    module.setDataLayoutString("e-m:w-p270:32:32-i64:64-n8:16:32:64-S128");
+    assert getSymbolPrefix(module) == "";
+    return true;
+}
+
+#[test]
+f<bool> testCollectExportedSymbolsAppliesThePrefix() {
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("macho", context);
+    module.setDataLayoutString("e-m:o-i64:64-n32:64-S128");
+    defineFunction(context, module, "main", llvm::LLVMLinkage::ExternalLinkage);
+    const Vector<String> symbols = collectExportedSymbols(module);
+    assert symbols.getSize() == 1ul;
+    assert hasSymbol(symbols, "_main");
+    return true;
+}
