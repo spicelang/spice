@@ -66,3 +66,31 @@ f<bool> testCollectExportedSymbolsOfAnEmptyModule() {
     assert collectExportedSymbols(module).isEmpty();
     return true;
 }
+
+#[test]
+f<bool> testSymbolPrefixFollowsTheMangling() {
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("prefix", context);
+    assert getSymbolPrefix(module) == "";
+    module.setDataLayoutString("e-m:e-i64:64-n32:64-S128");
+    assert getSymbolPrefix(module) == "";
+    module.setDataLayoutString("e-m:o-i64:64-n32:64-S128");
+    assert getSymbolPrefix(module) == "_";
+    module.setDataLayoutString("e-m:x-p:32:32-i64:64-n8:16:32-S32");
+    assert getSymbolPrefix(module) == "_";
+    module.setDataLayoutString("e-m:w-p270:32:32-i64:64-n8:16:32:64-S128");
+    assert getSymbolPrefix(module) == "";
+    return true;
+}
+
+#[test]
+f<bool> testCollectExportedSymbolsAppliesThePrefix() {
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("macho", context);
+    module.setDataLayoutString("e-m:o-i64:64-n32:64-S128");
+    defineFunction(context, module, "main", llvm::LLVMLinkage::ExternalLinkage);
+    const Vector<String> symbols = collectExportedSymbols(module);
+    assert symbols.getSize() == 1ul;
+    assert hasSymbol(symbols, "_main");
+    return true;
+}

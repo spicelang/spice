@@ -246,8 +246,7 @@ f<bool> runThinLtoCodeGenerator(BackEndInputs& inputs, const ModuleGraph& graph,
             generator.preserveSymbol(symbol);
         }
     }
-    // The entry point is called by the startup code of the C runtime, which ThinLTO does not see
-    generator.preserveSymbol(String("main"));
+    // The entry point `main`, which the startup code of the C runtime calls and ThinLTO does not see, is among the collected symbols
     if generator.run(error) {
         reportIoError(sink, "ThinLTO failed: " + error);
         return false;
