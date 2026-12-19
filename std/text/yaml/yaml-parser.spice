@@ -5,6 +5,8 @@ import "std/data/vector";
 
 // Constants
 public const unsigned long YAML_MAX_NESTING_DEPTH = 512l; // Maximum number of collections nested in each other
+// Maximum size of all copies, that aliases make while parsing, as number of nodes plus characters of strings and keys
+public const unsigned long YAML_MAX_ALIAS_EXPANSION = 1000000l;
 
 /**
  * Recursive-descent parser for YAML 1.2.
@@ -33,7 +35,9 @@ public const unsigned long YAML_MAX_NESTING_DEPTH = 512l; // Maximum number of c
  * anchors inside flow collections, quoted scalars spanning multiple lines and
  * `--- key: value` with block content on the marker line. An alias resolves to a
  * deep copy of its anchor, so the resulting tree never shares nodes and can be
- * released with a single `deleteYamlValue` call.
+ * released with a single `deleteYamlValue` call. Since aliases of anchors, that hold
+ * aliases themselves, grow the tree exponentially, all copies of a parser together
+ * may have a size of at most `YAML_MAX_ALIAS_EXPANSION` nodes plus characters.
  *
  * Sequences and mappings may be nested at most `YAML_MAX_NESTING_DEPTH` levels deep.
  * Every level takes a frame of the stack, so a deeper input is rejected with an error,
@@ -48,6 +52,7 @@ public type YamlParser struct {
     string errorMessage  // always points to a string literal, so it outlives the parser
     bool hasError
     unsigned long depth            // number of collections, that enclose the current position
+    unsigned long aliasExpansion   // size of all copies, that aliases made so far, see YAML_MAX_ALIAS_EXPANSION
     Vector<String> anchorNames     // names of all anchors defined in the current document
     Vector<YamlValue*> anchorValues // borrowed, the nodes stay owned by the tree being built
 }
@@ -63,6 +68,7 @@ public p YamlParser.ctor(const String& input) {
     this.errorMessage = "";
     this.hasError = false;
     this.depth = 0l;
+    this.aliasExpansion = 0l;
 }
 
 /**
@@ -1101,13 +1107,57 @@ f<YamlValue*> YamlParser.parseAlias() {
         if anchored == nil<YamlValue*> {
             this.fail("Reference to an anchor that was never defined");
         } else {
-            value = copyYamlValue(anchored);
+            // Measure the copy before making it: a few levels of aliases of aliases would let
+            // a tiny input grow to gigabytes, or nest the collections too deep
+            const unsigned long remainingExpansion = YAML_MAX_ALIAS_EXPANSION - this.aliasExpansion;
+            unsigned long copyDepth = 0l;
+            const unsigned long copySize = measureYamlValue(anchored, remainingExpansion, copyDepth);
+            if copySize > remainingExpansion {
+                this.fail("Aliases expand to too many nodes");
+            } else if copyDepth > YAML_MAX_NESTING_DEPTH - this.depth {
+                this.fail("Maximum nesting depth exceeded");
+            } else {
+                this.aliasExpansion += copySize;
+                value = copyYamlValue(anchored);
+            }
         }
     }
     return value;
 }
 
 // --- Free helpers ----------------------------------------------------------
+
+// Measure the tree, that an alias copies. Returns its size as number of nodes plus characters
+// of strings and keys, but stops counting, as soon as the size exceeds `limit`. `depth` receives
+// the number of collections nested in each other in the tree. The recursion is bounded, since
+// every tree, that the parser builds, stays within YAML_MAX_NESTING_DEPTH.
+f<unsigned long> measureYamlValue(YamlValue* value, unsigned long limit, unsigned long& depth) {
+    depth = 0l;
+    unsigned long size = 1l;
+    if value.isString() {
+        size += value.getString().getLength();
+    } else if value.isSequence() {
+        depth = 1l;
+        const unsigned long itemCount = value.getSequenceSize();
+        for unsigned long i = 0l; i < itemCount && size <= limit; i++ {
+            unsigned long itemDepth = 0l;
+            size += measureYamlValue(value.getSequenceItem(i), limit - size, itemDepth);
+            if itemDepth + 1l > depth { depth = itemDepth + 1l; }
+        }
+    } else if value.isMapping() {
+        depth = 1l;
+        const unsigned long fieldCount = value.getMappingSize();
+        for unsigned long i = 0l; i < fieldCount && size <= limit; i++ {
+            size += value.getMappingKey(i).getLength();
+            if size <= limit {
+                unsigned long fieldDepth = 0l;
+                size += measureYamlValue(value.getMappingValue(i), limit - size, fieldDepth);
+                if fieldDepth + 1l > depth { depth = fieldDepth + 1l; }
+            }
+        }
+    }
+    return size;
+}
 
 // Checks whether the given character separates tokens without ending the line
 inline f<bool> isSeparationSpace(char c) {
