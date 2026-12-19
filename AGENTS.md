@@ -12,7 +12,8 @@ for the Spice language.
 
 - Project: **Spice Programming Language** compiler + standard library.
 - The compiler is self-hosted: it is written in Spice and built by a released Spice compiler (the stage0 compiler, pinned
-  in `.github/stage0-version` and downloaded by `fetch-stage0.py` into `build/stage0/`).
+  in `.github/stage0-version`, with the checksums of its archives in `.github/stage0-checksums`, and downloaded by
+  `fetch-stage0.py` into `build/stage0/`).
 - The compiler is a re-implementation of the former one. Known differences to the former compiler are tracked as GitHub
   issues.
 - Build and test tooling: Python scripts in the repo root and `test/run-tests.py`.

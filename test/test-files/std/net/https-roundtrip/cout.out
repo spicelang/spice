@@ -1,2 +1,3 @@
 index: 200 [<h1>Secure Index</h1>]
 greet: 200 [secure hi Spice]
+expected host: name=1 ip=1 empty=0

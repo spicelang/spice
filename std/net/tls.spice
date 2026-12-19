@@ -173,8 +173,13 @@ public f<Result<TlsSocket>> openTlsClientSocket(string host, unsigned short port
             sock.close();
         } else {
             sslSetFd(ssl, sock.getConnFd());
-            sslSetExpectedHost(ssl, host);
-            if !sslConnect(ssl) {
+            if !sslSetExpectedHost(ssl, host) {
+                // Without the expected host, any trusted certificate would pass for this one
+                errorMessage = "Could not set the expected host of the TLS certificate";
+                sslFree(ssl);
+                ssl = nil<Ssl>;
+                sock.close();
+            } else if !sslConnect(ssl) {
                 errorMessage = sslVerifyResultOk(ssl) ? "TLS handshake failed" : "TLS certificate verification failed";
                 sslFree(ssl);
                 ssl = nil<Ssl>;

@@ -1,3 +1,4 @@
+import "std/bindings/openssl/openssl";
 import "std/net/http";
 import "std/net/http-client";
 import "std/net/http-server";
@@ -80,5 +81,14 @@ f<int> main() {
     Result<bool> poolStarted = pool.start();
     assert poolStarted.isOk();
     pool.join();
+
+    // The expected host of a handshake is a DNS name or an IP literal. An empty one makes OpenSSL check no
+    // name at all, so it is refused, and the handshake must not take place
+    SslCtx ctx = sslCtxNewClient();
+    Ssl ssl = sslNew(ctx);
+    printf("expected host: name=%d ip=%d empty=%d\n", sslSetExpectedHost(ssl, "localhost"), sslSetExpectedHost(ssl, "127.0.0.1"),
+           sslSetExpectedHost(ssl, ""));
+    sslFree(ssl);
+    sslCtxFree(ctx);
     return 0;
 }
