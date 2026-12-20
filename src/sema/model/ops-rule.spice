@@ -31,6 +31,6 @@ public p OpRule.ctor(OpKind op, TypeKind lhs, TypeKind rhs, ResultSel resultSel,
     this.prep = prep;
 }
 
-public f<bool> OpRule.hasFlag(unsigned int flag) {
+public const f<bool> OpRule.hasFlag(unsigned int flag) {
     return (this.flags & flag) != 0u;
 }

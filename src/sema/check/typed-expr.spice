@@ -64,7 +64,7 @@ public p TypedExpr.ctor() {
 /**
  * @return Whether the value is a temporary that the lifetime tracker follows
  */
-public f<bool> TypedExpr.hasTemp() {
+public const f<bool> TypedExpr.hasTemp() {
     return this.temp != noTempId();
 }
 

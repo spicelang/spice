@@ -83,7 +83,7 @@ public p Result.dtor() {
  * The returned reference is borrowed - the result stays the owner of the data and destructs it when it goes out of
  * scope. To take ownership of a heap payload, move it out of the result: `heap byte* p = result.unwrapAndMove();`
  */
-public inline f<T&> Result.unwrap() {
+public inline const f<T&> Result.unwrap() {
     if !this.error.isOk() { panic(this.error); }
     return this.data;
 }

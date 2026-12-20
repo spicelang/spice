@@ -148,7 +148,7 @@ public f<unsigned long> StageTimers.getStageTime(unsigned long module, StageKind
  * @param stage Stage
  * @return The time of the stage, summed over all modules
  */
-public f<unsigned long> StageTimers.getTotalStageTime(StageKind stage) {
+public const f<unsigned long> StageTimers.getTotalStageTime(StageKind stage) {
     result = 0ul;
     for unsigned long slot = getStageSlot(stage); slot < this.micros.getSize(); slot += STAGE_COUNT {
         result += this.micros[slot];

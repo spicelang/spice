@@ -32,14 +32,14 @@ public p AsmConstraint.ctor() {}
 /**
  * @return Whether this is an output that is the result of the asm call
  */
-public f<bool> AsmConstraint.isDirectOutput() {
+public const f<bool> AsmConstraint.isDirectOutput() {
     return this.kind == AsmConstraintKind::OUTPUT && !this.isIndirect;
 }
 
 /**
  * @return Whether the operand of this constraint is an argument of the asm call (indirect outputs and inputs)
  */
-public f<bool> AsmConstraint.hasArg() {
+public const f<bool> AsmConstraint.hasArg() {
     return this.kind != AsmConstraintKind::CLOBBER && !this.isDirectOutput();
 }
 

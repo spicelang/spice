@@ -82,11 +82,11 @@ public p ResolvedTables.setDeclType(DeclId decl, const QualType& qualType) {
     this.declTypes.upsert(decl, qualType);
 }
 
-public f<bool> ResolvedTables.hasDeclType(DeclId decl) {
+public const f<bool> ResolvedTables.hasDeclType(DeclId decl) {
     return this.declTypes.contains(decl);
 }
 
-public f<QualType> ResolvedTables.getDeclType(DeclId decl) {
+public const f<QualType> ResolvedTables.getDeclType(DeclId decl) {
     return this.declTypes.get(decl);
 }
 
@@ -94,11 +94,11 @@ public p ResolvedTables.setGlobalInit(DeclId decl, const GlobalInit& init) {
     this.globalInits.upsert(decl, init);
 }
 
-public f<bool> ResolvedTables.hasGlobalInit(DeclId decl) {
+public const f<bool> ResolvedTables.hasGlobalInit(DeclId decl) {
     return this.globalInits.contains(decl);
 }
 
-public f<GlobalInit&> ResolvedTables.getGlobalInit(DeclId decl) {
+public const f<GlobalInit&> ResolvedTables.getGlobalInit(DeclId decl) {
     return this.globalInits.get(decl);
 }
 
@@ -126,7 +126,7 @@ public p ResolvedTables.addGenericType(ModuleId module, Symbol name, const Vecto
  * @param name Name of the generic type
  * @return The index of the generic type in `genericTypes`, or the size of the list if there is none
  */
-public f<unsigned long> ResolvedTables.findGenericType(ModuleId module, Symbol name) {
+public const f<unsigned long> ResolvedTables.findGenericType(ModuleId module, Symbol name) {
     for unsigned long i = 0ul; i < this.genericTypes.getSize(); i++ {
         const GenericTypeEntry& entry = this.genericTypes.get(i);
         if entry.module == module && entry.name == name {

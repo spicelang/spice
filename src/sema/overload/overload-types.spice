@@ -93,7 +93,7 @@ public p OverloadRequest.ctor() {
 /**
  * @return Whether the request looks into a struct or interface
  */
-public f<bool> OverloadRequest.isMethod() {
+public const f<bool> OverloadRequest.isMethod() {
     return isDeclId(this.owner);
 }
 
@@ -197,10 +197,10 @@ public p OverloadResult.ctor() {
     this.skippedGeneric = false;
 }
 
-public f<bool> OverloadResult.isFound() {
+public const f<bool> OverloadResult.isFound() {
     return !this.matches.isEmpty();
 }
 
-public f<bool> OverloadResult.isAmbiguous() {
+public const f<bool> OverloadResult.isAmbiguous() {
     return this.matches.getSize() > 1ul;
 }

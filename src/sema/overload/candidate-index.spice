@@ -162,7 +162,7 @@ p CandidateIndex.sortByLocation(CandidateList& list, IDeclLocations* locations) 
  * @param name Name of the function
  * @return The declarations of the name in the module, or nil if there is none. The pointer is valid until the index is built again
  */
-public f<const CandidateList*> CandidateIndex.findInModule(ModuleId module, Symbol name) {
+public const f<const CandidateList*> CandidateIndex.findInModule(ModuleId module, Symbol name) {
     const unsigned long key = getCandidateKey(name, module.index, false);
     if !this.byKey.contains(key) {
         return nil<const CandidateList*>;
@@ -175,7 +175,7 @@ public f<const CandidateList*> CandidateIndex.findInModule(ModuleId module, Symb
  * @param name Name of the method
  * @return The declarations of the name in the owner, or nil if there is none. The pointer is valid until the index is built again
  */
-public f<const CandidateList*> CandidateIndex.findInOwner(DeclId owner, Symbol name) {
+public const f<const CandidateList*> CandidateIndex.findInOwner(DeclId owner, Symbol name) {
     const unsigned long key = getCandidateKey(name, owner.index, true);
     if !this.byKey.contains(key) {
         return nil<const CandidateList*>;

@@ -110,7 +110,7 @@ p RuntimeCatalog.addFunction(Interner& interner, string name, RuntimeModule modu
  * @param module Receives the runtime module, if found
  * @return True if the type requires a runtime module
  */
-public f<bool> RuntimeCatalog.forTypeName(Symbol typeName, RuntimeModule& module) {
+public const f<bool> RuntimeCatalog.forTypeName(Symbol typeName, RuntimeModule& module) {
     for unsigned long i = 0ul; i < this.typeNames.getSize(); i++ {
         if this.typeNames.get(i) == typeName {
             module = this.typeModules.get(i);
@@ -127,7 +127,7 @@ public f<bool> RuntimeCatalog.forTypeName(Symbol typeName, RuntimeModule& module
  * @param module Receives the runtime module, if found
  * @return True if the function requires a runtime module
  */
-public f<bool> RuntimeCatalog.forFunctionName(Symbol functionName, RuntimeModule& module) {
+public const f<bool> RuntimeCatalog.forFunctionName(Symbol functionName, RuntimeModule& module) {
     for unsigned long i = 0ul; i < this.functionNames.getSize(); i++ {
         if this.functionNames.get(i) == functionName {
             module = this.functionModules.get(i);

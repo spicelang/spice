@@ -49,7 +49,7 @@ public p QualifierVerdict.ctor() {
  * @param quals The qualifiers of the type
  * @return The qualifiers with the qualifier of the verdict applied
  */
-public f<Qualifiers> QualifierVerdict.apply(const Qualifiers& quals) {
+public const f<Qualifiers> QualifierVerdict.apply(const Qualifiers& quals) {
     return Qualifiers((quals.bits | this.setBits) & ~this.clearBits);
 }
 

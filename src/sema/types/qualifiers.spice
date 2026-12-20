@@ -30,7 +30,7 @@ public p Qualifiers.ctor(unsigned int bits) {
     this.bits = bits;
 }
 
-public f<bool> Qualifiers.has(unsigned int bit) {
+public const f<bool> Qualifiers.has(unsigned int bit) {
     return (this.bits & bit) != 0u;
 }
 
@@ -42,13 +42,13 @@ public p Qualifiers.set(unsigned int bit, bool value) {
     }
 }
 
-public f<bool> Qualifiers.isConst() { return this.has(QUAL_CONST); }
-public f<bool> Qualifiers.isSigned() { return this.has(QUAL_SIGNED); }
-public f<bool> Qualifiers.isUnsigned() { return this.has(QUAL_UNSIGNED); }
-public f<bool> Qualifiers.isHeap() { return this.has(QUAL_HEAP); }
-public f<bool> Qualifiers.isPublic() { return this.has(QUAL_PUBLIC); }
+public const f<bool> Qualifiers.isConst() { return this.has(QUAL_CONST); }
+public const f<bool> Qualifiers.isSigned() { return this.has(QUAL_SIGNED); }
+public const f<bool> Qualifiers.isUnsigned() { return this.has(QUAL_UNSIGNED); }
+public const f<bool> Qualifiers.isHeap() { return this.has(QUAL_HEAP); }
+public const f<bool> Qualifiers.isPublic() { return this.has(QUAL_PUBLIC); }
 public f<bool> Qualifiers.isInline() { return this.has(QUAL_INLINE); }
-public f<bool> Qualifiers.isComposition() { return this.has(QUAL_COMPOSITION); }
+public const f<bool> Qualifiers.isComposition() { return this.has(QUAL_COMPOSITION); }
 
 /**
  * @param kind Kind of a type
@@ -87,7 +87,7 @@ public f<Qualifiers> Qualifiers.merge(const Qualifiers& other) {
  * @param other Qualifiers to compare with
  * @return Whether the qualifiers are equal. Public, inline and composition do not count
  */
-public f<bool> Qualifiers.equals(const Qualifiers& other) {
+public const f<bool> Qualifiers.equals(const Qualifiers& other) {
     return (this.bits & QUAL_EQUALITY_MASK) == (other.bits & QUAL_EQUALITY_MASK);
 }
 

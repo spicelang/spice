@@ -382,7 +382,7 @@ public p TypeMapping.ctor() {}
 /**
  * @return The index of the name in the mapping, or the size of the mapping if it is missing
  */
-public f<unsigned long> TypeMapping.indexOf(Symbol name) {
+public const f<unsigned long> TypeMapping.indexOf(Symbol name) {
     for unsigned long i = 0ul; i < this.names.getSize(); i++ {
         if this.names.get(i) == name {
             return i;
@@ -391,11 +391,11 @@ public f<unsigned long> TypeMapping.indexOf(Symbol name) {
     return this.names.getSize();
 }
 
-public f<bool> TypeMapping.contains(Symbol name) {
+public const f<bool> TypeMapping.contains(Symbol name) {
     return this.indexOf(name) < this.names.getSize();
 }
 
-public f<QualType> TypeMapping.get(Symbol name) {
+public const f<QualType> TypeMapping.get(Symbol name) {
     const unsigned long index = this.indexOf(name);
     assert index < this.names.getSize();
     return this.types.get(index);

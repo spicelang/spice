@@ -123,7 +123,7 @@ public type ModuleSyntaxTable struct {
 
 public p ModuleSyntaxTable.ctor() {}
 
-public f<ModuleSyntax&> ModuleSyntaxTable.get<UIntOrULong>(UIntOrULong index) {
+public const f<ModuleSyntax&> ModuleSyntaxTable.get<UIntOrULong>(UIntOrULong index) {
     return this.entries.get(cast<unsigned int>(index));
 }
 

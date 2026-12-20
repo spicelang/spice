@@ -4,8 +4,8 @@ version = 1
 [[package]]
 name = "llvm"
 source = "registry"
-version = "0.2.2"
-checksum = "sha256-tree:7156a13060c48e2adc9bd43414e245c18ade917945e247a507037e7749163a97"
+version = "0.2.3"
+checksum = "sha256-tree:c958c868d19806be950c253f70331195da2fb3d7a540fb5d246c045b2fee2ad9"
 dependencies = []
 
 [[package]]

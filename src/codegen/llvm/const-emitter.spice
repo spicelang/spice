@@ -130,7 +130,7 @@ p emitZeroFill(FnEmitContext& ctx, const llvm::Type& arrayType, llvm::Value addr
     args.pushBack(builder.getInt8(0u));
     args.pushBack(builder.getInt64(ctx.unit.module.getTypeAllocSize(arrayType)));
     args.pushBack(builder.getFalse());
-    const llvm::Value call = builder.createCall(decls.getMemsetIntrinsic(), args);
+    llvm::Value call = builder.createCall(decls.getMemsetIntrinsic(), args);
     call.addCallParamAttr(0u, "align", cast<unsigned long>(ctx.unit.module.getABITypeAlign(arrayType)));
 }
 

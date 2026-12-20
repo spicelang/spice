@@ -1105,10 +1105,6 @@ f<bool> CallChecker.isFunction(DeclId decl) {
     return kind == DeclKind::FUNCTION;
 }
 
-f<bool> CallChecker.isExtFunction(DeclId decl) {
-    return this.sema.decls.get(decl).kind == DeclKind::EXT && this.isFunction(decl);
-}
-
 /**
  * A function of another module has to be public
  */

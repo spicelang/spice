@@ -28,7 +28,7 @@ public p BuiltinTable.ctor(Interner& interner) {
  * @param kind Receives the kind
  * @return Whether the name is the one of a builtin function
  */
-public f<bool> BuiltinTable.find(Symbol name, BuiltinKind& kind) {
+public const f<bool> BuiltinTable.find(Symbol name, BuiltinKind& kind) {
     for unsigned int i = 0u; i < BUILTIN_COUNT; i++ {
         if this.names.get(i) == name {
             kind = cast<BuiltinKind>(i);
@@ -36,11 +36,4 @@ public f<bool> BuiltinTable.find(Symbol name, BuiltinKind& kind) {
         }
     }
     return false;
-}
-
-/**
- * @return The symbol of the name of a builtin function
- */
-public f<Symbol> BuiltinTable.getName(BuiltinKind kind) {
-    return this.names.get(cast<unsigned int>(kind));
 }

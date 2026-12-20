@@ -271,7 +271,7 @@ def emit_children(d: Definition) -> str:
 
 
 def emit_replace(d: Definition) -> str:
-    imports = ['"std/data/vector"', own("sir-ids"), own("sir-enums")] + all_node_files() + [own("sir-store")]
+    imports = [own("sir-ids"), own("sir-enums")] + all_node_files() + [own("sir-store")]
     return render("sir-replace.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 
