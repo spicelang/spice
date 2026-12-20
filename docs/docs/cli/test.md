@@ -36,7 +36,7 @@ reported as unused by every other build. Mark it with the `testOnly` attribute i
 ```spice
 // counter.spice
 public type Counter struct {
-    int n
+    public int n
 }
 
 public p Counter.bump() {
@@ -55,9 +55,9 @@ import "counter";
 
 #[test]
 f<bool> testReset() {
-    Counter counter = Counter{1};
-    counter.reset();
-    return counter.n == 0;
+    Counter c = Counter{1};
+    c.reset();
+    return c.n == 0;
 }
 ```
 
