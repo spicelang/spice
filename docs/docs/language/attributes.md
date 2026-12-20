@@ -117,6 +117,20 @@ public type A struct {
   and one template type, as the struct that a sized array converts to when it is passed to a parameter of this type
   (see [arrays as spans](arrays.md#arrays-as-spans)). It is used by `Span<T>` of the std
 
+## Field attributes
+```spice
+type Box struct {
+    #[core.compiler.manualLifetime]
+    String value
+}
+```
+
+### Available attributes
+- `core.compiler.manualLifetime: bool`: The compiler neither constructs, copies nor destructs the annotated field, neither
+  in the implicit members nor in the preambles of constructors and destructors, and an assignment to it does not destruct
+  the old value. The struct manages the lifetime of the field itself and has to declare a destructor, like `Result<T>` of
+  the std does
+
 ## Interface attributes
 ```spice
 #[core.compiler.fixedTypeId = 230]

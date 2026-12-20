@@ -50,6 +50,7 @@ nav = [
     "how-to/debugging-with-gdb.md",
     "how-to/sanitizers.md",
     "how-to/stack-traces.md",
+    "how-to/experimental-backends.md",
   ] },
   { Documentation = [
     "language/hello-world.md",

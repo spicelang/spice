@@ -37,7 +37,7 @@ The following table shows how Spice prioritizes the supported operators. The lis
 | 8          | `==`           | Equal operator                       | left to right | no        |
 | 8          | `!=`           | Not equal operator                   | left to right | no        |
 | 9          | `&`            | Bitwise and operator                 | left to right | no        |
-| 10         | `^`            | Bitwise or operator                  | left to right | no        |
+| 10         | `^`            | Bitwise xor operator                 | left to right | no        |
 | 11         | `|`            | Bitwise or operator                  | left to right | no        |
 | 12         | `&&`           | Logical and operator                 | left to right | no        |
 | 13         | `||`           | Logical or operator                  | left to right | no        |

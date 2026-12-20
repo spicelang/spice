@@ -2,7 +2,7 @@
 title: Foreach Loops
 ---
 
-Foreach loops can be used to iterate over containers, that offer iterator implementations like `Vector`, `ArrayList`,
+Foreach loops can be used to iterate over containers, that offer iterator implementations like `Vector`, `LinkedList`,
 etc. as well as [arrays](arrays.md) of arbitrary elements and number ranges.
 
 ## Usage
