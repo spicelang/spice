@@ -25,11 +25,11 @@ NC = "\033[0m"
 ROOT_DIR = Path(__file__).resolve().parent
 EXE_NAME = "spice.exe" if sys.platform == "win32" else "spice"
 # Optimized with LTO, like the test runner builds the compiler under test (see test/run-tests.py)
-DEFAULT_BUILD_FLAGS = ["-O3", "-lto", "--native-features", "--strip-symbols"]
+DEFAULT_BUILD_FLAGS = ["-O3", "-lto=thin", "--native-features", "--strip-symbols"]
 # Flags of the build types of build.py. The benchmark runner compiles the compiler with them as well
 BUILD_TYPE_FLAGS = {
-    "Release": ["-O3", "-lto"],
-    "Debug": ["-O0", "-g"],
+    "Release": ["--build-mode=release", "-O3", "-lto=thin"],
+    "Debug": ["--build-mode=debug", "-O0", "-g"],
 }
 
 
@@ -357,7 +357,7 @@ def main() -> None:
     if uses_tpde_backend(build_flags):
         if not sys.platform.startswith("linux"):
             fail("The TPDE backend is only supported on Linux")
-        if "-lto" in build_flags:
+        if any(flag == "-lto" or flag.startswith("-lto=") for flag in build_flags):
             fail("The TPDE backend does not support LTO. Remove -lto from --build-flags")
         export_std_tpde_flags()
         if not os.environ.get("TPDE_FLAGS"):
