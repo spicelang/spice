@@ -1,0 +1,35 @@
+type Tracked struct {
+    int id
+}
+
+p Tracked.ctor(int id) {
+    this.id = id;
+}
+
+// Only the tests copy a tracked value
+#[testOnly]
+p Tracked.ctor(const Tracked& other) {
+    this.id = other.id;
+}
+
+p show(const Tracked& tracked) {
+    printf("%d\n", tracked.id);
+}
+
+p take(Tracked tracked) {
+    show(tracked);
+}
+
+// A test may copy it implicitly
+#[test]
+f<bool> testTake() {
+    Tracked tracked = Tracked(7);
+    take(tracked);
+    return true;
+}
+
+// The program code may not: the by-value argument calls the copy constructor implicitly
+f<int> main() {
+    Tracked tracked = Tracked(7);
+    take(tracked);
+}

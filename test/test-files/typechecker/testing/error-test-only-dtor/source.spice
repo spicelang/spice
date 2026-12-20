@@ -1,0 +1,12 @@
+type Guard struct {
+    int id
+}
+
+// A destructor runs at the end of every scope, so it cannot be test-only
+#[testOnly]
+p Guard.dtor() {}
+
+f<int> main() {
+    Guard guard = Guard{1};
+    printf("%d\n", guard.id);
+}

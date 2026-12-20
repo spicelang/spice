@@ -27,6 +27,7 @@ import "@/sema/check/member-checker";
 import "@/sema/check/name-teaching";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
+import "@/sema/check/test-only";
 import "@/sema/check/trace-origin";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
@@ -1081,23 +1082,9 @@ p CallChecker.markUsed(NodeId call, const OverloadResult& answer) {
     }
 }
 
-/**
- * A `#[testOnly]` function is only for the tests: outside of test builds, only a `#[test]` or `#[testOnly]` function, or a lambda in one, may call it. A test
- * build is not checked, because the helpers of the test files call the test-only functions too, and none of these files is loaded by another build
- *
- * @param call The call node
- * @param callee The function that the call found
- */
+// A `#[testOnly]` function may only be called from test code outside of test builds
 p CallChecker.checkTestOnlyCallee(NodeId call, DeclId callee) {
-    const DeclKind kind = this.sema.decls.get(callee).kind;
-    if kind != DeclKind::FUNCTION && kind != DeclKind::PROCEDURE {
-        return;
-    }
-    if !this.sema.decls.getFunction(callee).flags.isTestOnly || this.builtinChecker.env.options.testBuild || this.ctx.isInTestCode() {
-        return;
-    }
-    this.ctx.softError(SemanticErrorType::TEST_ONLY_FUNCTION_CALLED, call,
-        String("'") + this.interner.get(this.sema.decls.get(callee).name) + "' is marked with #[testOnly]. Only tests and other test-only functions may call it");
+    checkTestOnlyCall(*this.ctx, this.sema.decls, *this.interner, call, callee, this.builtinChecker.env.options.testBuild, false);
 }
 
 p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const OverloadResult& answer) {

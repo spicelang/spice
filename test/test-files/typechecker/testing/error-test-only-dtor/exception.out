@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:6:3:
+Invalid attribute target: Attribute 'testOnly' cannot be used on a destructor, which is called implicitly
+
+6  #[testOnly]
+     ^^^^^^^^

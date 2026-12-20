@@ -81,7 +81,8 @@ f<int> test(long input) {
 - `test.skip: bool`: Skip the annotated function (only functions or procedures with the `test` attribute are considered as tests)
 - `testOnly: bool`: Mark the annotated function, procedure or method as one, that only tests call. It is not reported as
   unused outside of test builds, and only a `test` function, another `testOnly` function or a lambda in one of them may
-  call it (see [test-only functions](../cli/test.md#test-only-functions))
+  call it, also implicitly like a copy constructor. It cannot be used on a destructor or on a method that implements an
+  interface method (see [test-only functions](../cli/test.md#test-only-functions))
 
 
 ## External declaration attributes

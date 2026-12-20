@@ -62,8 +62,13 @@ f<bool> testReset() {
 ```
 
 Outside of test builds, a test-only function is not reported as unused, and a call to it is an error, unless it is in a
-`test` function, another `testOnly` function or a lambda in one of them. So the program code cannot depend on it. `spice
-test` loads all test files, so it reports a test-only function, that no test calls anymore, as unused.
+`test` function, another `testOnly` function or a lambda in one of them. So the program code cannot depend on it. This
+holds for the calls, that the compiler inserts, too: a test-only copy constructor may only copy a by-value argument in a
+test. A destructor runs implicitly at the end of every scope and a method, that implements an interface method, can be
+called through the interface from any code, so neither of them can be test-only. `spice test` loads all test files, so
+it reports a test-only function, that no test calls anymore, as unused.
+
+Calls through a function pointer and of operator overloads are not checked.
 
 ## Arguments for the test executable
 Everything after `--` is passed to the executable of the tests as its command line arguments:

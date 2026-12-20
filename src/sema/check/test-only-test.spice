@@ -17,7 +17,7 @@ f<String> withTestOnly(const string rest) {
 #[test]
 f<bool> testCallsOfOtherCodeAreErrors() {
     CallRun run = CallRun(withTestOnly("p use() {\n    Counter c = Counter{1};\n    c.reset();\n    int n = fresh();\n}\n"));
-    assert run.reported("'reset' is marked with #[testOnly]. Only tests and other test-only functions may call it",
+    assert run.reported("'Counter.reset' is marked with #[testOnly]. Only tests and other test-only functions may call it",
         "'fresh' is marked with #[testOnly]. Only tests and other test-only functions may call it");
     return true;
 }
@@ -38,5 +38,22 @@ f<bool> testATestBuildAllowsAllCalls() {
     options.testBuild = true;
     CallRun run = CallRun(withTestOnly("p use() {\n    Counter c = Counter{1};\n    c.reset();\n    int n = fresh();\n}\n"), nil<ITypeRuntimeHooks*>, &options);
     assert run.isClean();
+    return true;
+}
+
+const string COPY_SOURCE = "type Tracked struct {\n    int id\n}\n\n#[testOnly]\np Tracked.ctor(const Tracked& other) {\n    this.id = other.id;\n}\n\np take(Tracked tracked) {}\n\n";
+
+// A by-value argument calls the test-only copy constructor implicitly: an error in other code, fine in a test and in a test build
+#[test]
+f<bool> testImplicitCopiesOfOtherCodeAreErrors() {
+    const string use = "p use() {\n    Tracked tracked = Tracked{1};\n    take(tracked);\n}\n";
+    CallRun program = CallRun(String(COPY_SOURCE) + use);
+    assert program.reported("'Tracked.ctor' is marked with #[testOnly], but is called implicitly here. Only tests and other test-only functions may call it");
+    CallRun test = CallRun(String(COPY_SOURCE) + "#[test]\nf<bool> testTake() {\n    Tracked tracked = Tracked{1};\n    take(tracked);\n    return true;\n}\n");
+    assert test.isClean();
+    BuiltinOptions options;
+    options.testBuild = true;
+    CallRun testBuild = CallRun(String(COPY_SOURCE) + use, nil<ITypeRuntimeHooks*>, &options);
+    assert testBuild.isClean();
     return true;
 }

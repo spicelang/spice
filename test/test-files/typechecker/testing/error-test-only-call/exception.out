@@ -8,7 +8,7 @@ Test-only function called outside of tests: 'makeCounter' is marked with #[testO
                       ^^^^^^^^^^^^^^
 
 [Error|Semantic] ./source.spice:18:5:
-Test-only function called outside of tests: 'reset' is marked with #[testOnly]. Only tests and other test-only functions may call it
+Test-only function called outside of tests: 'Counter.reset' is marked with #[testOnly]. Only tests and other test-only functions may call it
 
 18  counter.reset();
     ^^^^^^^^^^^^^^^
