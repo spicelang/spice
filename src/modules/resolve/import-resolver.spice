@@ -33,9 +33,9 @@ public type ImportRoots struct {
 public type ResolvedImport struct {
     public FilePath path // As spelled: the root dir and the path, not canonicalized. Diagnostics and dumps show this
     public String canonicalKey // The canonical path, or the lexically normalized path of a file that cannot be canonicalized. The key to find a module again
-    public bool isStd // The import path starts with 'std/'
-    public bool isMainRelative // The import path starts with '@/'
-    public bool importsIntoPackagesDir // The path goes through a spice_packages directory (never for 'std/'). The loader marks the module as a package file if this is set, or if the importer is a package file and the import is neither 'std/' nor '@/'
+    public bool isStd = false // The import path starts with 'std/'
+    public bool isMainRelative = false // The import path starts with '@/'
+    public bool importsIntoPackagesDir = false // The path goes through a spice_packages directory (never for 'std/'). The loader marks the module as a package file if this is set, or if the importer is a package file and the import is neither 'std/' nor '@/'
 }
 
 /**
