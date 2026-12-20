@@ -93,8 +93,8 @@ f<int> main() {
 }
 ```
 
-Multiple structs can be composed; if two composed structs expose the same field name, the compiler will require an
-explicit qualifier to disambiguate.
+Multiple structs can be composed. If two composed structs expose the same field name, the first composed struct in the
+order of declaration wins. Access the other one through its field name, e.g. `cp.other.x`.
 
 ## Circular references across files
 

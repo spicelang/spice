@@ -2,7 +2,7 @@
 title: Builtin Functions
 ---
 
-Spice offers nine builtin functions out of the box. Those can be used anywhere without having to be imported manually and
+Spice offers ten builtin functions out of the box. Those can be used anywhere without having to be imported manually and
 can be used to establish a minimal setup for testing or the like.
 
 ## The `printf` builtin
@@ -48,7 +48,7 @@ printf("Here is a string: %s.\nAnd here is a double: %f", "Demo", 1.123);
 Sizeof returns the internal size of a variable, constant or type in bytes. To get the size in bits, simply multiply the result by 8.
 
 ### Signature
-`unsigned long sizeof(<any variable or constant>)` or `unsigned long sizeof<any type>()`
+`long sizeof(<any variable or constant>)` or `long sizeof<any type>()`
 
 `any variable`: Variable or constant of any type, `any type`: Any data type
 
@@ -67,7 +67,7 @@ sizeof("Hello World!"); // 8 (Strings are Char pointers internally)
 Alignof returns the alignment of a variable, constant or type in bytes. To get the alignment in bits, simply multiply the result by 8.
 
 ### Signature
-`unsigned long alignof(<any variable or constant>)` or `unsigned long alignof<any type>()`
+`long alignof(<any variable or constant>)` or `long alignof<any type>()`
 
 `any variable`: Variable or constant of any type, `any type`: Any data type
 
@@ -83,12 +83,12 @@ alignof("Hello World!"); // 8 (Strings are Char pointers internally)
 ```
 
 ## The `typeid` builtin
-Typeid returns the type id of a variable, constant or type as unsigned long.
+Typeid returns the type id of a variable, constant or type as long.
 The type id is not guaranteed to be the same on each program run, but it is guaranteed to be the same for the same type
 within the same program run.
 
 ### Signature
-`unsigned long typeid(<any variable or constant>)` or `unsigned long typeid<any type>()`
+`long typeid(<any variable or constant>)` or `long typeid<any type>()`
 
 `any variable`: Variable or constant of any type, `any type`: Any data type
 
@@ -121,19 +121,20 @@ typename<DemoStruct>(); // "DemoStruct"
 ```
 
 ## The `len` builtin
-Len returns the length of a Spice array in items.
+Len returns the length of a Spice array in items or of a `string` in chars.
 
 ### Signature
-`int len(dyn[] variable)`
+`long len(<array or string>)`
 
-`variable`: Variable of any  array type.
+`variable`: Array of any type or string.
 
 ### Usage example
 ```spice
 len([1, 2, 3, 4]); // 4
 
-string[5] stringArray = ["string1", "string2", "string3"];
+string[5] stringArray;
 len(stringArray); // 5
+len("Hello"); // 5
 ```
 
 ## The `move` builtin

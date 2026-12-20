@@ -51,9 +51,9 @@ The `String` builtin type offers the following methods:
 - `bool startsWith(string)`: Checks if the string starts with a substring
 - `bool endsWith(string)`: Checks if the string ends with a substring
 - `void reverse()`: Reverses the value of the string
-- `void replace(string, string, unsigned long)`: Replaces a substring with another string, starting from a start index
-- `void replaceAll(string, string)`: Replaces all occurrences of a substring with another string
-- `void replaceAll(char, char)`: Replaces all occurrences of a subchar with another char
+- `bool replace(string, string, unsigned long)`: Replaces the first occurrence of a substring with another string, starting from a start index. Returns whether a replacement was made (`false` for a nil needle or replacement)
+- `unsigned long replaceAll(string, string)`: Replaces all occurrences of a substring with another string and returns their number
+- `unsigned long replaceAll(char, char)`: Replaces all occurrences of a subchar with another char and returns their number
 - `String getSubstring(unsigned int, long)`: Returns the substring from start index `x` and length `y`
 - `String getSubstring(unsigned long, long)`: Returns the substring from start index `x` and length `y`
 - `String getSubstring(unsigned short, long)`: Returns the substring from start index `x` and length `y`
@@ -95,6 +95,7 @@ The `String` builtin type overrides the following operators:
 - `bool operator!=(const String&, const String&)`: Checks if two strings are unequal in value
 - `bool operator!=(const String&, string)`: Checks if two strings are unequal in value
 - `bool operator!=(string, const String&)`: Checks if two strings are unequal in value
+- `char& operator[](String&, unsigned long)`: Accesses the char at the given index (also with `unsigned int`)
 
 ## The `Result` data type
 The `Result<T>` builtin type is a generic type, which is used to return a value or an error. It is used to handle errors.

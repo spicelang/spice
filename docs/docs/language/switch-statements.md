@@ -4,7 +4,8 @@ title: Switch Statements
 
 Switch statements in Spice can be used to execute different code paths based on the value of a variable. This is similar to
 `switch` statements in other languages, but with some differences. The expression in the `switch` statement can be of type `int`,
-`long`, `short`, `byte`, `char` or `bool` and the individual match expressions need to be literals of the respective type.
+`long`, `short`, `byte`, `char`, `bool` or an enum and the individual match expressions need to be literals or enum items of the
+respective type.
 
 ## Usage
 

@@ -29,8 +29,10 @@ You can apply following options to the `install` subcommand:
 
 | Option                    | Short        | Description                                                                                                                                |
 |---------------------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `--archiver`              | -            | Archiver for static libraries, e.g. `llvm-ar`, or the path of one |
+| `--backend`               | -            | Codegen backend. <br> Valid values: `llvm` (default), `tpde` (experimental, see the [how-to](../how-to/experimental-backends.md); only available, if the compiler was built with the TPDE libraries) |
 | `--build-mode`            | `-m`         | Controls the build mode. <br> Valid values: `debug` (default) and `release`                                                                |
-| `--build-var`             | `-b`         | Add build variable to parametrize the compiled program (e.g. -v key=value)                                                                 |
+| `--build-var`             | `-b`         | Add build variable to parametrize the compiled program (e.g. `-b key=value`). Can be passed multiple times |
 | `--code-model`            | -            | Code model: `default`, `tiny`, `small`, `kernel`, `medium`, `large`                                                                        |
 | `--cpu-features`          | -            | CPU features to enable (`+`) or disable (`-`), e.g. `+avx2,-sse4.1`                                                                        |
 | `--debug-output`          | `-d`         | Print compiler output for debugging.                                                                                                       |
@@ -48,11 +50,15 @@ You can apply following options to the `install` subcommand:
 | `--freestanding`          | -            | Compile without hosted libc, crt0 and OS                                                                                                   |
 | `--jobs <n>`              | `-j <n>`     | Set number of jobs to parallelize compilation (Default is auto)                                                                            |
 | `--keep-frame-pointers`   | -            | Set up a frame pointer in every function, so profilers can walk the stack                                                                  |
+| `--linker`                | -            | Linker, e.g. `mold`, `lld` or `gold`, or the path of one |
+| `--linker-invoker`        | -            | Program that invokes the linker: `clang` or `gcc`, or the path of one |
+| `--llvm-args`             | `-llvm`      | Additional arguments for LLVM. Can be passed multiple times |
+| -                         | `-lto`       | Enable link-time-optimization. `-lto=thin` selects ThinLTO, `-lto` and `-lto=full` select full LTO |
 | `--module-shards <n>`     | -            | Largest number of object files that the generic code of a module is split into, to optimize it in parallel (default is auto, `1` disables the split)|
 | `--native-features`       | -            | Tune the output for the CPU of the compiling machine (output not portable)                                                                 |
 | `--no-red-zone`           | -            | Do not use the red zone below the stack pointer (x86_64), e.g. for kernel code                                                             |
 | -                         | `-O<n>`      | Set optimization level. <br> Valid options: `-O0` (default in `debug` mode), `-O1`, `-O2` (default in `release` mode), `-O3`, `-Os`, `-Oz` |
-| `--output`                | `-o`         | Set path for executable output.                                                                                                            |
 | `--quiet`                 | `-q`         | Do not show the compile progress bar.                                                                                                      |
 | `--relocation-model`      | -            | Relocation model: `default`, `static`, `pic`, `pie`                                                                                        |
 | `--use-lifetime-markers`  | -            | Generate lifetime markers to enhance optimizations                                                                                         |
+| `--use-tbaa-metadata`     | -            | Generate metadata for type-based alias analysis to enhance optimizations |
