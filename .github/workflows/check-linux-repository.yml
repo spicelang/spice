@@ -36,8 +36,8 @@ jobs:
         arch: [ amd64, arm64 ]
         image: [ debian:trixie, debian:bookworm, ubuntu:resolute, ubuntu:noble, ubuntu:jammy ]
         include:
-          - { arch: amd64, runner: ubuntu-latest }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { arch: amd64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
     steps:
       # The images are minimal and run as root. This is what the installation guide expects to be there already: sudo
       - name: Install the prerequisites of the guide
@@ -92,8 +92,8 @@ jobs:
         # The repository file of each distribution, as the 'Fedora' and 'CentOS' tabs of the installation guide name it
         image: [ fedora:latest, 'quay.io/centos/centos:stream9' ]
         include:
-          - { arch: amd64, runner: ubuntu-latest }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { arch: amd64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
           - { image: 'fedora:latest', repo: fedora }
           - { image: 'quay.io/centos/centos:stream9', repo: centos }
     steps:
