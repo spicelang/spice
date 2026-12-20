@@ -1,0 +1,48 @@
+type Counter struct {
+    int n
+}
+
+p Counter.bump() {
+    this.n++;
+}
+
+// Only the tests reset a counter
+#[testOnly]
+p Counter.reset() {
+    this.n = 0;
+}
+
+// Only the tests in other files call it, which a build loads in test mode only: no unused warning outside of it
+#[testOnly]
+public const f<bool> Counter.isZero() {
+    return this.n == 0;
+}
+
+// A test-only function may call another one
+#[testOnly]
+f<Counter> makeCounter(int n) {
+    Counter counter = Counter{n};
+    counter.reset();
+    return counter;
+}
+
+// A test and a lambda in it may call the test-only functions
+#[test]
+f<bool> testReset() {
+    Counter counter = makeCounter(3);
+    p() bumpAndReset = p() {
+        counter.bump();
+        counter.reset();
+    };
+    bumpAndReset();
+    return counter.n == 0;
+}
+
+// No test calls it and it is not test-only, so it is unused
+p unused() {}
+
+f<int> main() {
+    Counter counter = Counter{1};
+    counter.bump();
+    printf("Counter: %d\n", counter.n);
+}

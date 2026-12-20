@@ -318,6 +318,7 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
     // Only a function can be a test: a procedure with the attribute is left alone
     flags.isTest = !isProcedure && attrs.getBool(ATTR_TEST);
     flags.testSkip = attrs.getBool(ATTR_TEST_SKIP);
+    flags.isTestOnly = attrs.getBool(ATTR_TEST_ONLY);
     String testName;
     if attrs.getString(ATTR_TEST_NAME, testName) {
         flags.testName = this.interner.intern(testName);

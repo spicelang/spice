@@ -14,10 +14,10 @@ import "@/sema/warnings/unused-warnings";
 /**
  * The warnings that the collector reports for the module of a run, as the texts without a position
  */
-f<Vector<String>> collectUnused(CallRun& run, bool libraryOutput = false) {
+f<Vector<String>> collectUnused(CallRun& run, bool libraryOutput = false, bool testBuild = false) {
     CallSink collected;
     IDiagnosticSink* sinkPtr = &collected;
-    UnusedWarnings collector = UnusedWarnings(&run.sema, &run.store, &run.sourceManager, &run.interner, run.module, run.file, libraryOutput);
+    UnusedWarnings collector = UnusedWarnings(&run.sema, &run.store, &run.sourceManager, &run.interner, run.module, run.file, libraryOutput, testBuild);
     collector.collect(sinkPtr);
     return collected.messages;
 }
@@ -159,6 +159,18 @@ f<bool> testPublicFunctionsOfALibraryAreNotReported() {
     assert isExactly(collectUnused(program), "'p api()' is unused", "'p idle()' is unused");
     CallRun library = CallRun(source);
     assert isOnly(collectUnused(library, true), "'p idle()' is unused");
+    return true;
+}
+
+// The callers of a test-only function and method are in the test files, which only a test build loads. Outside of it, they are not reported. A test build
+// reports them, if no test calls them
+#[test]
+f<bool> testTestOnlyFunctionsAreOnlyReportedInTestBuilds() {
+    const string source = "type Counter struct {\n    int n\n}\n\n#[testOnly]\np Counter.reset() {\n    this.n = 0;\n}\n\n#[testOnly]\np helper() {}\n\np idle() {}\n\nf<int> main() {\n    Counter c = Counter{1};\n    return c.n;\n}\n";
+    CallRun program = CallRun(source);
+    assert isOnly(collectUnused(program), "'p idle()' is unused");
+    CallRun testBuild = CallRun(source);
+    assert isExactly(collectUnused(testBuild, false, true), "'p helper()' is unused", "'p idle()' is unused", "The method 'p Counter.reset()' is unused");
     return true;
 }
 

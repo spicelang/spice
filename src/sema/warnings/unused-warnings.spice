@@ -58,6 +58,7 @@ public type UnusedWarnings struct {
     ModuleId module
     FileId file
     bool libraryOutput // The output is a static or shared library: a public primitive or enum is part of its API and never unused
+    bool testBuild // The build loads the test files (`--build-mode test`, `spice test`): only then are the calls of a `#[testOnly]` function visible
     Vector<WarningCandidate> found
 }
 
@@ -67,7 +68,7 @@ const unsigned int GROUP_ENUM_ITEMS = 2u;
 const unsigned int GROUP_BODIES = 3u;
 
 public p UnusedWarnings.ctor(SemaContext* sema, const AstStore* ast, const SourceManager* sources, Interner* interner, ModuleId module, FileId file,
-    bool libraryOutput) {
+    bool libraryOutput, bool testBuild = false) {
     this.sema = sema;
     this.ast = ast;
     this.sources = sources;
@@ -76,6 +77,7 @@ public p UnusedWarnings.ctor(SemaContext* sema, const AstStore* ast, const Sourc
     this.module = module;
     this.file = file;
     this.libraryOutput = libraryOutput;
+    this.testBuild = testBuild;
 }
 
 f<String> UnusedWarnings.text(Symbol symbol) {
@@ -208,6 +210,13 @@ f<String> UnusedWarnings.functionKey(const DeclHeader& header) {
     return this.text(header.name) + ":" + this.locationOf(header.node);
 }
 
+/**
+ * The callers of a `#[testOnly]` function are in the test files, which only a test build loads. Outside of it, the function counts as used
+ */
+f<bool> UnusedWarnings.isTestOnlyOutsideTestBuild(const FunctionDecl& function) {
+    return function.flags.isTestOnly && !this.testBuild;
+}
+
 p UnusedWarnings.checkFunction(DeclId id, const DeclHeader& header) {
     const FunctionDecl& function = this.sema.decls.getFunction(id);
     // Methods belong to their struct, the declarations of generic functions are templates, `main`, the tests and the special functions are marked at their preparation
@@ -215,7 +224,7 @@ p UnusedWarnings.checkFunction(DeclId id, const DeclHeader& header) {
         return;
     }
     if this.sema.instances.getInstanceCount(id) == 0ul || this.isFunctionUsed(id) || this.text(header.name).startsWith("_") ||
-        (this.libraryOutput && header.isPublic) {
+        (this.libraryOutput && header.isPublic) || this.isTestOnlyOutsideTestBuild(function) {
         return;
     }
     const FunctionInstance& first = this.sema.instances.functions.get(Id<FunctionInstance>(this.sema.instances.getInstanceIndex(id, 0ul)));
@@ -412,7 +421,8 @@ p UnusedWarnings.checkMethods(DeclId owner, const DeclHeader& ownerHeader) {
         const DeclId method = structDecl.methods.get(m);
         const DeclHeader& header = this.sema.decls.get(method);
         // An implicit member has no syntax: it is the default of the struct
-        if !isNodeId(header.node) || this.text(header.name).startsWith("_") || this.sema.instances.getInstanceCount(method) == 0ul || this.isFunctionUsed(method) {
+        if !isNodeId(header.node) || this.text(header.name).startsWith("_") || this.sema.instances.getInstanceCount(method) == 0ul || this.isFunctionUsed(method) ||
+            this.isTestOnlyOutsideTestBuild(this.sema.decls.getFunction(method)) {
             continue;
         }
         const FunctionInstance& first = this.sema.instances.functions.get(Id<FunctionInstance>(this.sema.instances.getInstanceIndex(method, 0ul)));

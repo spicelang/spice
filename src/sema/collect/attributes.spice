@@ -44,6 +44,7 @@ public const string ATTR_TEST = "test";
 public const string ATTR_TEST_NAME = "test.name";
 public const string ATTR_TEST_SKIP = "test.skip";
 public const string ATTR_IGNORE_UNUSED_RETURN_VALUE = "ignoreUnusedReturnValue";
+public const string ATTR_TEST_ONLY = "testOnly"; // Only the tests call the function: not unused outside of test builds, and no call from other code
 
 /**
  * The kinds of nodes that carry attributes. The values are the bits, because an attribute accepts a set of targets (see `getTargetMask`). The main
@@ -118,7 +119,7 @@ public f<bool> getAttrConfig(const String& key, AttrConfig& out) {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC) | getTargetMask(AttrTarget::EXT_DECL), AttrType::STRING);
     } else if key == ATTR_CORE_COMPILER_ALWAYS_EMIT_VTABLE || key == ATTR_CORE_COMPILER_PACKED || key == ATTR_CORE_COMPILER_ARRAY_SPAN {
         out = AttrConfig(getTargetMask(AttrTarget::STRUCT), AttrType::BOOL);
-    } else if key == ATTR_TEST || key == ATTR_TEST_SKIP {
+    } else if key == ATTR_TEST || key == ATTR_TEST_SKIP || key == ATTR_TEST_ONLY {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::BOOL);
     } else if key == ATTR_TEST_NAME {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::STRING);

@@ -398,7 +398,8 @@ p Scheduler.printWarnings(ModuleLoader& loader) {
             continue;
         }
         const ModuleSyntax& syntax = loader.syntax.get(module.index);
-        UnusedWarnings unused = UnusedWarnings(&this.context.sema, &syntax.store, &this.context.sourceManager, &this.context.interner, module, syntax.file, libraryOutput);
+        UnusedWarnings unused = UnusedWarnings(&this.context.sema, &syntax.store, &this.context.sourceManager, &this.context.interner, module, syntax.file, libraryOutput,
+            options.discoverTests);
         unused.collect(sink);
         const Vector<Diagnostic> warnings = this.context.engine.collectWarnings(this.context.sourceManager, syntax.file);
         foreach const Diagnostic& warning : warnings {

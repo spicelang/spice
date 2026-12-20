@@ -498,7 +498,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -532,7 +532,7 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -774,7 +774,7 @@ f<TypedExpr> CallChecker.finishCtorCall(NodeId call, DeclId structDecl, const Ov
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -939,7 +939,7 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     if answer.isAmbiguous() {
         this.reportAmbiguity(call.node, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call.node, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         this.ctx.incomplete = true;
@@ -1034,7 +1034,7 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     if answer.isAmbiguous() {
         this.reportAmbiguity(node, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(node, answer);
     ctor = answer.matches.get(0ul).instance;
     return true;
 }
@@ -1056,7 +1056,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -1068,7 +1068,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
 }
 
 // All matching candidates are marked as used, also those that lose the tie-break
-p CallChecker.markUsed(const OverloadResult& answer) {
+p CallChecker.markUsed(NodeId call, const OverloadResult& answer) {
     for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
         if isFunctionInstanceId(answer.considered.get(i).instance) {
             this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
@@ -1076,6 +1076,28 @@ p CallChecker.markUsed(const OverloadResult& answer) {
             this.sema.analysis.markDeclUsed(answer.considered.get(i).decl); // An external function has no instance
         }
     }
+    if !answer.matches.isEmpty() {
+        this.checkTestOnlyCallee(call, answer.matches.get(0ul).decl);
+    }
+}
+
+/**
+ * A `#[testOnly]` function is only for the tests: outside of test builds, only a `#[test]` or `#[testOnly]` function, or a lambda in one, may call it. A test
+ * build is not checked, because the helpers of the test files call the test-only functions too, and none of these files is loaded by another build
+ *
+ * @param call The call node
+ * @param callee The function that the call found
+ */
+p CallChecker.checkTestOnlyCallee(NodeId call, DeclId callee) {
+    const DeclKind kind = this.sema.decls.get(callee).kind;
+    if kind != DeclKind::FUNCTION && kind != DeclKind::PROCEDURE {
+        return;
+    }
+    if !this.sema.decls.getFunction(callee).flags.isTestOnly || this.builtinChecker.env.options.testBuild || this.ctx.isInTestCode() {
+        return;
+    }
+    this.ctx.softError(SemanticErrorType::TEST_ONLY_FUNCTION_CALLED, call,
+        String("'") + this.interner.get(this.sema.decls.get(callee).name) + "' is marked with #[testOnly]. Only tests and other test-only functions may call it");
 }
 
 p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const OverloadResult& answer) {
