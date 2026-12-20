@@ -62,7 +62,7 @@ public type BackEndInputs struct {
     public Span rootSpan // The span of the ENTRY node of the main source file, which starts at its first token
     public IMicroClock* clock
     public CompileProgress* progress
-    public const ShardPlan* shardPlan // How the modules are split into shards, `nil` if none is
+    public const ShardPlan* shardPlan = nil<const ShardPlan*> // How the modules are split into shards, `nil` if none is. Set explicitly: release builds zero no fields
 }
 
 public p BackEndInputs.ctor() {}
