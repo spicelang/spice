@@ -15,6 +15,7 @@ import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/interface-emitter";
+import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/codegen/llvm/const-emitter";
@@ -24,6 +25,7 @@ import "@/sema/model/decl-id";
 import "@/sema/model/body-ids";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/resolved";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -448,9 +450,14 @@ f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
     const SirStore& sir = this.fnCtx.body.store;
     if sir.getKind(constant) == SirKind::GLOBAL_REF {
         const GlobalRefNode& ref = sir.getGlobalRef(constant);
-        // A constant of another module follows with the emission of several modules (6b)
-        assert this.fnCtx.unit.hasGlobal(ref.global);
-        return this.fnCtx.unit.getGlobalInitializer(ref.global);
+        if this.fnCtx.unit.hasGlobalInitializer(ref.global) {
+            return this.fnCtx.unit.getGlobalInitializer(ref.global);
+        }
+        // A constant of another module: the unit knows its global at best as a declaration, so the value comes from its folded initializer
+        const ModelView* model = this.fnCtx.model;
+        assert model.resolved != nil<const ResolvedTables*> && model.resolved.hasGlobalInit(ref.global);
+        const GlobalInit& init = model.resolved.getGlobalInit(ref.global);
+        return emitConstValue(*this.fnCtx.unit, *this.fnCtx.store, model.resolved.getDeclType(ref.global), init.value, init.text, 0u);
     }
     return this.emitCondition(constant);
 }

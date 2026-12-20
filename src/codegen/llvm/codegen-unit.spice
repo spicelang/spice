@@ -82,6 +82,14 @@ public p CodegenUnit.setGlobalInitializer(DeclId decl, llvm::Value initializer) 
 }
 
 /**
+ * @param decl The declaration of a global variable
+ * @return Whether the unit emitted the global, and so knows its initial value
+ */
+public f<bool> CodegenUnit.hasGlobalInitializer(DeclId decl) {
+    return this.globalInitializers.contains(decl.index);
+}
+
+/**
  * @param decl The declaration of a global variable of the module
  * @return Its initial value
  */
