@@ -93,8 +93,9 @@ f<int> main() {
 }
 ```
 
-Multiple structs can be composed. If two composed structs expose the same field name, the first composed struct in the
-order of declaration wins. Access the other one through its field name, e.g. `cp.other.x`.
+Multiple structs can be composed. A field of the outer struct itself takes precedence over the fields of its composed
+structs. Otherwise, if two composed structs expose the same field name, the first composed struct in the order of
+declaration wins. Access the hidden fields through the name of the composed field, e.g. `cp.other.x`.
 
 ## Circular references across files
 
