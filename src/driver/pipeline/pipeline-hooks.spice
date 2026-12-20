@@ -380,6 +380,7 @@ p PipelineHooks.configureBuiltins() {
     builtins.printsStackTraceOnAbort = this.options.printsStackTraceOnAbort();
     builtins.releaseBuild = this.options.buildMode == BuildMode::RELEASE;
     builtins.errorReturnTracing = this.options.errorReturnTracing();
+    builtins.testBuild = this.options.generateTestMain;
     builtins.targetTriple = String(this.options.targetTriple.value);
     builtins.buildVars = &this.options.buildVars;
     ITargetLayout* layout = &this.targetLayout;

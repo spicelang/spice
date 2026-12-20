@@ -159,6 +159,7 @@ DTOR_REQUIRED = Missing mandatory dtor
 FIELD_NOT_CONSTRUCTED = Struct field not constructed
 HEAP_MOVE_FROM_GLOBAL = Move of a heap pointer out of a global variable
 SWITCH_CASE_DUPLICATE = Duplicate case constant in switch statement
+TEST_ONLY_FUNCTION_CALLED = Test-only function called outside of tests
 
 [Compiler]
 enum = CompilerErrorType

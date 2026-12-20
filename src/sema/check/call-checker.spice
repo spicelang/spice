@@ -27,6 +27,7 @@ import "@/sema/check/member-checker";
 import "@/sema/check/name-teaching";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
+import "@/sema/check/test-only";
 import "@/sema/check/trace-origin";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
@@ -498,7 +499,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -532,7 +533,7 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -774,7 +775,7 @@ f<TypedExpr> CallChecker.finishCtorCall(NodeId call, DeclId structDecl, const Ov
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -939,7 +940,7 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     if answer.isAmbiguous() {
         this.reportAmbiguity(call.node, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call.node, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         this.ctx.incomplete = true;
@@ -1034,7 +1035,7 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     if answer.isAmbiguous() {
         this.reportAmbiguity(node, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(node, answer);
     ctor = answer.matches.get(0ul).instance;
     return true;
 }
@@ -1056,7 +1057,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
-    this.markUsed(answer);
+    this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
@@ -1068,7 +1069,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
 }
 
 // All matching candidates are marked as used, also those that lose the tie-break
-p CallChecker.markUsed(const OverloadResult& answer) {
+p CallChecker.markUsed(NodeId call, const OverloadResult& answer) {
     for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
         if isFunctionInstanceId(answer.considered.get(i).instance) {
             this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
@@ -1076,6 +1077,14 @@ p CallChecker.markUsed(const OverloadResult& answer) {
             this.sema.analysis.markDeclUsed(answer.considered.get(i).decl); // An external function has no instance
         }
     }
+    if !answer.matches.isEmpty() {
+        this.checkTestOnlyCallee(call, answer.matches.get(0ul).decl);
+    }
+}
+
+// A `#[testOnly]` function may only be called from test code outside of test builds
+p CallChecker.checkTestOnlyCallee(NodeId call, DeclId callee) {
+    checkTestOnlyCall(*this.ctx, this.sema.decls, *this.interner, call, callee, this.builtinChecker.env.options.testBuild, false);
 }
 
 p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const OverloadResult& answer) {

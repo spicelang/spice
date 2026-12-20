@@ -11,6 +11,7 @@ import "@/modules/graph/module-graph";
 import "@/sema/check/interface-checks";
 import "@/sema/collect/sema-context";
 import "@/sema/members/default-methods";
+import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/model/signatures";
@@ -61,6 +62,14 @@ f<String> InterfaceConformanceChecker.getSignatureText(const FunctionInstance& s
 p InterfaceConformanceChecker.report(const String& structName, const String& text) {
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INTERFACE_METHOD_NOT_IMPLEMENTED), this.span,
         "The struct '" + structName + "' " + text);
+    diagnostic.soft = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+// A method that implements a method of an interface must not be test-only. The error is at the declaration of the method
+p InterfaceConformanceChecker.reportTestOnlyImplementation(DeclId method, const String& signatureText) {
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INVALID_ATTR_TARGET), this.sema.decls.get(method).span,
+        "Attribute 'testOnly' cannot be used on a method that implements the interface method '" + signatureText + "', which any code can call through the interface");
     diagnostic.soft = true;
     this.sink.report(this.file, diagnostic);
 }
@@ -144,6 +153,10 @@ public p InterfaceConformanceChecker.check(StructInstanceId structId) {
             if !isInherited && this.sema.decls.get(implementation.decl).module == this.module {
                 InterfaceMethodChecker names = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
                 names.checkParamNamesMatchSignature(signature, this.sema.decls.get(implementation.decl).node);
+            }
+            // A call through the interface reaches the method from any code, so it cannot be one that only the tests may call
+            if !isInherited && this.sema.decls.getFunction(implementation.decl).flags.isTestOnly {
+                this.reportTestOnlyImplementation(implementation.decl, signatureText);
             }
             FunctionInstance& virtualMethod = this.sema.instances.functions.get(found);
             virtualMethod.isVirtual = true;

@@ -29,6 +29,47 @@ Besides the files that the main source file imports, `spice test` loads all `.sp
 subdirectories. So the tests in a file are found, even if no other file imports it. Hidden directories and the `spice_packages` directory are left
 out.
 
+## Test-only functions
+The test files are only loaded by `spice test`. A function or method, that only the tests in other files call, would be
+reported as unused by every other build. Mark it with the `testOnly` attribute instead:
+
+```spice
+// counter.spice
+public type Counter struct {
+    public int n
+}
+
+public p Counter.bump() {
+    this.n++;
+}
+
+#[testOnly]
+public p Counter.reset() {
+    this.n = 0;
+}
+```
+
+```spice
+// counter-test.spice
+import "counter";
+
+#[test]
+f<bool> testReset() {
+    Counter c = Counter{1};
+    c.reset();
+    return c.n == 0;
+}
+```
+
+Outside of test builds, a test-only function is not reported as unused, and a call to it is an error, unless it is in a
+`test` function, another `testOnly` function or a lambda in one of them. So the program code cannot depend on it. This
+holds for the calls, that the compiler inserts, too: a test-only copy constructor may only copy a by-value argument in a
+test. A destructor runs implicitly at the end of every scope and a method, that implements an interface method, can be
+called through the interface from any code, so neither of them can be test-only. `spice test` loads all test files, so
+it reports a test-only function, that no test calls anymore, as unused.
+
+Calls through a function pointer and of operator overloads are not checked.
+
 ## Arguments for the test executable
 Everything after `--` is passed to the executable of the tests as its command line arguments:
 ```sh

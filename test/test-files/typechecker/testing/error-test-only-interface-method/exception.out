@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:14:1:
+Invalid attribute target: Attribute 'testOnly' cannot be used on a method that implements the interface method 'f<int> Shape.area()', which any code can call through the interface
+
+14  #[testOnly]
+    ^^^^^^^^^^^

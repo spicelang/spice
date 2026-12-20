@@ -882,6 +882,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
     ctx.isStdFile = this.isStdFile;
+    ctx.isTestCode = function.flags.isTest || function.flags.isTestOnly;
     // The lambdas of the body are bodies of their own, which share the services of this one
     LambdaFactory lambdaFactory = LambdaFactory(this.ast, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.file, this.sink, this.ops,
         envPtr, &this.calls.matcher, &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph, targetsPtr, this.consts, this.bodies);

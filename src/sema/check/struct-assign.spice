@@ -9,6 +9,7 @@ import "@/diag/codes";
 import "@/modules/graph/module-graph";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-overload";
+import "@/sema/check/test-only";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
@@ -50,6 +51,7 @@ public type StructAssign struct {
     IRelationsEnv* env
     public MemberQueries queries
     public OpOverloads* overloads // The lookup of the functions that overload `=`, set by the owner after both are built
+    public bool testBuild // The build runs the tests: the test files may call the test-only copy and move constructors implicitly
 }
 
 public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph, IRelationsEnv* env) {
@@ -62,6 +64,7 @@ public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* 
     this.env = env;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
     this.overloads = nil<OpOverloads*>;
+    this.testBuild = false;
 }
 
 /**
@@ -93,6 +96,18 @@ public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
     this.ctx.hardError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Procedure '") + signature + "' is called implicitly here, but has insufficient visibility");
 }
 
+/**
+ * A copy or move constructor with `#[testOnly]` may only be called implicitly from test code, like an explicit call
+ *
+ * @param callee The constructor, or none
+ * @param node The node that calls it implicitly
+ */
+p StructAssign.ensureNotTestOnly(FunctionInstanceId callee, NodeId node) {
+    if isFunctionInstanceId(callee) && isNodeId(node) {
+        checkTestOnlyCall(*this.ctx, this.sema.decls, *this.interner, node, this.sema.instances.functions.get(callee).decl, this.testBuild, true);
+    }
+}
+
 // The method of a struct that matches the arguments, strictly, and counts as used. A struct type that is not a value of the struct itself (no instance) has none
 f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Symbol name, const Vector<RequestedArg>& args, NodeId node) {
     StructInstanceId id;
@@ -117,6 +132,7 @@ public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& struc
     const QualType unwrapped = removeReferenceWrapper(this.sema.types, structType);
     const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped), node);
     this.ensureVisible(ctor, node);
+    this.ensureNotTestOnly(ctor, node);
     return ctor;
 }
 
@@ -133,6 +149,7 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
     args.pushBack(RequestedArg(toRef(store, unwrapped, true, error), true));
     const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, args, node);
     this.ensureVisible(ctor, node);
+    this.ensureNotTestOnly(ctor, node);
     return ctor;
 }
 

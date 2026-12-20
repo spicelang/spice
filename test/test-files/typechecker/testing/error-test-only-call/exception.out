@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:17:23:
+Test-only function called outside of tests: 'makeCounter' is marked with #[testOnly]. Only tests and other test-only functions may call it
+
+17  Counter counter = makeCounter(3);
+                      ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:18:5:
+Test-only function called outside of tests: 'Counter.reset' is marked with #[testOnly]. Only tests and other test-only functions may call it
+
+18  counter.reset();
+    ^^^^^^^^^^^^^^^

@@ -1,0 +1,20 @@
+type Counter struct {
+    int n
+}
+
+// Only the tests reset a counter
+#[testOnly]
+p Counter.reset() {
+    this.n = 0;
+}
+
+#[testOnly]
+f<Counter> makeCounter(int n) {
+    return Counter{n};
+}
+
+f<int> main() {
+    Counter counter = makeCounter(3);
+    counter.reset();
+    printf("%d\n", counter.n);
+}

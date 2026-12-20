@@ -100,6 +100,7 @@ public type FnCheckContext struct {
     public bool hasTypeMapping // The body is the one of a manifestation of a generic function, or of a method of a manifestation of a generic struct
     public bool isStdFile // The body is in a file of the std, which the escape checks of the capturing lambdas exempt
     public bool isConstMethod // The body of a method with the `const` qualifier: `this` and its fields are not to be modified (a warning for now, issue #1827)
+    public bool isTestCode // The body of a `#[test]` or a `#[testOnly]` function, which may call the test-only functions
     public bool isDtorBody // The body of a destructor of a struct: the scope end of its body cleans up the fields too
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
@@ -130,6 +131,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.hasPrepareSpan = false;
     this.isDtorBody = false;
     this.isConstMethod = false;
+    this.isTestCode = false;
     this.isStdFile = false;
     this.hasTypeMapping = false;
     this.unsupported = false;
@@ -428,6 +430,16 @@ public p FnCheckContext.declareThis(Symbol name, const QualType& thisType) {
  */
 public f<LocalId> FnCheckContext.lookupThisVar() {
     return this.thisLocal;
+}
+
+/**
+ * @return Whether the body is test code: a `#[test]` or `#[testOnly]` function, or a lambda in one
+ */
+public f<bool> FnCheckContext.isInTestCode() {
+    if this.isTestCode {
+        return true;
+    }
+    return this.parent != nil<FnCheckContext*> && this.parent.isInTestCode();
 }
 
 /**

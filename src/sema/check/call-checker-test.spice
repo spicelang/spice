@@ -153,7 +153,7 @@ public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, bool errorRe
     this.init(text.getRaw(), true, hooks, errorReturnTracing, nil<const BuiltinOptions*>);
 }
 
-// The same, with the options that the builtins and the runtime requests ask about (`printsStackTraceOnAbort`, `releaseBuild`)
+// The same, with the options that the builtins, the runtime requests and the test-only check ask about (`printsStackTraceOnAbort`, `releaseBuild`, `testBuild`)
 public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, const BuiltinOptions* options) {
     this.init(text.getRaw(), true, hooks, false, options);
 }
@@ -209,6 +209,7 @@ p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool
     if options != nil<const BuiltinOptions*> {
         this.services.options.printsStackTraceOnAbort = options.printsStackTraceOnAbort;
         this.services.options.releaseBuild = options.releaseBuild;
+        this.services.options.testBuild = options.testBuild;
     }
     IDeclLocations* locationsPtr = &this.locations;
     this.services.locations = locationsPtr;

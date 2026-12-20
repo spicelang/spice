@@ -1,0 +1,40 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/syntax/ast/ast-node";
+
+/**
+ * A `#[testOnly]` function is only for the tests: outside of test builds, only a `#[test]` or `#[testOnly]` function, or a lambda in one, may call it, explicitly
+ * or implicitly (a copy or move constructor). A test build is not checked, because the helpers of the test files call the test-only functions too, and none of
+ * these files is loaded by another build
+ *
+ * @param ctx The context of the body that is checked
+ * @param decls The declarations, for the flags and the name of the callee
+ * @param interner The interner, for the text of the name
+ * @param call The node of the call, or of the expression that calls the function implicitly
+ * @param callee The function that is called
+ * @param testBuild Whether the build loads the test files and runs the tests
+ * @param implicit Whether the compiler calls the function implicitly, e.g. a copy constructor for a by-value argument
+ */
+public p checkTestOnlyCall(FnCheckContext& ctx, const DeclTable& decls, const Interner& interner, NodeId call, DeclId callee, bool testBuild, bool implicit) {
+    const DeclKind kind = decls.get(callee).kind;
+    if kind != DeclKind::FUNCTION && kind != DeclKind::PROCEDURE {
+        return;
+    }
+    const FunctionDecl& function = decls.getFunction(callee);
+    if !function.flags.isTestOnly || testBuild || ctx.isInTestCode() {
+        return;
+    }
+    String name = String(interner.get(decls.get(callee).name));
+    if function.isMethod() {
+        name = String(interner.get(decls.get(function.owner).name)) + "." + name;
+    }
+    const String called = implicit ? String(", but is called implicitly here") : String();
+    ctx.softError(SemanticErrorType::TEST_ONLY_FUNCTION_CALLED, call,
+        "'" + name + "' is marked with #[testOnly]" + called + ". Only tests and other test-only functions may call it");
+}

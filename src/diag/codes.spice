@@ -47,7 +47,7 @@ public f<string> getParserErrorTypePrefix(const ParserErrorType code) {
     }
 }
 
-// Semantic: 135 code(s)
+// Semantic: 136 code(s)
 public type SemanticErrorType enum {
     REFERENCED_UNDEFINED_FUNCTION,
     REFERENCED_UNDEFINED_VARIABLE,
@@ -183,7 +183,8 @@ public type SemanticErrorType enum {
     DTOR_REQUIRED,
     FIELD_NOT_CONSTRUCTED,
     HEAP_MOVE_FROM_GLOBAL,
-    SWITCH_CASE_DUPLICATE
+    SWITCH_CASE_DUPLICATE,
+    TEST_ONLY_FUNCTION_CALLED
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -324,6 +325,7 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::FIELD_NOT_CONSTRUCTED: { return "Struct field not constructed"; }
         case SemanticErrorType::HEAP_MOVE_FROM_GLOBAL: { return "Move of a heap pointer out of a global variable"; }
         case SemanticErrorType::SWITCH_CASE_DUPLICATE: { return "Duplicate case constant in switch statement"; }
+        case SemanticErrorType::TEST_ONLY_FUNCTION_CALLED: { return "Test-only function called outside of tests"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

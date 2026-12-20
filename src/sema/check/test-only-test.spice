@@ -1,0 +1,59 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/builtin-env";
+import "@/sema/check/call-checker-test";
+import "@/sema/resolve/type-resolver";
+
+// Tests of the calls of `#[testOnly]` functions: outside of test builds, only test code may call them
+
+const string TEST_ONLY_SOURCE = "type Counter struct {\n    int n\n}\n\n#[testOnly]\np Counter.reset() {\n    this.n = 0;\n}\n\n#[testOnly]\nf<int> fresh() {\n    return 0;\n}\n\n";
+
+f<String> withTestOnly(const string rest) {
+    return String(TEST_ONLY_SOURCE) + rest;
+}
+
+// A function, a method and a procedure call of other code are errors outside of test builds, each one at its call
+#[test]
+f<bool> testCallsOfOtherCodeAreErrors() {
+    CallRun run = CallRun(withTestOnly("p use() {\n    Counter c = Counter{1};\n    c.reset();\n    int n = fresh();\n}\n"));
+    assert run.reported("'Counter.reset' is marked with #[testOnly]. Only tests and other test-only functions may call it",
+        "'fresh' is marked with #[testOnly]. Only tests and other test-only functions may call it");
+    return true;
+}
+
+// A test, a test-only function and a lambda in a test may call the test-only functions
+#[test]
+f<bool> testCallsOfTestCodeAreAllowed() {
+    const string rest = "#[testOnly]\nf<int> twice() {\n    return fresh() + fresh();\n}\n\n#[test]\nf<bool> testReset() {\n    Counter c = Counter{1};\n    c.reset();\n    p() again = p() {\n        c.reset();\n    };\n    again();\n    return twice() == 0;\n}\n";
+    CallRun run = CallRun(withTestOnly(rest));
+    assert run.isClean();
+    return true;
+}
+
+// A test build loads the test files, whose helpers call the test-only functions too: no call is an error there
+#[test]
+f<bool> testATestBuildAllowsAllCalls() {
+    BuiltinOptions options;
+    options.testBuild = true;
+    CallRun run = CallRun(withTestOnly("p use() {\n    Counter c = Counter{1};\n    c.reset();\n    int n = fresh();\n}\n"), nil<ITypeRuntimeHooks*>, &options);
+    assert run.isClean();
+    return true;
+}
+
+const string COPY_SOURCE = "type Tracked struct {\n    int id\n}\n\n#[testOnly]\np Tracked.ctor(const Tracked& other) {\n    this.id = other.id;\n}\n\np take(Tracked tracked) {}\n\n";
+
+// A by-value argument calls the test-only copy constructor implicitly: an error in other code, fine in a test and in a test build
+#[test]
+f<bool> testImplicitCopiesOfOtherCodeAreErrors() {
+    const string use = "p use() {\n    Tracked tracked = Tracked{1};\n    take(tracked);\n}\n";
+    CallRun program = CallRun(String(COPY_SOURCE) + use);
+    assert program.reported("'Tracked.ctor' is marked with #[testOnly], but is called implicitly here. Only tests and other test-only functions may call it");
+    CallRun test = CallRun(String(COPY_SOURCE) + "#[test]\nf<bool> testTake() {\n    Tracked tracked = Tracked{1};\n    take(tracked);\n    return true;\n}\n");
+    assert test.isClean();
+    BuiltinOptions options;
+    options.testBuild = true;
+    CallRun testBuild = CallRun(String(COPY_SOURCE) + use, nil<ITypeRuntimeHooks*>, &options);
+    assert testBuild.isClean();
+    return true;
+}
