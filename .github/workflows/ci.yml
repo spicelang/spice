@@ -29,6 +29,8 @@ jobs:
           - name: Linux/x86_64
             runs-on: ubuntu-26.04
             platform: linux-x64
+            # The libcurl example in docs/docs/how-to/cpp-interop.md, that the documentation examples check compiles, links against libcurl
+            extra-packages: libcurl4-openssl-dev
           - name: Linux/AArch64
             runs-on: ubuntu-26.04-arm
             platform: linux-aarch64
@@ -43,6 +45,8 @@ jobs:
       - name: Setup Linux toolchain
         id: toolchain
         uses: ./.github/actions/setup-toolchain-linux
+        with:
+          extra-packages: ${{ matrix.extra-packages }}
 
       - name: Setup LLVM
         uses: ./.github/actions/setup-llvm
@@ -61,6 +65,11 @@ jobs:
       - name: Run Test target
         # Builds the compiler with the stage0 compiler, then runs all test cases against it
         run: python test/run-tests.py --build-compiler build/stage0/spice --is-github-actions
+
+      - name: Compile documentation examples
+        # Compiles every complete program in docs/docs with the compiler under test, that the test target built. See the doc-test markers in the docs
+        if: matrix.platform == 'linux-x64'
+        run: python tools/check_doc_examples.py --compiler build/test-tmp/compiler/spice
 
       - name: Bootstrap until fixed point
         if: matrix.platform == 'linux-x64' || env.FULL_BOOTSTRAP == 'true'
