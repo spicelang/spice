@@ -58,6 +58,7 @@ p visitPostOrder(ModuleGraph& graph, ModuleId id, bool skipStd, Vector<bool>& vi
  * The merge of the name registries is pre-order: a module merges all its direct dependencies first (in the order of their names), then the walk
  * continues with the dependencies. Each module is visited once. In a cycle the registry that a step reads may be merged only partially.
  */
+#[testOnly]
 public f<Vector<RegistryMergeStep>> getRegistryMergeOrder(ModuleGraph& graph, ModuleId root) {
     Vector<RegistryMergeStep> steps;
     Vector<bool> visited = Vector<bool>(graph.size(), false);

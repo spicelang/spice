@@ -110,10 +110,12 @@ public p AnalysisTables.ctor() {
 /**
  * Stop the analysis: the tables can only be read from now on
  */
+#[testOnly]
 public p AnalysisTables.freeze() {
     this.frozen = true;
 }
 
+#[testOnly]
 public const f<bool> AnalysisTables.isFrozen() {
     return this.frozen;
 }
@@ -321,6 +323,7 @@ public const f<LifecycleState> Lifecycle.getCurrentState() {
     return this.state;
 }
 
+#[testOnly]
 public const f<string> Lifecycle.getCurrentStateName() {
     switch this.state {
         case LifecycleState::DECLARED: { return "declared"; }
@@ -338,6 +341,7 @@ public const f<bool> Lifecycle.isInitialized() {
     return this.state == LifecycleState::INITIALIZED;
 }
 
+#[testOnly]
 public const f<bool> Lifecycle.isInOwningState() {
     return this.isDeclared() || this.isInitialized();
 }
@@ -381,6 +385,7 @@ public type Capture struct {
     public CapturePassMode mode
 }
 
+#[testOnly]
 public p Capture.ctor() {
     this.name = noSymbol();
     this.accessType = CaptureAccessType::READ_ONLY;
@@ -395,6 +400,7 @@ public p Capture.ctor() {
  * @param name Name of the variable
  * @param capturedType The type of the variable
  */
+#[testOnly]
 public p Capture.ctor(const TypeStore& store, Symbol name, const QualType& capturedType) {
     this.name = name;
     this.accessType = CaptureAccessType::READ_ONLY;
@@ -406,6 +412,7 @@ public p Capture.ctor(const TypeStore& store, Symbol name, const QualType& captu
 /**
  * Set the access type. A write makes the capture a reference, and it never goes back
  */
+#[testOnly]
 public p Capture.setAccessType(CaptureAccessType newAccessType) {
     this.accessType = newAccessType;
     if newAccessType == CaptureAccessType::READ_WRITE {

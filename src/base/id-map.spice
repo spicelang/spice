@@ -51,6 +51,7 @@ public const f<V&> IdMap.get(Id<K> id) {
  * @param id Key
  * @return Value, or an error if there is none
  */
+#[testOnly]
 public f<Result<V>> IdMap.getSafe(Id<K> id) {
     return this.entries.getSafe(id.index);
 }
@@ -60,6 +61,7 @@ public f<Result<V>> IdMap.getSafe(Id<K> id) {
  *
  * @param id Key
  */
+#[testOnly]
 public p IdMap.remove(Id<K> id) {
     this.entries.remove(id.index);
 }
@@ -75,6 +77,7 @@ public const f<bool> IdMap.contains(Id<K> id) {
 /**
  * @return Number of stored entries
  */
+#[testOnly]
 public f<unsigned long> IdMap.getSize() {
     return this.entries.getSize();
 }
@@ -82,6 +85,7 @@ public f<unsigned long> IdMap.getSize() {
 /**
  * @return Whether the map holds no entries
  */
+#[testOnly]
 public const f<bool> IdMap.isEmpty() {
     return this.entries.isEmpty();
 }
@@ -90,6 +94,7 @@ public const f<bool> IdMap.isEmpty() {
  * Remove all entries. Invalidates all references to the stored values. A reference from get() otherwise stays valid, also
  * when other ids are inserted, until its entry is removed
  */
+#[testOnly]
 public p IdMap.clear() {
     this.entries.clear();
 }

@@ -52,6 +52,7 @@ public const f<const String&> ConstPool.getString(StringId id) {
     return this.strings.get(id.index);
 }
 
+#[testOnly]
 public const f<unsigned long> ConstPool.getStringCount() {
     return this.strings.getSize();
 }

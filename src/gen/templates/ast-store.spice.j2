@@ -12,6 +12,7 @@ public type AstStore struct {
 {% endfor %}
 }
 
+#[testOnly]
 public const f<unsigned int> AstStore.getNodeCount() {
     return cast<unsigned int>(this.nodes.size());
 }

@@ -60,6 +60,7 @@ public p OpRuleTable.ctor() {
     addCastRules(this.rules);
 }
 
+#[testOnly]
 public const f<unsigned long> OpRuleTable.getCount() {
     return this.rules.getSize();
 }

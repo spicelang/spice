@@ -99,6 +99,7 @@ public p TokenStream.advance() {
 /**
  * @return Index of the current token within the stream
  */
+#[testOnly]
 public const f<unsigned long> TokenStream.getTokenIndex() {
     return this.curIdx;
 }
@@ -125,6 +126,7 @@ public const f<String> TokenStream.getText(const SourceManager& sourceManager, c
  * @param endIdx Index after the last token
  * @return Concatenated token text
  */
+#[testOnly]
 public const f<String> TokenStream.getTokenText(const SourceManager& sourceManager, unsigned long startIdx, unsigned long endIdx) {
     String text;
     for unsigned long i = startIdx; i < endIdx; i++ {
@@ -144,6 +146,7 @@ public const f<String> TokenStream.getTokenText(const SourceManager& sourceManag
  * @param endIdx Index after the last token
  * @return Source code snippet
  */
+#[testOnly]
 public const f<String> TokenStream.getSourceCode(const SourceManager& sourceManager, unsigned long startIdx, unsigned long endIdx) {
     // Skip trailing comment tokens
     while endIdx > startIdx && isIgnoredTokenType(this.tokens.get(endIdx - 1l).tokenType) {

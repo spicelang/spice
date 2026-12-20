@@ -186,6 +186,7 @@ public const f<const CandidateList*> CandidateIndex.findInOwner(DeclId owner, Sy
 /**
  * @return The number of lists (names in scopes) of the index
  */
+#[testOnly]
 public f<unsigned long> CandidateIndex.getListCount() {
     return this.lists.getSize();
 }

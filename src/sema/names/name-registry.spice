@@ -170,6 +170,7 @@ public f<bool> NameRegistry.isAmbiguous(Symbol name) {
     return pos < this.ambiguous.getSize() && this.ambiguous.get(pos).name == name;
 }
 
+#[testOnly]
 public const f<unsigned long> NameRegistry.size() {
     return this.slots.getSize();
 }

@@ -63,6 +63,7 @@ public const f<String> ManifestReader.getError() {
 /**
  * @return Path of the manifest in error messages
  */
+#[testOnly]
 public const f<String> ManifestReader.getDisplayPath() {
     return this.displayPath;
 }

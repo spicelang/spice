@@ -195,6 +195,7 @@ public const f<Vector<Diagnostic>> DiagnosticEngine.collectWarnings(const Source
  * @param module Module whose findings are collected
  * @return Findings
  */
+#[testOnly]
 public const f<Vector<Diagnostic>> DiagnosticEngine.collectLintFindings(FileId module) {
     Vector<Diagnostic> collected;
     for unsigned long i = 0l; i < this.lintFindings.getSize(); i++ {
@@ -208,6 +209,7 @@ public const f<Vector<Diagnostic>> DiagnosticEngine.collectLintFindings(FileId m
 /**
  * @return Number of lint findings with the severity ERROR in all modules
  */
+#[testOnly]
 public const f<unsigned int> DiagnosticEngine.getLintErrorCount() {
     unsigned int count = 0u;
     for unsigned long i = 0l; i < this.lintFindings.getSize(); i++ {

@@ -49,6 +49,7 @@ public const f<bool> Span.isValid() {
 /**
  * @return Number of bytes of the span
  */
+#[testOnly]
 public const f<unsigned int> Span.length() {
     return this.stop - this.start;
 }
@@ -60,6 +61,7 @@ public const f<unsigned int> Span.length() {
  * @param other Other span
  * @return Before or not
  */
+#[testOnly]
 public const f<bool> Span.isBefore(const Span& other) {
     return this.start < other.start;
 }

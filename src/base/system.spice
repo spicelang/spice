@@ -423,6 +423,7 @@ public p buildPlatformCandidates(const String& osName, const String& archName, c
  * @param candidatePaths Receives all checked candidate paths, with descending priority
  * @return Resolved source file path, or an empty path, if none of the candidates exists
  */
+#[testOnly]
 public f<FilePath> resolvePlatformSpecificSourceFile(const String& osName, const String& archName, const FilePath& basePath, const FilePath& requestingFilePath, Vector<FilePath>& candidatePaths) {
     buildPlatformCandidates(osName, archName, basePath, candidatePaths);
 

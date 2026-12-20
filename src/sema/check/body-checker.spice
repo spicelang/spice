@@ -146,6 +146,7 @@ public p BodyChecker.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
  *
  * @param entry The entry node of the module
  */
+#[testOnly]
 public p BodyChecker.checkModule(NodeId entry) {
     bool first = true;
     bool progress = true;

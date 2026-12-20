@@ -171,6 +171,7 @@ public const f<unsigned long> Interner.getLength(Symbol symbol) {
 /**
  * @return Number of different strings
  */
+#[testOnly]
 public const f<unsigned long> Interner.getSize() {
     return this.strings.size();
 }
