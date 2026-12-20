@@ -1,0 +1,15 @@
+import "source1";
+
+f<int> classify(int x) {
+    // The first use of the imported global declares it in this module, the case label then takes its value
+    const int shifted = x + LIMIT;
+    switch x {
+        case LIMIT: { return 1; }
+        case LIMIT2: { return 2; }
+        default: { return shifted; }
+    }
+}
+
+f<int> main() {
+    printf("%s %d %d %d\n", NAME, classify(5), classify(6), classify(1));
+}
