@@ -122,6 +122,18 @@ public type A struct {
 type Box struct {
     #[core.compiler.manualLifetime]
     String value
+    bool hasValue
+}
+
+p Box.ctor(string value) {
+    this.value = String(value); // Does not destruct the unconstructed old value
+    this.hasValue = true;
+}
+
+p Box.dtor() {
+    if this.hasValue {
+        this.value.dtor();
+    }
 }
 ```
 

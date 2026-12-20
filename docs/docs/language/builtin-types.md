@@ -51,7 +51,7 @@ The `String` builtin type offers the following methods:
 - `bool startsWith(string)`: Checks if the string starts with a substring
 - `bool endsWith(string)`: Checks if the string ends with a substring
 - `void reverse()`: Reverses the value of the string
-- `bool replace(string, string, unsigned long)`: Replaces the first occurrence of a substring with another string, starting from a start index. Returns whether it was found
+- `bool replace(string, string, unsigned long)`: Replaces the first occurrence of a substring with another string, starting from a start index. Returns whether a replacement was made (`false` for a nil needle or replacement)
 - `unsigned long replaceAll(string, string)`: Replaces all occurrences of a substring with another string and returns their number
 - `unsigned long replaceAll(char, char)`: Replaces all occurrences of a subchar with another char and returns their number
 - `String getSubstring(unsigned int, long)`: Returns the substring from start index `x` and length `y`
