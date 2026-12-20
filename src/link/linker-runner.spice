@@ -52,6 +52,7 @@ public p LinkerRunner.ctor(const LinkSettings* settings, LinkRequest* request, c
  *
  * @param threaded Whether to compile on background threads
  */
+#[testOnly]
 public p LinkerRunner.setThreaded(bool threaded) {
     this.additionalSources.threaded = threaded;
 }

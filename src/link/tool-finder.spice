@@ -49,6 +49,7 @@ public p ToolLocator.ctor() {
  * @param searchDirs The directories to search, in order. Each ends with a slash
  * @param searchPath Whether to look the tools up on the PATH behind the directories. Tests search their directory only
  */
+#[testOnly]
 public p ToolLocator.ctor(const Vector<String>& searchDirs, bool searchPath = false) {
     this.searchDirs = searchDirs;
     this.searchPath = searchPath;

@@ -158,6 +158,7 @@ public const f<unsigned long> StageTimers.getTotalStageTime(StageKind stage) {
 /**
  * @return Whether a stage of the front end or the middle end is running
  */
+#[testOnly]
 public f<bool> StageTimers.isRunning() {
     return !this.running.isEmpty();
 }

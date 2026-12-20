@@ -207,6 +207,7 @@ public const f<Vector<ModuleId>&> ModuleGraph.getDependants(ModuleId id) {
 /**
  * The root of the module: the first module on the parent chain that is a main file
  */
+#[testOnly]
 public f<ModuleId> ModuleGraph.getRoot(ModuleId id) {
     ModuleId current = id;
     while !this.modules.get(current).isMainFile {
@@ -277,11 +278,13 @@ f<bool> ModuleGraph.findOsRequiringModuleRec(ModuleId id, Vector<bool>& visited,
  * if the import name existed already and no edge was added, so a dependant can lack the edge. The readiness check of the scheduler therefore
  * keeps asking `dependsOn`, unless it first makes sure that each dependant has an edge (`imports`).
  */
+#[testOnly]
 public f<bool> ModuleGraph.isInSameComponent(ModuleId a, ModuleId b) {
     this.ensureComponents();
     return this.componentOfModule.get(a.index) == this.componentOfModule.get(b.index);
 }
 
+#[testOnly]
 public f<unsigned int> ModuleGraph.getComponentCount() {
     this.ensureComponents();
     return this.componentCount;

@@ -234,6 +234,7 @@ public f<unsigned int> LifetimeTracker.getTempScope(TempId temp) {
 /**
  * @return Whether the temporary is still tracked: nobody took it over
  */
+#[testOnly]
 public f<bool> LifetimeTracker.isTempTracked(TempId temp) {
     assert temp.index < this.temps.getSize();
     return !this.temps.get(cast<unsigned long>(temp.index)).taken;

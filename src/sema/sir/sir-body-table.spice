@@ -66,6 +66,7 @@ public const f<SirBodyId> SirBodyTable.getMainOf(unsigned int moduleIndex) {
     return this.mainBodies.contains(moduleIndex) ? this.mainBodies.get(moduleIndex) : noSirBodyId();
 }
 
+#[testOnly]
 public const f<SirBodyId> SirBodyTable.getMain() {
     return this.mainBody;
 }

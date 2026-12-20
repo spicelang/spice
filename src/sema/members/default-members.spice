@@ -110,6 +110,7 @@ public p DefaultMembers.init(SemaContext* sema, Interner* interner) {
 /**
  * @return The queries over the methods, with the implicit members among them
  */
+#[testOnly]
 public f<MemberQueries&> DefaultMembers.getQueries() {
     return this.queries;
 }

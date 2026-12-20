@@ -100,10 +100,12 @@ public const f<short> ConstValue.asShort() {
 }
 
 // The low byte
+#[testOnly]
 public const f<char> ConstValue.asChar() {
     return cast<char>(cast<int>(this.bits));
 }
 
+#[testOnly]
 public const f<byte> ConstValue.asByte() {
     return cast<byte>(cast<int>(this.bits));
 }

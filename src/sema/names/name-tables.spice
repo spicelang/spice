@@ -102,6 +102,7 @@ public p NameTables.addOwnName(ModuleId module, Symbol name, DeclId decl, DeclKi
  * @return Whether the name resolves to the declaration already. The collector does not use it: the guard that this is the port of never holds there,
  * so the last overload of a name stays in the registry
  */
+#[testOnly]
 public f<bool> NameTables.hasNameTarget(ModuleId module, Symbol name, DeclId decl) {
     NameEntry entry;
     return this.peek(module, name, entry) && entry.decl == decl;

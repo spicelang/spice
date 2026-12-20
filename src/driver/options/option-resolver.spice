@@ -120,6 +120,7 @@ f<bool> OptionResolver.fail(CliErrorType code, const String& message) {
  * @param plan What the driver has to do
  * @return Whether the options are valid
  */
+#[testOnly]
 public f<bool> OptionResolver.resolve(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
     options = raw.options;
     this.finalizeOptions(raw, options, plan);

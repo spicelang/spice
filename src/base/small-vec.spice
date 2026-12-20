@@ -43,10 +43,12 @@ public const f<bool> SmallVec.isEmpty() {
     return this.count == 0u;
 }
 
+#[testOnly]
 public const f<bool> SmallVec.isInline() {
     return this.count <= SMALL_VEC_INLINE_CAPACITY;
 }
 
+#[testOnly]
 public p SmallVec.clear() {
     this.overflow.clear();
     this.count = 0u;

@@ -74,6 +74,7 @@ f<bool> isSubstantiation(const OverloadMatch& match) {
  * @param matches The matches, in the order of the candidates. They are replaced by the best ones
  * @param scores The penalty of each match
  */
+#[testOnly]
 public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned int>& scores) {
     Vector<OverloadMatch> dropped;
     breakOverloadTie(matches, scores, dropped);
