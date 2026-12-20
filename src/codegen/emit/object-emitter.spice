@@ -18,13 +18,6 @@ public type EmitResult struct {
 }
 
 /**
- * @return Whether the emission went through
- */
-public const f<bool> EmitResult.isOk() {
-    return this.error.isEmpty();
-}
-
-/**
  * Turns the module of a compilation into an object file or into assembly text. Every back end (LLVM CodeGen, TPDE, ...) implements it
  */
 public type IObjectEmitter interface {

@@ -90,7 +90,7 @@ public inline const f<string> FilePath.toString() {
  *
  * @return The content of the filepath using the UNIX path separator
  */
-public inline f<string> FilePath.toGenericString() {
+public inline const f<string> FilePath.toGenericString() {
     this.makeGeneric();
     return this.path.getRaw();
 }
@@ -114,7 +114,7 @@ public inline f<string> FilePath.toNativeString() {
  *
  * @return The parent directory of the file or directory
  */
-public inline f<String> FilePath.getFileName() {
+public inline const f<String> FilePath.getFileName() {
     this.makeGeneric();
     return this.path.getSubstring(this.path.rfind(PATH_SEPARATOR_UNIX) + 1);
 }
@@ -130,7 +130,7 @@ public inline f<String> FilePath.getFileName() {
  *
  * @return The parent directory of the file or directory
  */
-public inline f<String> FilePath.getParentDir() {
+public inline const f<String> FilePath.getParentDir() {
     this.makeGeneric();
     const long separatorIdx = this.path.rfind(PATH_SEPARATOR_UNIX);
     // A path without separator has no parent dir, like std::filesystem::path::parent_path() in C++
@@ -149,7 +149,7 @@ public inline f<String> FilePath.getParentDir() {
  *
  * @return The base name of the file
  */
-public inline f<String> FilePath.getBaseName() {
+public inline const f<String> FilePath.getBaseName() {
     this.makeGeneric();
     const unsigned long start = this.path.rfind(PATH_SEPARATOR_UNIX) + 1;
     const unsigned long length = this.path.rfind('.') - start;
@@ -289,7 +289,7 @@ public inline f<FilePath> operator/(const FilePath& lhs, const FilePath& rhs) {
  *
  * @return True if the file or directory exists, false otherwise
  */
-public inline f<bool> FilePath.exists() {
+public inline const f<bool> FilePath.exists() {
     return fileExists(this.path.getRaw());
 }
 
@@ -447,7 +447,7 @@ public const f<FilePath> FilePath.lexicallyRelative(const FilePath& base) {
  *
  * @return The relative path, or an empty path if it could not be determined (e.g. the path is on another drive)
  */
-public f<FilePath> FilePath.relative() {
+public const f<FilePath> FilePath.relative() {
     const FilePath workingDir = FilePath(getCurrentWorkingDir());
     if workingDir.isEmpty() {
         return FilePath();

@@ -60,7 +60,7 @@ public const f<bool> CaptureLayout.hasCaptures() {
 /**
  * @return Whether the captures are one pointer that is passed as it is: a single capture that is a pointer or is captured by reference. It has no struct
  */
-public f<bool> CaptureLayout.isSinglePointer() {
+public const f<bool> CaptureLayout.isSinglePointer() {
     return this.hasCaptures() && this.structType.isPointerTy();
 }
 

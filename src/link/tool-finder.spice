@@ -59,7 +59,7 @@ public p ToolLocator.ctor(const Vector<String>& searchDirs, bool searchPath = fa
  * @param path Receives the path of the first directory with a file of that name, or of the first directory of the PATH
  * @return Whether the tool was found
  */
-public f<bool> ToolLocator.find(string name, String& path) {
+public const f<bool> ToolLocator.find(string name, String& path) {
     foreach const String& dir : this.searchDirs {
         const String candidate = dir + name;
         if fileExists(candidate.getRaw()) {

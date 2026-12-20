@@ -417,7 +417,7 @@ p DeclTable.addByCustomTypeId(unsigned long customTypeId, DeclId id) {
  * @param kind The kind of the declaration that the type names: struct, interface or union. A struct and an interface can have the same name and id
  * @return The declaration of the type, or `noDeclId()` if no declaration of the kind has the id and the name
  */
-public f<DeclId> DeclTable.findByCustomTypeId(unsigned long customTypeId, Symbol name, DeclKind kind) {
+public const f<DeclId> DeclTable.findByCustomTypeId(unsigned long customTypeId, Symbol name, DeclKind kind) {
     if !this.byCustomTypeId.contains(customTypeId) {
         return noDeclId();
     }
@@ -476,13 +476,13 @@ public const f<DeclHeader&> DeclTable.get(DeclId id) {
     return this.headers.get(id.index);
 }
 
-public f<FunctionDecl&> DeclTable.getFunction(DeclId id) {
+public const f<FunctionDecl&> DeclTable.getFunction(DeclId id) {
     const DeclHeader& header = this.headers.get(id.index);
     assert header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE;
     return this.functions[header.slot];
 }
 
-public f<StructDecl&> DeclTable.getStruct(DeclId id) {
+public const f<StructDecl&> DeclTable.getStruct(DeclId id) {
     const DeclHeader& header = this.headers.get(id.index);
     assert header.kind == DeclKind::STRUCT;
     return this.structs[header.slot];
@@ -494,7 +494,7 @@ public f<InterfaceDecl&> DeclTable.getInterface(DeclId id) {
     return this.interfaces[header.slot];
 }
 
-public f<UnionDecl&> DeclTable.getUnion(DeclId id) {
+public const f<UnionDecl&> DeclTable.getUnion(DeclId id) {
     const DeclHeader& header = this.headers.get(id.index);
     assert header.kind == DeclKind::UNION;
     return this.unions[header.slot];
@@ -518,7 +518,7 @@ public f<GlobalVarDecl&> DeclTable.getGlobal(DeclId id) {
     return this.globals[header.slot];
 }
 
-public f<ExtDecl&> DeclTable.getExt(DeclId id) {
+public const f<ExtDecl&> DeclTable.getExt(DeclId id) {
     const DeclHeader& header = this.headers.get(id.index);
     assert header.kind == DeclKind::EXT;
     return this.exts[header.slot];

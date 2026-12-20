@@ -80,7 +80,7 @@ public inline p Optional.set(const T& data) {
  *
  * @return Data value
  */
-public inline f<T&> Optional.get() {
+public inline const f<T&> Optional.get() {
     if !this.present { panic(Error("Optional payload is not present")); }
     return this.data;
 }

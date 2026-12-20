@@ -276,7 +276,7 @@ public f<FunctionInstanceState> AnalysisTables.getFunctionState(FunctionInstance
     return this.functions.get(id.index);
 }
 
-public f<NominalInstanceState> AnalysisTables.getStructState(StructInstanceId id) {
+public const f<NominalInstanceState> AnalysisTables.getStructState(StructInstanceId id) {
     if cast<unsigned long>(id.index) >= this.structs.getSize() {
         return NominalInstanceState();
     }

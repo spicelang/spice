@@ -80,7 +80,7 @@ public f<SirBodyId> SirBodyTable.add(const SirBody& body) {
     return id;
 }
 
-public f<SirBody&> SirBodyTable.get(SirBodyId id) {
+public const f<SirBody&> SirBodyTable.get(SirBodyId id) {
     assert id.index < this.bodies.getSize();
     return this.bodies.get(id.index);
 }

@@ -248,7 +248,7 @@ f<InstanceList&> InstanceTable.getList(DeclId decl) {
  * @param decl A declaration
  * @return The number of instances of the declaration. A declaration that never got an instance has none, and the table does not grow for it
  */
-public f<unsigned long> InstanceTable.getInstanceCount(DeclId decl) {
+public const f<unsigned long> InstanceTable.getInstanceCount(DeclId decl) {
     if cast<unsigned long>(decl.index) >= this.byDecl.getSize() {
         return 0ul;
     }
@@ -260,7 +260,7 @@ public f<unsigned long> InstanceTable.getInstanceCount(DeclId decl) {
  * @param position Position in the creation order
  * @return The index of the instance in the table of the kind of the declaration
  */
-public f<unsigned int> InstanceTable.getInstanceIndex(DeclId decl, unsigned long position) {
+public const f<unsigned int> InstanceTable.getInstanceIndex(DeclId decl, unsigned long position) {
     assert cast<unsigned long>(decl.index) < this.byDecl.getSize();
     return this.byDecl[decl.index].indices.get(position);
 }
@@ -271,7 +271,7 @@ public f<unsigned int> InstanceTable.getInstanceIndex(DeclId decl, unsigned long
  *
  * @param instance An instance of a struct
  */
-public f<const Vector<QualType>&> InstanceTable.getDeclaredInterfaceTypes(const StructInstance& instance) {
+public const f<const Vector<QualType>&> InstanceTable.getDeclaredInterfaceTypes(const StructInstance& instance) {
     const unsigned long count = this.getInstanceCount(instance.decl);
     for unsigned long i = 0ul; i < count; i++ {
         const StructInstance& candidate = this.structs.get(Id<StructInstance>(this.getInstanceIndex(instance.decl, i)));
@@ -406,7 +406,7 @@ public f<UnionInstanceId> InstanceTable.addUnion(DeclId decl, TypeId typeId, con
  * @param out Receives the instance
  * @return Whether the table has an instance for the type
  */
-public f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
+public const f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
     if !this.byType.contains(typeId) {
         if this.structAliases.contains(typeId) {
             out = Id<StructInstance>(this.structAliases.get(typeId));
@@ -428,7 +428,7 @@ public f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
  * @param out Receives the instance
  * @return Whether the table has an interface instance for the type
  */
-public f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& out) {
+public const f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& out) {
     if !this.byType.contains(typeId) {
         if this.interfaceAliases.contains(typeId) {
             out = Id<InterfaceInstance>(this.interfaceAliases.get(typeId));
@@ -449,7 +449,7 @@ public f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& o
  * @param out Receives the instance
  * @return Whether the table has a union instance for the type
  */
-public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
+public const f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
     if !this.byType.contains(typeId) {
         if this.unionAliases.contains(typeId) {
             out = Id<UnionInstance>(this.unionAliases.get(typeId));

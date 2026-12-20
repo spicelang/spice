@@ -14,6 +14,6 @@ spice = ">=0.31.0"
 entry = "main.spice"
 
 [dependencies]
-llvm = "^0.2.2"
+llvm = "^0.2.3"
 manifest = "^0.1.1"
 tpde = "^0.1.2"

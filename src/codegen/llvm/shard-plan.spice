@@ -37,7 +37,7 @@ public p ShardPlan.ctor() {}
  * @param module A module
  * @return The number of shards of the module, 1 if it is not split
  */
-public f<unsigned int> ShardPlan.getShardCount(ModuleId module) {
+public const f<unsigned int> ShardPlan.getShardCount(ModuleId module) {
     const unsigned long index = cast<unsigned long>(module.index);
     return index < this.shardCounts.getSize() ? this.shardCounts.get(index) : 1u;
 }
@@ -46,7 +46,7 @@ public f<unsigned int> ShardPlan.getShardCount(ModuleId module) {
  * @param family The head of a family
  * @return The shard that emits the family
  */
-public f<unsigned int> ShardPlan.getShard(DeclId family) {
+public const f<unsigned int> ShardPlan.getShard(DeclId family) {
     const unsigned long index = cast<unsigned long>(family.index);
     return index < this.familyShards.getSize() ? this.familyShards.get(index) : 0u;
 }

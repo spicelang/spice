@@ -187,7 +187,7 @@ def all_node_files() -> list[str]:
     return [own(f"nodes-{g}") for g in GROUPS]
 
 
-IMPORT_TYPES = {'"@/base/small-vec"': "SmallVec", '"@/source/span"': "Span"}
+IMPORT_TYPES = {'"std/data/vector"': "Vector", '"@/base/small-vec"': "SmallVec", '"@/source/span"': "Span"}
 
 
 def used_imports(imports: list[str], types: list[str]) -> list[str]:

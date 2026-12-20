@@ -19,15 +19,15 @@ public type ReturnABIInfo struct {
     public llvm::Type coercedType // Type, that is returned in registers (only set for COERCED)
 }
 
-public f<bool> ReturnABIInfo.isDirect() {
+public const f<bool> ReturnABIInfo.isDirect() {
     return this.kind == ReturnABIKind::DIRECT;
 }
 
-public f<bool> ReturnABIInfo.isCoerced() {
+public const f<bool> ReturnABIInfo.isCoerced() {
     return this.kind == ReturnABIKind::COERCED;
 }
 
-public f<bool> ReturnABIInfo.isIndirect() {
+public const f<bool> ReturnABIInfo.isIndirect() {
     return this.kind == ReturnABIKind::INDIRECT;
 }
 

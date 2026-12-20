@@ -343,7 +343,7 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
         TemplateBinding binding;
         this.bindAggregateTypes(this.sema.decls.getStruct(structDecl).templateParams, instance.templateTypes, binding);
         const TemplateBinding* bindingPtr = &binding;
-        Vector<ConstId> consts;
+        Vector<ConstId> defaultConsts;
         Vector<DeclId> globals;
         const unsigned long fieldCount = this.sema.decls.getStruct(structDecl).fields.getSize();
         for unsigned long i = 0ul; i < fieldCount; i++ {
@@ -354,10 +354,10 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
                 defaultConst = this.checkFieldDefault(defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), instance.fieldTypes.get(i),
                     defaultGlobal, true, bindingPtr);
             }
-            consts.pushBack(defaultConst);
+            defaultConsts.pushBack(defaultConst);
             globals.pushBack(defaultGlobal);
         }
-        this.sema.instances.structs.get(id).defaultConsts = consts;
+        this.sema.instances.structs.get(id).defaultConsts = defaultConsts;
         this.sema.instances.structs.get(id).defaultGlobals = globals;
         this.sema.instances.structs.get(id).hasOwnDefaults = true;
         this.sema.instances.creatingGeneration = 0u;
@@ -389,7 +389,7 @@ f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
         TemplateBinding binding;
         this.bindAggregateTypes(this.sema.decls.getUnion(unionDecl).templateParams, instance.templateTypes, binding);
         const TemplateBinding* bindingPtr = &binding;
-        Vector<ConstId> consts;
+        Vector<ConstId> defaultConsts;
         const unsigned long fieldCount = this.sema.decls.getUnion(unionDecl).fields.getSize();
         for unsigned long i = 0ul; i < fieldCount; i++ {
             ConstId defaultConst = noConstId();
@@ -399,9 +399,9 @@ f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
                 defaultConst = this.checkFieldDefault(defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), instance.fieldTypes.get(i),
                     defaultGlobal, false, bindingPtr);
             }
-            consts.pushBack(defaultConst);
+            defaultConsts.pushBack(defaultConst);
         }
-        this.sema.instances.unions.get(id).defaultConsts = consts;
+        this.sema.instances.unions.get(id).defaultConsts = defaultConsts;
         this.sema.instances.unions.get(id).hasOwnDefaults = true;
         this.sema.instances.creatingGeneration = 0u;
         checked = true;

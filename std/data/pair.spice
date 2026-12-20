@@ -26,7 +26,7 @@ public inline p Pair.ctor(V1 first, V2 second) {
  *
  * @return Reference to the first value
  */
-public inline f<V1&> Pair.getFirst() {
+public inline const f<V1&> Pair.getFirst() {
     return this.first;
 }
 
@@ -35,7 +35,7 @@ public inline f<V1&> Pair.getFirst() {
  *
  * @return Reference to the second value
  */
-public inline f<V2&> Pair.getSecond() {
+public inline const f<V2&> Pair.getSecond() {
     return this.second;
 }
 
