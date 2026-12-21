@@ -27,11 +27,6 @@ public type IBodyHost interface {
      * @return Whether the instance has a body that can be checked. False reports no diagnostic
      */
     public f<bool> checkInstanceNow(FunctionInstanceId instance);
-
-    /**
-     * @return Whether a hard error was reported by a check so far
-     */
-    public f<bool> hasHardError();
 }
 
 /**
@@ -62,10 +57,12 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
     if this.sema.analysis.functionState(instance).checking {
         return RequireResult::CYCLE;
     }
-    if !this.sema.analysis.functionState(instance).alreadyTypeChecked {
-        if !this.host.checkInstanceNow(instance) || this.host.hasHardError() {
-            return RequireResult::ERROR;
-        }
+    if !this.sema.analysis.functionState(instance).alreadyTypeChecked && !this.host.checkInstanceNow(instance) {
+        return RequireResult::ERROR;
+    }
+    // The outcome of the check of this instance, which is kept: a later request finds it as well
+    if this.sema.analysis.functionState(instance).hardFailed {
+        return RequireResult::ERROR;
     }
     const SirBodyId bodyId = this.sema.instances.functions.get(instance).body;
     if bodyId == noSirBodyId() {

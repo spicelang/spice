@@ -124,7 +124,6 @@ public type CallRun struct {
     TokenStream stream
     NodeId root
     ModuleId module
-    bool hardError
 }
 
 public p CallRun.ctor(const string text) {
@@ -170,7 +169,6 @@ public f<bool> CallRun.checkInstanceNow(FunctionInstanceId instance) {
     BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
         &this.consts, &this.services);
     const bool checked = checker.checkInstanceNow(instance);
-    this.hardError = this.hardError || checker.hardErrorReported;
     return checked;
 }
 
@@ -178,12 +176,7 @@ public f<unsigned long> CallRun.messageCount() {
     return this.sink.messages.getSize();
 }
 
-public f<bool> CallRun.hasHardError() {
-    return this.hardError;
-}
-
 p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool errorReturnTracing, const BuiltinOptions* options, bool checkBodies = true) {
-    this.hardError = false;
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);

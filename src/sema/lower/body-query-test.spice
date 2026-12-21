@@ -34,10 +34,6 @@ f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
     return this.run.checkInstanceNow(instance);
 }
 
-f<bool> RunHost.hasHardError() {
-    return this.run.hasHardError();
-}
-
 const string CALLER_AND_CALLEE = "f<int> callee() {\n    return 1;\n}\n\nf<int> caller() {\n    return callee() + 1;\n}\n";
 
 // An instance that the passes did not check is checked by the request, and only that one
@@ -112,5 +108,20 @@ f<bool> testRequireOfABodyWithAnErrorIsAnError() {
     const unsigned long messages = run.messageCount();
     assert messages > 0ul;
     assert query.require(broken) == RequireResult::ERROR && run.messageCount() == messages;
+    return true;
+}
+
+// An error of another body does not make a clean body an error, in the first request and in the next ones
+#[test]
+f<bool> testRequireOfACleanBodyIgnoresErrorsOfOtherBodies() {
+    CallRun run = CallRun(String("f<int> broken() {\n    return missing;\n}\n\nf<int> clean() {\n    return 1;\n}\n"), false, false);
+    const FunctionInstanceId broken = findFunction(run, "broken");
+    const FunctionInstanceId clean = findFunction(run, "clean");
+    RunHost runHost = RunHost(&run);
+    IBodyHost* host = &runHost;
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    assert query.require(broken) == RequireResult::ERROR;
+    assert query.require(clean) == RequireResult::READY;
+    assert query.require(clean) == RequireResult::READY;
     return true;
 }

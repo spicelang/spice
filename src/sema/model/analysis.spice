@@ -21,6 +21,7 @@ import "@/syntax/ast/ast-node";
 public type FunctionInstanceState struct {
     public bool used
     public bool alreadyTypeChecked
+    public bool hardFailed // The check of the body reported a hard error (`BodyQuery` reports the instance as an error, whenever it is required)
     public bool checking // The body is being checked right now, further up the call chain (`BodyQuery` reports a request for it as a cycle)
     public bool isNewlyInserted // Created during the current round of the instantiation, so it is not a candidate yet (`matchFunction` skips it)
 }
@@ -28,6 +29,7 @@ public type FunctionInstanceState struct {
 public p FunctionInstanceState.ctor() {
     this.used = false;
     this.alreadyTypeChecked = false;
+    this.hardFailed = false;
     this.checking = false;
     this.isNewlyInserted = false;
 }

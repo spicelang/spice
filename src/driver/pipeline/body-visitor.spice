@@ -104,13 +104,6 @@ public f<bool> BodyVisitor.checkInstanceNow(FunctionInstanceId instance) {
 }
 
 /**
- * @inheritDoc
- */
-public f<bool> BodyVisitor.hasHardError() {
-    return this.hardError;
-}
-
-/**
  * A variable that stayed `dyn` ends the compilation at its declaration
  */
 public f<bool> BodyVisitor.ensureInferred(ModuleId module) {
