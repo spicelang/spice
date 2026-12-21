@@ -17,7 +17,7 @@
 
 ## Implementation steps
 
-- [ ] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
+- [x] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [ ] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`
 - [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`)

@@ -1,0 +1,123 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/consteval/const-memory";
+
+// Tests of the abstract memory of the compile-time interpreter: every access that is undefined behavior at runtime is an error result.
+
+#[test]
+f<bool> testMemoryRoundTripsIntegers() {
+    ConstMemory memory;
+    ConstPointer pointer;
+    assert memory.allocate(AllocKind::STACK, 16ul, pointer) == MemResult::OK;
+    assert memory.writeInt(pointer, 4ul, 0xDEADBEEFul) == MemResult::OK;
+    assert memory.writeInt(pointer.advance(8ul), 8ul, 0x0102030405060708ul) == MemResult::OK;
+    unsigned long value = 0ul;
+    assert memory.readInt(pointer, 4ul, value) == MemResult::OK && value == 0xDEADBEEFul;
+    assert memory.readInt(pointer.advance(8ul), 8ul, value) == MemResult::OK && value == 0x0102030405060708ul;
+    // Little endian: the lowest byte is first
+    assert memory.readInt(pointer, 1ul, value) == MemResult::OK && value == 0xEFul;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryRejectsTheNullPointer() {
+    ConstMemory memory;
+    unsigned long value = 0ul;
+    assert memory.readInt(ConstPointer(), 4ul, value) == MemResult::NULL_DEREF;
+    assert memory.writeInt(ConstPointer(), 4ul, 1ul) == MemResult::NULL_DEREF;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryChecksBounds() {
+    ConstMemory memory;
+    ConstPointer pointer;
+    assert memory.allocate(AllocKind::STACK, 8ul, pointer) == MemResult::OK;
+    assert memory.writeInt(pointer.advance(4ul), 8ul, 1ul) == MemResult::OUT_OF_BOUNDS;
+    assert memory.writeInt(pointer.advance(9ul), 1ul, 1ul) == MemResult::OUT_OF_BOUNDS;
+    // An offset that overflows the address arithmetic is out of bounds, too
+    assert memory.writeInt(pointer.advance(0xFFFFFFFFFFFFFFFFul), 2ul, 1ul) == MemResult::OUT_OF_BOUNDS;
+    // An allocation that does not exist
+    assert memory.writeInt(ConstPointer(7u, 0ul), 1ul, 1ul) == MemResult::OUT_OF_BOUNDS;
+    assert memory.writeInt(pointer.advance(7ul), 1ul, 1ul) == MemResult::OK;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryRejectsReadsOfUnwrittenBytes() {
+    ConstMemory memory;
+    ConstPointer pointer;
+    assert memory.allocate(AllocKind::STACK, 8ul, pointer) == MemResult::OK;
+    assert memory.writeInt(pointer, 2ul, 7ul) == MemResult::OK;
+    unsigned long value = 0ul;
+    assert memory.readInt(pointer, 2ul, value) == MemResult::OK;
+    assert memory.readInt(pointer, 3ul, value) == MemResult::UNINITIALIZED;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryHeapFree() {
+    ConstMemory memory;
+    ConstPointer pointer;
+    assert memory.allocate(AllocKind::HEAP, 8ul, pointer) == MemResult::OK;
+    assert memory.writeInt(pointer, 8ul, 5ul) == MemResult::OK;
+    assert memory.free(pointer.advance(1ul)) == MemResult::INVALID_FREE;
+    assert memory.free(pointer) == MemResult::OK;
+    unsigned long value = 0ul;
+    assert memory.readInt(pointer, 8ul, value) == MemResult::USE_AFTER_FREE;
+    assert memory.writeInt(pointer, 8ul, 1ul) == MemResult::USE_AFTER_FREE;
+    assert memory.free(pointer) == MemResult::INVALID_FREE;
+    // free(nil) does nothing
+    assert memory.free(ConstPointer()) == MemResult::OK;
+    // Only heap memory is freed
+    ConstPointer local;
+    assert memory.allocate(AllocKind::STACK, 4ul, local) == MemResult::OK;
+    assert memory.free(local) == MemResult::INVALID_FREE;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryStaticAndStringAreReadOnly() {
+    ConstMemory memory;
+    ConstPointer text;
+    assert memory.allocate(AllocKind::STRING, 4ul, text) == MemResult::OK;
+    assert memory.writeInt(text, 1ul, 65ul) == MemResult::READ_ONLY;
+    ConstPointer data;
+    assert memory.allocate(AllocKind::STATIC, 4ul, data) == MemResult::OK;
+    assert memory.fill(data, cast<byte>(0), 4ul) == MemResult::READ_ONLY;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryFillAndCopy() {
+    ConstMemory memory;
+    ConstPointer pointer;
+    assert memory.allocate(AllocKind::HEAP, 16ul, pointer) == MemResult::OK;
+    assert memory.fill(pointer, cast<byte>(7), 8ul) == MemResult::OK;
+    assert memory.copy(pointer.advance(8ul), pointer, 8ul) == MemResult::OK;
+    unsigned long value = 0ul;
+    assert memory.readInt(pointer.advance(8ul), 8ul, value) == MemResult::OK && value == 0x0707070707070707ul;
+    // The source is read before the target is written, so overlapping ranges work like memmove
+    assert memory.writeInt(pointer, 4ul, 0x04030201ul) == MemResult::OK;
+    assert memory.copy(pointer.advance(1ul), pointer, 4ul) == MemResult::OK;
+    assert memory.readInt(pointer, 5ul, value) == MemResult::OK && value == 0x0403020101ul;
+    // A copy of unwritten bytes fails
+    ConstPointer fresh;
+    assert memory.allocate(AllocKind::STACK, 4ul, fresh) == MemResult::OK;
+    assert memory.copy(pointer, fresh, 4ul) == MemResult::UNINITIALIZED;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryLimitCountsLiveBytes() {
+    ConstMemory memory = ConstMemory(100ul);
+    ConstPointer first;
+    ConstPointer second;
+    assert memory.allocate(AllocKind::HEAP, 60ul, first) == MemResult::OK;
+    assert memory.allocate(AllocKind::HEAP, 60ul, second) == MemResult::LIMIT;
+    assert memory.free(first) == MemResult::OK && memory.getLiveBytes() == 0ul;
+    assert memory.allocate(AllocKind::HEAP, 100ul, second) == MemResult::OK;
+    assert memory.allocate(AllocKind::HEAP, 0xFFFFFFFFFFFFFFFFul, first) == MemResult::LIMIT;
+    return true;
+}
