@@ -287,7 +287,7 @@ jobs:
 
       - name: Install the Bencher CLI
         if: steps.config.outputs.configured == 'true'
-        uses: bencherdev/bencher@c1af422ce465c0caec8070ec00e1966ba24c0ef1 # v0.6.19
+        uses: bencherdev/bencher@84810886803c29ed27b62832b4846f1f3a09fcdd # v0.6.20
 
       - name: Upload results
         if: steps.config.outputs.configured == 'true'
