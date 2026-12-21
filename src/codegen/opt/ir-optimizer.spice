@@ -74,8 +74,8 @@ p addSanitizerPasses(Vector<String>& pipeline, TargetSanitizer sanitizer) {
 
 /**
  * The passes of a pipeline, in the order they run. The default pipeline is followed by the sanitizer and the coverage pass, the pre-link pipeline stands alone and the post-link
- * pipeline is followed by the sanitizer pass. The thin pre-link pipeline is followed by the sanitizer pass as well, because the pipeline after the import runs inside the ThinLTO
- * code generator, which has no sanitizer pass
+ * pipeline is followed by the sanitizer pass. The thin pre-link pipeline is preceded by the sanitizer pass, because the pipeline after the import runs inside the ThinLTO
+ * code generator, which has no sanitizer pass. The pre-link pipeline then assigns the GUIDs of the globals that the sanitizer adds
  *
  * @param stage Stage of the optimization
  * @param level Opt level
@@ -91,12 +91,9 @@ public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, 
             pipeline.pushBack("lto-pre-link<" + levelName + ">");
         }
         case PipelineStage::THIN_PRE_LINK: {
-            pipeline.pushBack("thinlto-pre-link<" + levelName + ">");
+            // The sanitizer goes first. The pre-link pipeline assigns the GUIDs that the module summary needs to every global of the module, so one that the sanitizer pass adds afterwards (e.g. `asan.module_ctor`) has none
             addSanitizerPasses(pipeline, sanitizer);
-            // The pre-link pipeline assigns the GUIDs of the globals, which the module summary needs. A sanitizer pass adds globals afterwards, so they are assigned again
-            if sanitizer != TargetSanitizer::NONE {
-                pipeline.pushBack(String("assign-guid"));
-            }
+            pipeline.pushBack("thinlto-pre-link<" + levelName + ">");
         }
         case PipelineStage::POST_LINK: {
             pipeline.pushBack("lto<" + levelName + ">");
