@@ -1,0 +1,13 @@
+  copy ctor
+assign from vector front:
+  operator=
+assign from a function that returns a reference:
+  operator=
+assign from a reference variable:
+  operator=
+end:
+All assertions passed!
+  dtor
+  dtor
+  dtor
+  dtor

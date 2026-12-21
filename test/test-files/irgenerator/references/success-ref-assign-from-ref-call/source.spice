@@ -1,0 +1,74 @@
+import "std/data/vector";
+
+// Assigning the result of a call that returns a reference to a struct through a reference must run the overloaded
+// `operator=` of the struct, like assigning a variable does. It used to copy-construct over the referent instead, so the
+// old value of the referent was never destructed (a leak for a struct that owns heap memory, e.g. String).
+
+public type Noisy struct {
+    int value
+}
+public p Noisy.ctor(int value) {
+    this.value = value;
+}
+public p Noisy.ctor(const Noisy& other) {
+    this.value = other.value;
+    printf("  copy ctor\n");
+}
+public p Noisy.dtor() {
+    printf("  dtor\n");
+}
+public p operator=(Noisy& this, const Noisy& other) {
+    this.value = other.value;
+    printf("  operator=\n");
+}
+
+f<Noisy&> firstOf(Vector<Noisy>& items) {
+    return items.front();
+}
+
+p assignFromFront(Noisy& target, Vector<Noisy>& items) {
+    target = items.front();
+}
+
+p assignFromCall(Noisy& target, Vector<Noisy>& items) {
+    target = firstOf(items);
+}
+
+p assignFromRefVariable(Noisy& target, Noisy& source) {
+    target = source;
+}
+
+// The old value of the String must be freed by the assignment, which the leak sanitizer checks
+p assignString(String& target, Vector<String>& items) {
+    target = items.front();
+}
+
+f<int> main() {
+    Vector<Noisy> items;
+    items.pushBack(Noisy(7));
+    Noisy target = Noisy(1);
+
+    printf("assign from vector front:\n");
+    assignFromFront(target, items);
+    assert target.value == 7;
+
+    printf("assign from a function that returns a reference:\n");
+    target.value = 2;
+    assignFromCall(target, items);
+    assert target.value == 7;
+
+    printf("assign from a reference variable:\n");
+    Noisy other = Noisy(9);
+    assignFromRefVariable(target, other);
+    assert target.value == 9;
+
+    Vector<String> strings;
+    strings.pushBack(String("first value"));
+    String text = String("a rather long old value");
+    assignString(text, strings);
+    assignString(text, strings);
+    assert text == "first value";
+
+    printf("end:\n");
+    printf("All assertions passed!\n");
+}
