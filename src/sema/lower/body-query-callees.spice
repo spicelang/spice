@@ -1,0 +1,38 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/evaluator";
+import "@/sema/lower/body-query";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+
+/**
+ * The bodies of the callees for the interpreter: each one is required through the demand-driven check of the bodies, so a callee that no module round reached yet
+ * is checked, lowered and drop-elaborated when the evaluation calls it
+ */
+public type BodyQueryCallees struct : ICalleeBodies {
+    BodyQuery* query
+    SirBodyTable* bodies
+    SemaContext* sema
+}
+
+public p BodyQueryCallees.ctor(BodyQuery* query, SirBodyTable* bodies, SemaContext* sema) {
+    this.query = query;
+    this.bodies = bodies;
+    this.sema = sema;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<BodyAvailability> BodyQueryCallees.require(FunctionInstanceId instance, SirBody*& body) {
+    switch this.query.require(instance) {
+        case RequireResult::READY: {
+            body = &this.bodies.get(this.sema.instances.functions.get(instance).body);
+            return BodyAvailability::READY;
+        }
+        case RequireResult::CYCLE: { return BodyAvailability::CYCLE; }
+        default: { return BodyAvailability::ERROR; }
+    }
+}

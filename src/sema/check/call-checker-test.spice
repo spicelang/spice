@@ -115,9 +115,9 @@ public type CallRun struct {
     AstStore store
     public SemaContext sema
     FakeFileSystem fs
-    OpRuleTable ops
+    public OpRuleTable ops
     public SirBodyTable bodies
-    ConstPool consts
+    public ConstPool consts
     CallServices services
     CallLocations locations
     FileId file

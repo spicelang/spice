@@ -93,7 +93,7 @@ def sema_imports(name: str) -> set[str]:
         return lower | {"sema/types", "sema/model"}
     tier = SEMA_TIER[name]
     allowed = lower | {f"sema/{other}" for other, t in SEMA_TIER.items() if t <= tier}
-    if tier >= SEMA_TIER["check"]:  # sir is used from check onwards
+    if tier >= SEMA_TIER["check"] or name == "consteval":  # sir is used from check onwards, and by the interpreter of consteval
         allowed.add("sema/sir")
     return allowed
 

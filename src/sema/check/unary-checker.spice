@@ -13,6 +13,7 @@ import "@/sema/check/op-checker";
 import "@/sema/check/op-overload";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-fold";
+import "@/sema/consteval/fold-types";
 import "@/sema/model/body-ids";
 import "@/sema/ops/op-check";
 import "@/sema/model/ops-enums";
