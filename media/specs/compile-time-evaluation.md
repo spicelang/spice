@@ -18,7 +18,7 @@
 ## Implementation steps
 
 - [x] Prerequisite 1 (separate task): correct the operator fold
-- [ ] Prerequisite 2 (separate task): fold the reads of `const` globals
+- [x] Prerequisite 2 (separate task): fold the reads of `const` globals
 - [ ] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [ ] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`

@@ -375,7 +375,39 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
+    this.foldConstGlobal(entry.decl, globalType, expr);
     return expr;
+}
+
+/**
+ * A read of a `const` global whose value is known folds to a constant: the `if` on it is a compile-time `if` and the operators fold it. The node stays the place of the
+ * global, so `&X`, a reference to it and a method call on it still have it. The code generation reads its value from the initializer instead of loading it
+ *
+ * @param global The global variable
+ * @param globalType The type of the global
+ * @param expr The checked reference. Gets the constant
+ */
+p AtomicChecker.foldConstGlobal(DeclId global, const QualType& globalType, TypedExpr& expr) {
+    if !globalType.quals.isConst() || !this.sema.resolved.hasGlobalInit(global) {
+        return;
+    }
+    const TypeKind kind = getKind(*this.ctx.types, getBase(*this.ctx.types, globalType).id);
+    const GlobalInit& init = this.sema.resolved.getGlobalInit(global);
+    if kind == TypeKind::STRING {
+        if init.value.kind != ConstKind::STRING {
+            return;
+        }
+        expr.constant = this.ctx.consts.add(makeConstString(this.ctx.consts.addString(init.text)));
+        expr.isConstant = true;
+        return;
+    }
+    const bool isFoldable = kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE || kind == TypeKind::CHAR ||
+        kind == TypeKind::BOOL || kind == TypeKind::DOUBLE;
+    if !isFoldable {
+        return;
+    }
+    expr.constant = this.ctx.consts.add(init.value);
+    expr.isConstant = true;
 }
 
 /**

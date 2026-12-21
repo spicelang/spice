@@ -1,0 +1,3 @@
+public const bool VERBOSE = false;
+public const bool ENABLED = true;
+public int CALLS = 0;

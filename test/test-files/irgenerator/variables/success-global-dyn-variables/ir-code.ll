@@ -18,11 +18,9 @@ define noundef i32 @main() #0 {
   %3 = load i32, ptr @INFERRED_INT, align 4
   %4 = load double, ptr @INFERRED_DOUBLE, align 8
   %5 = load ptr, ptr @INFERRED_STRING, align 8
-  %6 = load i1, ptr @INFERRED_CONST_BOOL, align 1
-  %7 = zext i1 %6 to i32
-  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %3, double noundef %4, ptr noundef %5, i32 noundef %7)
-  %9 = load i32, ptr @EXPORTED_INFERRED_INT, align 4
-  %10 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %9)
+  %6 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %3, double noundef %4, ptr noundef %5, i32 noundef 1)
+  %7 = load i32, ptr @EXPORTED_INFERRED_INT, align 4
+  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %7)
   ret i32 0
 }
 
