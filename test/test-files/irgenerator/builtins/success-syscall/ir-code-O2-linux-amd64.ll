@@ -4,7 +4,7 @@ source_filename = "source.spice"
 @anon.string.0 = private unnamed_addr constant [15 x i8] c"Hello syscall!\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind uwtable
-define noundef i32 @main() local_unnamed_addr #0 {
+define dso_local noundef i32 @main() local_unnamed_addr #0 {
   %1 = tail call i64 @_Z12getRawLengthPKc(ptr nonnull @anon.string.0) #1
   %2 = tail call i64 asm sideeffect "syscall\0A", "={rax},0,{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}"(i64 1, i64 1, i64 ptrtoint (ptr @anon.string.0 to i64), i64 %1) #1
   ret i32 0

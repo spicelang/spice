@@ -9,9 +9,9 @@ source_filename = "source.spice"
 @COUNTER = internal global i32 1
 @printf.str.0 = private unnamed_addr constant [8 x i8] c"ref %d\0A\00", align 4
 @printf.str.1 = private unnamed_addr constant [9 x i8] c"fast %s\0A\00", align 4
-@anon.string.1 = private unnamed_addr constant [6 x i8] c"spice\00", align 4
 @printf.str.2 = private unnamed_addr constant [10 x i8] c"limit %d\0A\00", align 4
 @printf.str.3 = private unnamed_addr constant [20 x i8] c"ptr %d, mutable %d\0A\00", align 4
+@printf.str.4 = private unnamed_addr constant [12 x i8] c"same %d %d\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
 define internal void @_Z4showRKi(ptr noundef nonnull align 4 dereferenceable(4) %0) #0 {
@@ -27,9 +27,10 @@ define internal void @_Z4showRKi(ptr noundef nonnull align 4 dereferenceable(4) 
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #2 {
+define dso_local noundef i32 @main() #2 {
   %ptr = alloca ptr, align 8
-  %1 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, ptr noundef @anon.string.1)
+  %namePtr = alloca ptr, align 8
+  %1 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, ptr noundef @anon.string.0)
   br i1 true, label %land.1.L18C8, label %land.exit.L18C8
 
 land.1.L18C8:                                     ; preds = %0
@@ -53,6 +54,12 @@ if.exit.L18:                                      ; preds = %if.then.L18, %land.
   %7 = load i32, ptr @COUNTER, align 4
   %8 = add i32 %7, 5
   %9 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %6, i32 noundef %8)
+  store ptr @NAME, ptr %namePtr, align 8
+  %10 = load ptr, ptr %namePtr, align 8
+  %11 = load ptr, ptr %10, align 8
+  %12 = icmp eq ptr @anon.string.0, %11
+  %13 = zext i1 %12 to i32
+  %14 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef 1, i32 noundef %13)
   ret i32 0
 }
 

@@ -278,7 +278,12 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
         const GlobalInit& init = resolved.getGlobalInit(node.global);
         const bool isFolded = valueKind == TypeKind::INT || valueKind == TypeKind::SHORT || valueKind == TypeKind::LONG || valueKind == TypeKind::BYTE ||
             valueKind == TypeKind::CHAR || valueKind == TypeKind::BOOL || valueKind == TypeKind::DOUBLE || valueKind == TypeKind::STRING;
-        if isFolded {
+        if isFolded && valueKind == TypeKind::STRING {
+            // The stored pointer of the global, so the string data keeps its identity. A global of another module has no initializer here: it is loaded
+            if this.fnCtx.unit.hasGlobalInitializer(node.global) {
+                res.value = this.fnCtx.unit.getGlobalInitializer(node.global);
+            }
+        } else if isFolded {
             res.value = emitConstValue(*this.fnCtx.unit, *this.fnCtx.store, node.header.valueType, init.value, init.text, this.fnCtx.getLine(node.header.span));
         }
     }

@@ -22,5 +22,10 @@ f<int> main() {
     const int* ptr = &LIMIT;
     show(LIMIT);
     printf("ptr %d, mutable %d\n", *ptr, COUNTER + LIMIT);
+    // The pointer of a string constant is no compile-time value, and its identity stays
+    unsafe {
+        const string* namePtr = &NAME;
+        printf("same %d %d\n", cast<char*>(NAME) == cast<char*>(NAME), cast<char*>(NAME) == cast<char*>(*namePtr));
+    }
     return DEBUG ? 1 : 0;
 }

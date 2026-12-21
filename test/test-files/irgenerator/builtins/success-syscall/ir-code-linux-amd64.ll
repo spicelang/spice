@@ -5,7 +5,7 @@ source_filename = "source.spice"
 @SYSCALL_WRITE = external global i16
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #0 {
+define dso_local noundef i32 @main() #0 {
   %str = alloca ptr, align 8
   store ptr @anon.string.0, ptr %str, align 8
   %1 = load ptr, ptr %str, align 8

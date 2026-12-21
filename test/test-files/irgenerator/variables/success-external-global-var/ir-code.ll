@@ -3,11 +3,11 @@ source_filename = "source.spice"
 
 @printf.str.0 = private unnamed_addr constant [16 x i8] c"Global var: %s\0A\00", align 4
 @GLOBAL = external global ptr
-@anon.string.0 = private unnamed_addr constant [15 x i8] c"This is a test\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #0 {
-  %1 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, ptr noundef @anon.string.0)
+define dso_local noundef i32 @main() #0 {
+  %1 = load ptr, ptr @GLOBAL, align 8
+  %2 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, ptr noundef %1)
   ret i32 0
 }
 
