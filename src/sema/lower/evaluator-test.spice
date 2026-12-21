@@ -558,3 +558,34 @@ f<bool> testEvaluatorBuildsObjectsOnTheHeapWithConstructors() {
     assert live == 0ul;
     return true;
 }
+
+#[test]
+f<bool> testEvaluatorUsesReferencesThatOverloadsReturn() {
+    const string source = "type Row struct {\n    int a\n    int b\n}\n\nf<int&> operator[](Row& row, int index) {\n    return index == 0 ? row.a : row.b;\n}\n\nf<int> run() {\n    Row row = Row{1, 2};\n    row[1] = 40;\n    int& second = row[1];\n    second += 2;\n    return row[0] * 100 + row[1];\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 142;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReadsOperandsAfterTheyWereVisited() {
+    const string source = "type Box struct {\n    int value\n}\n\nf<int> operator+(const Box& left, const Box& right) {\n    return left.value + right.value;\n}\n\nf<Box> change(Box& box) {\n    box.value = 10;\n    return Box{5};\n}\n\nf<int> run() {\n    Box box = Box{1};\n    return box + change(box);\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    // The left operand is read after the call of `change`
+    assert value.asInt() == 15;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorYieldsTrueForProcedureOverloads() {
+    const string source = "type Total struct {\n    int sum\n}\n\np operator+=(Total& total, int amount) {\n    total.sum += amount;\n}\n\nf<int> run() {\n    Total total = Total{1};\n    const bool ok = (total += 41);\n    return ok ? total.sum : -1;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 42;
+    return true;
+}

@@ -399,8 +399,8 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
     if !this.step(header.span) {
         return false;
     }
-    // The value of an expression of a reference type is the value of its referent
-    if this.isReferenceType(header.valueType) {
+    // The value of an expression of a reference type is the value of its referent. An assignment to a reference stores through it
+    if this.isReferenceType(header.valueType) && store.getKind(id) != SirKind::ASSIGN {
         ConstPointer target;
         return this.evalRefTarget(frame, id, target) && this.readScalar(target, header.valueType, header.span, out);
     }
@@ -517,6 +517,18 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             }
             ConstValue pointer;
             if !this.evalCallWith(frame, id, ConstPointer(), pointer) {
+                return false;
+            }
+            out = decodePointer(pointer.bits);
+            return true;
+        }
+        case SirKind::OP_OVERLOAD_CALL: {
+            // An overloaded operator that returns a reference (the subscript) gives the address of its referent
+            if !this.isReferenceType(header.valueType) {
+                return this.unsupported(SirKind::OP_OVERLOAD_CALL, header.span);
+            }
+            ConstValue pointer;
+            if !this.evalOverloadCall(frame, id, ConstPointer(), pointer) {
                 return false;
             }
             out = decodePointer(pointer.bits);
@@ -1107,7 +1119,9 @@ f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest)
     return ok;
 }
 
-// A call of an overloaded operator: the operands are the arguments, in the way that the parameters take them
+// A call of an overloaded operator: the operands are the arguments, in the way that the parameters take them. A value that an operand names (a variable, a field,
+// an element) is read after all operands were visited, like the code generation does, so a later operand can change it. The operands of the subscript are
+// visited and resolved one by one
 f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& dest, ConstValue& out) {
     const OpOverloadCallNode& node = frame.body.store.getOpOverloadCall(id);
     const FunctionInstance& function = this.env.functions.get(node.fnInstance);
@@ -1115,13 +1129,23 @@ f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& d
         return this.unsupported(SirKind::OP_OVERLOAD_CALL, node.header.span);
     }
     Vector<ConstPointer> args;
+    Vector<ConstPointer> sources; // The place that a by-value operand reads, null if the slot holds the value already
     for unsigned long i = 0ul; i < function.paramTypes.getSize(); i++ {
         args.pushBack(ConstPointer());
+        sources.pushBack(ConstPointer());
     }
     bool ok = true;
     for unsigned int step = 0u; step < node.operands.count && ok; step++ {
         const unsigned int index = node.rhsFirst ? node.operands.count - 1u - step : step;
-        const SirId operand = frame.body.store.getChild(node.operands, index);
+        SirId operand = frame.body.store.getChild(node.operands, index);
+        if frame.body.store.getKind(operand) == SirKind::ARG {
+            // The copy that a by-value parameter owns is made by the copy constructor of the argument, which is not evaluated yet
+            if isFunctionInstanceId(frame.body.store.getArg(operand).ctorFn) {
+                ok = this.unsupported(SirKind::ARG, node.header.span);
+                break;
+            }
+            operand = frame.body.store.getArg(operand).expr;
+        }
         const QualType paramType = function.paramTypes.get(index);
         ConstPointer slot;
         unsigned long size = 0ul;
@@ -1133,14 +1157,39 @@ f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& d
         if this.isReferenceType(paramType) {
             ConstPointer target;
             ok = this.bindReference(frame, operand, this.valueTypeOf(paramType), node.header.span, target) && this.storePointer(slot, target, node.header.span);
+        } else if node.visitsFirst && this.isValuePlace(frame, operand) {
+            ok = this.evalRefTarget(frame, operand, sources[index]);
         } else {
             ok = this.evalInto(frame, operand, slot);
         }
     }
+    for unsigned long i = 0ul; i < args.getSize() && ok; i++ {
+        if !sources.get(i).isNull() {
+            unsigned long size = 0ul;
+            ok = this.getSize(function.paramTypes.get(i), node.header.span, size);
+            if ok {
+                const MemResult copied = this.memory.transfer(args.get(i), sources.get(i), size);
+                ok = copied == MemResult::OK || this.failMemory(copied, node.header.span);
+            }
+        }
+    }
     ok = ok && this.call(node.fnInstance, args, dest, out, node.header.span);
+    // A procedure yields true
+    if ok && !isTypeId(function.returnType.id) {
+        out = makeConstBool(true);
+    }
     this.releaseAll(args);
     return ok;
-} f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
+}
+
+// Whether the expression names a value that lives in memory, which a later node can change: a variable, a field, an element, a dereference or a reference that a call returns
+f<bool> Evaluator.isValuePlace(Frame& frame, SirId expr) {
+    const SirKind kind = frame.body.store.getKind(expr);
+    return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF ||
+        ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL) && this.isReferenceType(this.typeOf(frame, expr)));
+}
+
+f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = frame.body.store.getChild(cleanups, i);
         switch frame.body.store.getKind(cleanup) {
@@ -1467,10 +1516,7 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
  * value is built in a temporary that lives as long as the frame (a `const` reference to a literal)
  */
 f<bool> Evaluator.bindReference(Frame& frame, SirId expr, const QualType& referent, const Span& span, ConstPointer& target) {
-    const SirKind kind = frame.body.store.getKind(expr);
-    const bool isPlace = kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF ||
-        ((kind == SirKind::CALL || kind == SirKind::TERNARY) && this.isReferenceType(this.typeOf(frame, expr)));
-    if isPlace {
+    if this.isValuePlace(frame, expr) {
         return this.evalRefTarget(frame, expr, target);
     }
     unsigned long size = 0ul;
