@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
@@ -15,6 +16,7 @@ import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/ops-rules";
 import "@/sema/model/ops-enums";
+import "@/sema/model/resolved";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-op";
@@ -100,6 +102,7 @@ public type EvalEnv struct {
     public ITargetLayout* layout
     public IAggregateShapes* shapes
     public ICalleeBodies* bodies
+    public ResolvedTables* resolved // The initial values of the global variables. Without it, a global variable is not evaluated
 }
 
 public type EvalLimits struct {
@@ -153,7 +156,8 @@ public type Evaluator struct {
     unsigned long steps
     unsigned int depth
     Vector<unsigned int> stringAllocations // By string id: the allocation of the text of a string literal, 0 if there is none yet
-    Vector<ConstPointer> lambdaStorage // The captures of the lambdas that were created: a lambda value can be copied, so they live until the evaluation ends
+    Vector<ConstPointer> evaluationStorage // The captures of the lambdas that were created (a lambda value can be copied) and the global variables: they live until the evaluation ends
+    UnorderedMap<unsigned int, ConstPointer> globals // The memory of the global variables that the evaluation touched, by the index of their declaration
 }
 
 public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
@@ -207,8 +211,9 @@ public f<EvalStatus> Evaluator.evaluateCall(FunctionInstanceId instance, const V
     for unsigned long i = 0ul; i < argPointers.getSize(); i++ {
         this.memory.release(argPointers.get(i));
     }
-    this.releaseAll(this.lambdaStorage);
-    this.lambdaStorage = Vector<ConstPointer>();
+    this.releaseAll(this.evaluationStorage);
+    this.evaluationStorage = Vector<ConstPointer>();
+    this.globals = UnorderedMap<unsigned int, ConstPointer>();
     assert ok || this.status != EvalStatus::OK;
     return this.status;
 }
@@ -469,7 +474,7 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
             out = this.env.consts.get(store.getConst(id).value);
             return true;
         }
-        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF, SirKind::CAPTURE_REF: {
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF, SirKind::CAPTURE_REF, SirKind::GLOBAL_REF: {
             ConstPointer place;
             return this.evalPlace(frame, id, place) && this.readScalar(place, header.valueType, header.span, out);
         }
@@ -543,10 +548,10 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             return !this.isReferenceType(header.valueType) || this.loadPointer(out, header.span, out);
         }
         case SirKind::GLOBAL_REF: {
-            // A function is no place in memory: its value is built in a temporary of the frame, which a reference (a ternary of two functions) can point to
             if !this.isFunctionType(header.valueType) {
-                return this.unsupported(SirKind::GLOBAL_REF, header.span);
+                return this.getGlobalPlace(store.getGlobalRef(id).global, header.valueType, header.span, out);
             }
+            // A function is no place in memory: its value is built in a temporary of the frame, which a reference (a ternary of two functions) can point to
             if !this.allocateTemp(FN_VALUE_SIZE, header.span, out) {
                 return false;
             }
@@ -1188,7 +1193,7 @@ f<bool> Evaluator.evalLambda(Frame& frame, SirId id, const ConstPointer& dest) {
         if !this.allocateTemp(cast<unsigned long>(node.captures.count) * 8ul, node.header.span, captures) {
             return false;
         }
-        this.lambdaStorage.pushBack(captures);
+        this.evaluationStorage.pushBack(captures);
         for unsigned int i = 0u; i < node.captures.count; i++ {
             const CaptureInitNode& capture = frame.body.store.getCaptureInit(frame.body.store.getChild(node.captures, i));
             ConstPointer target;
@@ -1202,7 +1207,7 @@ f<bool> Evaluator.evalLambda(Frame& frame, SirId id, const ConstPointer& dest) {
                 if !this.getSize(this.valueTypeOf(capture.header.valueType), node.header.span, size) || !this.allocateTemp(size, node.header.span, copy) {
                     return false;
                 }
-                this.lambdaStorage.pushBack(copy);
+                this.evaluationStorage.pushBack(copy);
                 const MemResult copied = this.memory.transfer(copy, target, size);
                 if copied != MemResult::OK {
                     return this.failMemory(copied, node.header.span);
@@ -1293,6 +1298,47 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
         default: { return this.fail(EvalStatus::ERROR, String("The lambda has no body that can be evaluated"), span); }
     }
     return this.callBody(body, returnType, false, args, dest, out, span, ConstPointer(), decodePointer(cast<long>(captures)));
+}
+
+/**
+ * The memory of a global variable. It is created on the first use with the literal of its declaration, or zero, and lives until the evaluation ends, so the
+ * writes of one call are visible to the next one
+ */
+f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const Span& span, ConstPointer& out) {
+    if this.env.resolved == nil<ResolvedTables*> {
+        return this.unsupported(SirKind::GLOBAL_REF, span);
+    }
+    if this.globals.contains(global.index) {
+        out = this.globals.get(global.index);
+        return true;
+    }
+    unsigned long size = 0ul;
+    if !this.getSize(valueType, span, size) || !this.allocateTemp(size, span, out) {
+        return false;
+    }
+    this.evaluationStorage.pushBack(out);
+    this.globals.upsert(global.index, out);
+    const bool isString = getKind(*this.env.types, valueType.id) == TypeKind::STRING;
+    if !this.env.resolved.hasGlobalInit(global) {
+        const MemResult zeroed = this.memory.writeInt(out, size, 0ul);
+        return zeroed == MemResult::OK || this.failMemory(zeroed, span);
+    }
+    const GlobalInit& init = this.env.resolved.getGlobalInit(global);
+    if !isString {
+        return this.writeScalar(out, valueType, span, init.value);
+    }
+    // The text of a string global is read-only memory of its own
+    Vector<byte> bytes;
+    for unsigned long i = 0ul; i < init.text.getLength(); i++ {
+        bytes.pushBack(cast<byte>(cast<int>(init.text[i]) & 255));
+    }
+    bytes.pushBack(cast<byte>(0));
+    ConstPointer text;
+    const MemResult allocated = this.memory.allocateWith(AllocKind::STRING, bytes, text);
+    if allocated != MemResult::OK {
+        return this.failMemory(allocated, span);
+    }
+    return this.storePointer(out, text, span);
 }
 
 f<bool> Evaluator.evalCallInto(Frame& frame, SirId id, const ConstPointer& dest) {
@@ -1487,6 +1533,7 @@ f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& d
 f<bool> Evaluator.isValuePlace(Frame& frame, SirId expr) {
     const SirKind kind = frame.body.store.getKind(expr);
     return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF || kind == SirKind::CAPTURE_REF ||
+        kind == SirKind::GLOBAL_REF ||
         ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::FN_PTR_CALL) && this.isReferenceType(this.typeOf(frame, expr)));
 }
 
