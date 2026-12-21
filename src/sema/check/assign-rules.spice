@@ -85,8 +85,11 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
         return this.getAssignResultType(node, lhsType, isLhsTemporary, lhsEntry, asLvalue, isDecl, isReturn, customPrefix, outcome);
     }
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
+    // Assigning through a reference that is bound to a struct is no rebind: the struct rules decide, so an overloaded `operator=` runs (see below)
+    const bool isThroughBoundStructRef = !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() && is(store, getContained(store, lhsType), TypeKind::STRUCT) &&
+        this.ctx.isEntryInitialized(lhsEntry);
     // Pointers and references take the type of the value if the types match
-    if (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
+    if !isThroughBoundStructRef && (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
         // A heap pointer that is assigned to a heap pointer hands its memory over
         if !this.moveHeapPointer(node, lhsType, rhs) {
             return this.ops.getUnresolved();
