@@ -558,6 +558,14 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             frame.temps.pushBack(out);
             return this.evalFunctionRef(frame, id, out);
         }
+        case SirKind::BUILTIN: {
+            // `move(x)` is an rvalue reference to its argument
+            const BuiltinNode& builtin = store.getBuiltin(id);
+            if builtin.kind != BuiltinKind::MOVE || builtin.args.count != 1u {
+                return this.unsupported(SirKind::BUILTIN, header.span);
+            }
+            return this.evalRefTarget(frame, store.getChild(builtin.args, 0u), out);
+        }
         case SirKind::CAPTURE_REF: {
             // The slot of the capture holds the address of the variable
             ConstPointer slot;
@@ -967,7 +975,8 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
         out = ConstValue();
         return ok;
     }
-    if node.kind != AssignKind::STORE {
+    // A bitwise copy of a scalar is a store
+    if node.kind != AssignKind::STORE && node.kind != AssignKind::MEMCPY {
         return this.unsupported(SirKind::ASSIGN, node.header.span);
     }
     // The right side is evaluated first, then the place, like the code generation does
@@ -1534,7 +1543,7 @@ f<bool> Evaluator.isValuePlace(Frame& frame, SirId expr) {
     const SirKind kind = frame.body.store.getKind(expr);
     return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF || kind == SirKind::CAPTURE_REF ||
         kind == SirKind::GLOBAL_REF ||
-        ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::FN_PTR_CALL) && this.isReferenceType(this.typeOf(frame, expr)));
+        ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::FN_PTR_CALL || kind == SirKind::BUILTIN) && this.isReferenceType(this.typeOf(frame, expr)));
 }
 
 f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
@@ -1578,6 +1587,42 @@ f<bool> Evaluator.dropPlace(Frame& frame, const DropNode& node, const Span& span
         return false;
     }
     return this.callConstructor(node.dtorFn, object, Vector<ConstPointer>(), span);
+}
+
+/**
+ * The copy or move of a heap pointer field, in the implicit copy and move constructors: a move stores the pointer and nils the source, a copy allocates memory
+ * for the pointee, if the source is no nil, and copies it shallowly
+ */
+f<bool> Evaluator.execHeapTransfer(Frame& frame, SirId id) {
+    const HeapTransferNode& node = frame.body.store.getHeapTransfer(id);
+    const Span span = node.header.span;
+    ConstPointer srcSlot;
+    ConstPointer dstSlot;
+    ConstPointer original;
+    if !this.evalPlace(frame, node.src, srcSlot) || !this.evalPlace(frame, node.dst, dstSlot) || !this.loadPointer(srcSlot, span, original) {
+        return false;
+    }
+    if node.move {
+        return this.storePointer(dstSlot, original, span) && this.storePointer(srcSlot, ConstPointer(), span);
+    }
+    // The new pointer stays nil if the original one is
+    if !this.storePointer(dstSlot, ConstPointer(), span) {
+        return false;
+    }
+    if original.isNull() {
+        return true;
+    }
+    unsigned long size = 0ul;
+    ConstPointer copy;
+    if !this.getPointeeSize(this.typeOf(frame, node.dst), span, size) {
+        return false;
+    }
+    const MemResult allocated = this.memory.allocate(AllocKind::HEAP, size, copy);
+    if allocated != MemResult::OK {
+        return this.failMemory(allocated, span);
+    }
+    const MemResult copied = this.memory.transfer(copy, original, size);
+    return (copied == MemResult::OK || this.failMemory(copied, span)) && this.storePointer(dstSlot, copy, span);
 }
 
 /**
@@ -1866,6 +1911,7 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
             }
             return this.evalInto(frame, node.value, place);
         }
+        case SirKind::HEAP_TRANSFER: { return this.execHeapTransfer(frame, id); }
         case SirKind::ASSERT: {
             ConstValue cond;
             if !this.evalExpr(frame, store.getAssert(id).cond, cond) {
