@@ -10,15 +10,13 @@
 | 1 | Keyword for compile-time functions | None. It is not necessary, because the compiler infers whether a function can be evaluated (decision 2)           |
 | 2 | Explicit or inferred             | **Inferred.** Any function can be called in a constant context. It succeeds if the evaluation does not hit an operation that cannot run at compile time |
 | 3 | Pointers into the heap in results | **Allowed.** Heap memory that a result points to is promoted to static memory, see [Promotion](#promotion-of-heap-memory) |
-| 4 | Fix of the folding rules of the former compiler | **Before the implementation of this spec, as a separate task.** See [Prerequisite 1](#prerequisite-1-correct-the-operator-fold-separate-task) |
+| 4 | Fix of the folding rules of the former compiler | **Before the implementation of this spec, as a separate task.** Done |
 | 5 | Order of the evaluation of globals | **Demand order.** A global is evaluated at its first use in a constant context, with cycle detection |
 | 6 | Memoization of evaluations        | **None in the first version**                                                                                         |
-| 7 | Reads of `const` globals          | **Option B: a read of a `const` global with a known value folds to a constant everywhere**, so `if` on such a global is a compile-time `if`. A separate prerequisite task, see [Prerequisite 2](#prerequisite-2-fold-the-reads-of-const-globals-separate-task) |
+| 7 | Reads of `const` globals          | **Option B: a read of a `const` global with a known value folds to a constant everywhere**, so `if` on such a global is a compile-time `if`. Done |
 
 ## Implementation steps
 
-- [x] Prerequisite 1 (separate task): correct the operator fold
-- [x] Prerequisite 2 (separate task): fold the reads of `const` globals
 - [ ] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [ ] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`
@@ -47,7 +45,7 @@ Spice evaluates constant expressions only on the level of literals and operators
 | `FoldedBranch`         | `src/sema/check/stmt-checker.spice:625`       | An `if` with a constant condition checks only the live branch                              |
 | Builtins               | `src/sema/check/builtin-meta.spice`           | `sizeof`, `alignof`, `typeid`, `__is_same`, `__is_heap`, build variables fold to constants |
 | Target layout          | `src/sema/types/target-layout.spice`          | Size, alignment and field offsets of every type for the target (`ITargetLayout`)           |
-| Global variables       | `src/sema/check/atomic-checker.spice:321`     | A reference is always a `GlobalRef` (a load). The value of a `const` global is not used by the checker (prerequisite 2) |
+| Global variables       | `src/sema/check/atomic-checker.spice:321`     | A reference is a `GlobalRef` (the place). A read of a `const` global with a literal initializer is also a constant (`foldConstGlobal`) |
 
 Constraints that follow from the current design:
 
@@ -56,7 +54,7 @@ Constraints that follow from the current design:
 2. Array sizes are resolved by the `TypeResolver` before any body is checked.
 3. `const-fold.spice` keeps the rules and the bugs of the former compiler: every operand is read with `asLong`, so the
    `int` -1 compares as 4294967295, and a double is folded as its bit pattern, so there is no floating point
-   arithmetic at compile time. This is corrected first, see the prerequisite.
+   arithmetic at compile time. This was corrected before this spec.
 
 ## Goals and non-goals
 
@@ -82,70 +80,6 @@ Non-goals:
 - Recording the function bodies that an evaluation read as dependencies of the constant, for incremental compilation.
 - A warning for heap memory that the evaluated code leaks. Such memory is discarded with the evaluation.
 - Making the evaluation fast in the first version. A step limit bounds it, the speed is revisited with measurements.
-
-## Prerequisite 1: correct the operator fold (separate task)
-
-Decision 4. A task of its own, with its own PR, that lands before phase 0. The interpreter reuses these functions, so it
-must not inherit the bugs. Scope:
-
-- Read every operand by its kind: sign-extend the narrow signed kinds (`int`, `short`, `char`, `byte` as declared) and
-  zero-extend the unsigned ones, so `-1 < 0` is true and `-1 >> 1` is an arithmetic shift for a signed operand.
-- The result kind of an operator is the usual arithmetic conversion of the operand types, and not always `long`.
-  The wrap-around of `+`, `-`, `*` happens at the width of the result type.
-- A double operand folds with IEEE 754 arithmetic (Spice has only `double`, so no narrowing is needed). An integer operand
-  of a double operator is converted by its own signedness, the comparisons are the ordered ones of the code generator, and
-  a division by zero gives infinity. The remainder of doubles does not fold. Casts between integers and doubles convert
-  the value and no longer keep the bits. A double that is NaN or does not fit into the integer has no fold, because
-  the conversion is undefined at runtime.
-- The shift count is masked to the width of the shifted type, like the shift instructions do (the former fold masked it
-  to 64 for every width), and a right shift is arithmetic for a signed and logical for an unsigned operand. Divisions by
-  zero stay errors. The `isZeroInKind` special case and the `containsDouble` flag of the type checker are removed: the
-  divisor is read in its own type.
-- Operators of strings do not fold. A string constant is the offset of its text and the program compares the texts.
-- Tests: unit tests in `consteval-test.spice` for every operator at every width and kind, reference tests for the
-  affected programs. The refs that change (IR dumps of programs that fold a negative narrow value or a double) are
-  listed in the PR with the old and the new value.
-- No new language feature and no change of the pipeline.
-
-## Prerequisite 2: fold the reads of `const` globals (separate task)
-
-Decision 7. A task of its own, with its own PR, that lands before phase 0. It needs no interpreter: the value of a `const`
-global is known from its literal initializer (`GlobalInit`, set by `decl-prepare.spice`).
-
-Rule: **a read of a `const` global whose value is known folds to a constant** (`isConstant`, the `ConstId` of its value),
-in every expression, in every module. The globals that fold are the ones that a `ConstValue` represents: integers, `bool`,
-`char`, `byte`, floating point and `string`. A non-`const` global never folds. Phase 2 extends the rule to the globals
-whose value comes from an evaluation.
-
-Consequences:
-
-- **`if` on a `const` global is a compile-time `if`.** The condition is constant, so `foldedBranch` is set, the dead branch
-  is not checked and not emitted. This is the behavior that `if true` has today. The same applies to `&&`, `||`, `!` and
-  comparisons that mix such globals with literals (the existing lazy fold rules), to the ternary operator, to the
-  `case` labels and to every other place that consumes `isConstant`.
-- **Dead branches are not checked.** A type error or an undefined name in the dead branch of `if DEBUG { ... }` is not
-  reported until the constant changes. Functions and variables that are only used in a dead branch are not marked as used.
-  `markDeclUsed` of the folded global itself stays, so no new "unused" warning appears for it.
-- **The IR of programs changes.** The loads of `const` globals disappear and branches on them are gone before codegen.
-  This is a one-time, mechanical update of the references (`--update-refs`), which is why it is a separate PR whose diff
-  can be reviewed on its own.
-- **A place stays a place.** `&X`, binding `X` to a reference parameter and a method call on `X` need the global itself,
-  so they keep the `GlobalRef` node. The fold happens where the checker converts a place to a value. The place of a
-  `const` global is also what an interface reference or a pointer to it uses. Where exactly that conversion happens in
-  the checker has to be confirmed at the start of the task.
-- **Mutable globals are not affected.** The two global conditions in the repository today (`DUMPING_STACKTRACE` in
-  `std/runtime/stack_trace_rt.spice` and `NATIVE_WINSOCK_STARTED` in `std/net/impl/socket-native_windows.spice`) are
-  mutable flags and stay runtime conditions. No `if` on a `const` global exists in `std`, `src` and `test/test-files` in
-  the plain `if NAME {` form (a plain grep).
-- **Strings.** A `const string` folds to a string constant, so a `const` global can be used where the checker requires
-  a constant string (for example the format of `printf`, the constraint list of `asm`). Whether the checks for these
-  accept it has to be verified, with tests, in the task.
-- **No cycle is possible yet**, because the initializer is a literal. Phase 2 adds the cycle detection for initializers
-  that are expressions.
-
-Tests: reference tests for `if` with a `const` global (both branches, a dead branch with an error, a global from another
-module, a `const` global next to a mutable one), for `&X`, reference binding and method calls on a `const` global, and
-unit tests of the checker fold. The IR refs that change are listed in the PR.
 
 ## Design
 
@@ -184,7 +118,7 @@ Pointer (a value of 64 bits plus a provenance)
   first version.
 - Scalars are stored in the byte order of the target.
 - Integers wrap on overflow like at runtime (two's complement). A division by zero is an error. A shift by at least the
-  bit width is an error. These are the rules of the corrected fold (prerequisite), the interpreter calls the same
+  bit width is an error. These are the rules of the corrected fold, the interpreter calls the same
   functions.
 - `double` uses IEEE 754 arithmetic of the host. A host without IEEE 754 binary64 is not supported.
 
@@ -294,7 +228,7 @@ if the scalar fold does not decide it. A failure of the evaluation is an error a
 Anything else is not a constant context, in particular: the initializer of a local variable (`const` or not), the
 condition of an `if` and every other expression in a function body. A *call* in such an expression is compiled as it is,
 and LLVM may fold it, so the compile-time behavior stays predictable (see inferred usability above). Reads of `const`
-globals are different: they fold everywhere (prerequisite 2), so `if FAST` selects a branch at compile time when `FAST`
+globals are different: they fold everywhere, so `if FAST` selects a branch at compile time when `FAST`
 is a `const` global, also when its initializer is the result of an evaluation, like in
 `const bool FAST = popcount(MASK) > 4u;`. The evaluation happens at the initializer of `FAST`, which is a constant
 context, and not at the `if`.
@@ -352,7 +286,7 @@ and not only where the evaluation started.
 
 ## Interaction with existing features
 
-- **`FoldedBranch`**: unchanged. With prerequisite 2 the condition of an `if` is constant when it consists of literals and
+- **`FoldedBranch`**: unchanged. The condition of an `if` is constant when it consists of literals and
   `const` globals, so such an `if` is a compile-time `if`. An `if` with a call in the condition is a runtime `if`, even if
   the arguments are constant.
 - **Builtins** such as `sizeof` stay checker folds. The interpreter calls the same functions when it meets them in a body.
@@ -378,19 +312,16 @@ and not only where the evaluation started.
    covered the same way.
 4. **Fuzzing** (later): random expression trees over the integer and floating point operators, folded by the interpreter
    and compiled at `-O0` and run.
-5. **Bootstrap**: the compiler must still reach its fixed point (`python bootstrap.py`). The prerequisites and phase 0 must
-   not change the semantics of the compiler. The emitted code changes where the corrected fold changes a constant and
-   where a `const` global read folds (listed in their PRs). Phase 0 changes nothing.
+5. **Bootstrap**: the compiler must still reach its fixed point (`python bootstrap.py`). Phase 0 must
+   not change the semantics of the compiler or the emitted code.
 
 ## Phases in detail
 
 | Phase        | Scope                                                                                                      | Exit criterion                                                                 |
 |--------------|------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------|
-| Prerequisite 1 | Correct operator fold, see above                                                                         | Unit tests, changed refs listed, bootstrap reaches the fixed point             |
-| Prerequisite 2 | Fold the reads of `const` globals, see above                                                             | Reference tests, changed refs listed, bootstrap reaches the fixed point        |
 | 0            | `BodyQuery`: check, lower and elaborate one instance on demand, with cycle detection                       | All existing tests and the bootstrap unchanged. A unit test that requires an instance from inside another check |
 | 1            | `ConstMemory`, evaluator, scalar and aggregate values, calls, heap, extern intrinsics, limits               | Unit tests. An internal driver flag evaluates a named function and prints the result |
-| 2            | Global initializers as expressions, field defaults, `static_assert`, `const` globals whose value is evaluated (they fold like prerequisite 2), `COMPTIME_*` diagnostics | Reference tests, first differential corpus, docs page |
+| 2            | Global initializers as expressions, field defaults, `static_assert`, `const` globals whose value is evaluated (they fold like the literal ones), `COMPTIME_*` diagnostics | Reference tests, first differential corpus, docs page |
 | 3            | Constant images, promotion, relocations, emission as LLVM constants, floating point results                | A `const` lookup table of 256 entries is in `.rodata` (checked in the IR reference). A `const String` copies at runtime |
 | 4            | `case` labels, array sizes through pending sizes                                                           | `int[popcount(0xFFu)]` compiles. Cycle diagnostics                             |
 

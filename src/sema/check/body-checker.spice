@@ -234,8 +234,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             if this.sema.analysis.functionState(instance).alreadyTypeChecked || !this.isCheckable(instance, isGeneric) {
                 continue;
             }
-            this.checkInstance(def, kind, decl, instance);
-            this.sema.analysis.functionState(instance).alreadyTypeChecked = true;
+            this.checkInstanceOnce(def, kind, decl, instance);
             progress = true;
         }
     }
@@ -801,6 +800,54 @@ p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, T
     binding.incomplete = true;
 }
 
+/**
+ * Check the body of an instance and mark it as checked. The instance is marked as being checked meanwhile, so `BodyQuery` finds a request for it from inside of its
+ * own check (a cycle). The body may be checked in the middle of the check of another body, so nothing of the check of the other body is touched
+ */
+p BodyChecker.checkInstanceOnce(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
+    this.sema.analysis.functionState(instanceId).checking = true;
+    const bool outerHardError = this.hardErrorReported;
+    this.hardErrorReported = false;
+    this.checkInstance(def, kind, decl, instanceId);
+    FunctionInstanceState& state = this.sema.analysis.functionState(instanceId);
+    state.hardFailed = this.hardErrorReported;
+    this.hardErrorReported = this.hardErrorReported || outerHardError;
+    state.checking = false;
+    state.alreadyTypeChecked = true;
+}
+
+/**
+ * Check the body of one instance of this module now, outside of the passes over the module (`BodyQuery`)
+ *
+ * @param instanceId The instance. It has to be one of this module that is not checked yet
+ * @return False if the instance has no body that can be checked: a generic preset, a function of another module and a declaration without a definition
+ */
+public f<bool> BodyChecker.checkInstanceNow(FunctionInstanceId instanceId) {
+    const DeclId decl = this.sema.instances.functions.get(instanceId).decl;
+    if !isDeclId(decl) || this.sema.decls.get(decl).module != this.module {
+        return false;
+    }
+    const DeclKind declKind = this.sema.decls.get(decl).kind;
+    if declKind != DeclKind::FUNCTION && declKind != DeclKind::PROCEDURE {
+        return false;
+    }
+    // The implicit members have a declaration without a node
+    const NodeId def = this.sema.decls.get(decl).node;
+    if !isNodeId(def) || this.sema.instances.functions.get(instanceId).implicitDefault {
+        return false;
+    }
+    const AstNodeKind kind = this.ast.getKind(def);
+    if kind != AstNodeKind::FCT_DEF && kind != AstNodeKind::PROC_DEF {
+        return false;
+    }
+    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    if (function.isMethod() && !this.isCheckedOwner(function.owner)) || !this.isCheckable(instanceId, this.isGenericDecl(function)) {
+        return false;
+    }
+    this.checkInstanceOnce(def, kind, decl, instanceId);
+    return true;
+}
+
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
     // A default method has to implement a signature of its interface, before its body is checked
     if this.sema.decls.getFunction(decl).flags.isInterfaceDefaultMethod {
@@ -873,6 +920,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     // matcher is shared by all bodies, so it must not keep the hooks of this one: they are taken back behind the body
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
     IGenericHooks* functionsPtr = &functions;
+    IGenericHooks* outerHooks = this.calls.matcher.getHooks(); // A body that is checked in the middle of another one gives the hooks of the other back
     this.calls.matcher.setHooks(functionsPtr);
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
@@ -944,6 +992,6 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if !ctx.unsupported && !ctx.incomplete {
         ctx.collectUnused(this.module.index, ctx.getSpan(def).start, this.sema.analysis.unusedLocals);
     }
-    this.calls.matcher.setHooks(nil<IGenericHooks*>);
+    this.calls.matcher.setHooks(outerHooks);
     return this.bodies.add(checked);
 }

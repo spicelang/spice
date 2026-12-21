@@ -88,6 +88,13 @@ public p FunctionMatcher.setHooks(IGenericHooks* hooks) {
 }
 
 /**
+ * @return The instantiation hooks of the matcher, nil if it matches without making instances
+ */
+public f<IGenericHooks*> FunctionMatcher.getHooks() {
+    return this.hooks;
+}
+
+/**
  * @param source The owner of the index, asked to build it again when declarations were added. It must outlive the matcher
  */
 public p FunctionMatcher.setCandidateSource(ICandidateSource* source) {

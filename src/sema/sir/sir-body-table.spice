@@ -26,6 +26,7 @@ public type SirBody struct {
     public Vector<ScopeRecord> scopes // The lexical scopes of the body, by serial number, for the symbol table dump
     public Vector<LocalRecord> locals // The variables of the body with their scopes
     public LocalId thisLocal // The `this` variable of a method, `noLocalId()` for any other body (drop elaboration names the fields that the destructor of a struct cleans up by it)
+    public bool dropsElaborated // `sema/lower` elaborated the drops of the body already (`BodyQuery` does it on demand, the pass over all bodies skips such a body)
     public bool resultInitialized // `result` is INITIALIZED after the check, so the code generation allocates it. A moved `result` is not
 }
 
@@ -34,6 +35,7 @@ public p SirBody.ctor() {
     this.thisLocal = noLocalId();
     this.omittedParamDecls = 0u;
     this.hasErrors = false;
+    this.dropsElaborated = false;
     this.resultInitialized = false;
 }
 

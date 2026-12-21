@@ -158,7 +158,25 @@ public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, const Builti
     this.init(text.getRaw(), true, hooks, false, options);
 }
 
-p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool errorReturnTracing, const BuiltinOptions* options) {
+// A text whose bodies are not checked yet: a test asks for them with `BodyQuery`, through `checkInstanceNow`
+public p CallRun.ctor(const String& text, bool isStdFile, bool checkBodies) {
+    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>, checkBodies);
+}
+
+// Check the body of one instance now, like the pipeline does for a request of `BodyQuery`
+public f<bool> CallRun.checkInstanceNow(FunctionInstanceId instance) {
+    IDiagnosticSink* sinkPtr = &this.sink;
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
+        &this.consts, &this.services);
+    const bool checked = checker.checkInstanceNow(instance);
+    return checked;
+}
+
+public f<unsigned long> CallRun.messageCount() {
+    return this.sink.messages.getSize();
+}
+
+p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool errorReturnTracing, const BuiltinOptions* options, bool checkBodies = true) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);
@@ -218,7 +236,9 @@ p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool
         &this.consts, &this.services);
     checker.isStdFile = isStdFile;
     checker.setRuntimeHooks(hooks);
-    checker.checkModule(this.root);
+    if checkBodies {
+        checker.checkModule(this.root);
+    }
 }
 
 // Whether the checks reported exactly these messages, in this order

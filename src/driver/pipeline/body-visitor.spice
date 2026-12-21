@@ -12,10 +12,13 @@ import "@/diag/diagnostic-engine";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/check/body-checker";
+import "@/sema/lower/body-query";
 import "@/sema/check/call-services";
 import "@/sema/check/module-rounds";
 import "@/sema/collect/sema-context";
 import "@/sema/model/const-pool";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
 import "@/sema/model/analysis";
 import "@/sema/model/ops-rules";
 import "@/sema/resolve/type-resolver";
@@ -27,7 +30,7 @@ import "@/syntax/ast/ast-children";
  * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
  * only the escape checks of the capturing lambdas and the lookup of the struct of the runtime without a module graph use the flag
  */
-public type BodyVisitor struct : IModuleVisitor {
+public type BodyVisitor struct : IModuleVisitor, IBodyHost {
     ModuleLoader* loader
     SemaContext* sema
     Interner* interner
@@ -40,6 +43,7 @@ public type BodyVisitor struct : IModuleVisitor {
     ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, which load them while the bodies are checked
     const DiagnosticEngine* engine // May be nil: asked whether soft errors were reported
     public CompileProgress* progress = nil<CompileProgress*> // May be nil: told when a module is checked for the first time
+    bool hardError = false // A check reported a hard error, in a visit or on demand
 }
 
 public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
@@ -76,7 +80,27 @@ public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
     if first && this.progress != nil<CompileProgress*> {
         this.progress.finishTypeCheckerPost();
     }
+    this.hardError = this.hardError || bodyChecker.hardErrorReported;
     return !bodyChecker.hardErrorReported;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<bool> BodyVisitor.checkInstanceNow(FunctionInstanceId instance) {
+    const DeclId decl = this.sema.instances.functions.get(instance).decl;
+    if !isDeclId(decl) {
+        return false;
+    }
+    const ModuleId module = this.sema.decls.get(decl).module;
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+        this.consts, this.calls);
+    bodyChecker.setRuntimeHooks(this.runtimeHooks);
+    bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
+    const bool checked = bodyChecker.checkInstanceNow(instance);
+    this.hardError = this.hardError || bodyChecker.hardErrorReported;
+    return checked;
 }
 
 /**
