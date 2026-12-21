@@ -44,13 +44,22 @@ public p SirBody.ctor() {
  * lambda is added before the body that holds it, which is added when its check is done. A pass over the bodies reaches the lambdas through their nodes
  */
 public type SirBodyTable struct {
-    Vector<SirBody> bodies
+    Vector<SirBody*> bodies // Each body has an address of its own that stays valid: a check that adds a body, while another body is in use, does not move it
     UnorderedMap<unsigned int, SirBodyId> mainBodies // The main body of each module that has one, by the index of the module (the symbol table dump asks for the one of its module)
     SirBodyId mainBody // The body of the main function, which has no instance: `noSirBodyId()` if there is none
 }
 
 public p SirBodyTable.ctor() {
     this.mainBody = noSirBodyId();
+}
+
+public p SirBodyTable.dtor() {
+    for unsigned long i = 0ul; i < this.bodies.getSize(); i++ {
+        unsafe {
+            heap SirBody* owned = cast<heap SirBody*>(this.bodies.get(i));
+            sDelete(owned);
+        }
+    }
 }
 
 public p SirBodyTable.setMain(SirBodyId body) {
@@ -79,18 +88,18 @@ public const f<SirBodyId> SirBodyTable.getMain() {
  */
 public f<SirBodyId> SirBodyTable.add(const SirBody& body) {
     const SirBodyId id = Id<SirBodyTag>(cast<unsigned int>(this.bodies.getSize()));
-    this.bodies.pushBack(body);
+    this.bodies.pushBack(__new<SirBody>(body));
     return id;
 }
 
 public const f<SirBody&> SirBodyTable.get(SirBodyId id) {
     assert id.index < this.bodies.getSize();
-    return this.bodies.get(id.index);
+    return *this.bodies.get(id.index);
 }
 
 public const f<SirBody&> SirBodyTable.getConst(SirBodyId id) {
     assert id.index < this.bodies.getSize();
-    return this.bodies.get(id.index);
+    return *this.bodies.get(id.index);
 }
 
 public const f<unsigned long> SirBodyTable.getCount() {

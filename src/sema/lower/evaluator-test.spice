@@ -57,7 +57,7 @@ f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
 // Evaluate `main`-less source: the function with the name is called with the arguments
 f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail, EvalLimits limits = EvalLimits(),
     unsigned long* liveBytes = nil<unsigned long*>) {
-    CallRun run = CallRun(String(source), false, false);
+    CallRun run = CallRun(String(source), true, false);
     assert run.isClean();
     RunHost runHost = RunHost(&run);
     IBodyHost* host = &runHost;
@@ -219,7 +219,7 @@ f<bool> testEvaluatorStopsAtTheCallDepthLimit() {
 f<bool> testEvaluatorRejectsWhatItCannotRun() {
     ConstValue value;
     String detail;
-    assert evaluate("f<int> unsupported() {\n    int x = 1;\n    switch x {\n        case 1: { return 1; }\n        default: { return 2; }\n    }\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
+    assert evaluate("f<int> unsupported() {\n    f<int>() lambda = f<int>() { return 1; };\n    return lambda();\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
     assert !detail.isEmpty();
     return true;
 }
@@ -570,6 +570,31 @@ f<bool> testEvaluatorUsesReferencesThatOverloadsReturn() {
 }
 
 #[test]
+f<bool> testEvaluatorRunsSwitchStatements() {
+    const string source = "type Color enum { RED, GREEN, BLUE }\n\nf<int> run(int v, Color c) {\n    int r = 0;\n    switch v {\n        case 1: { r = 10; }\n        case 2, 3: { r = 20; fallthrough; }\n        case 4: { r += 1; }\n        case 5: { r = 50; }\n        default: { r = -1; }\n    }\n    switch c {\n        case Color::GREEN: { r += 100; }\n        default: {}\n    }\n    return r;\n}\n";
+    const int[6] inputs = [1, 2, 3, 4, 5, 9];
+    const int[6] expected = [10, 21, 21, 1, 50, -1];
+    for unsigned int i = 0u; i < 6u; i++ {
+        Vector<ConstValue> args;
+        args.pushBack(makeConstInt(inputs[i]));
+        args.pushBack(makeConstInt(0));
+        ConstValue value;
+        String detail;
+        assert evaluate(source, "run", args, value, detail) == EvalStatus::OK;
+        assert value.asInt() == expected[i];
+    }
+    // The second switch picks the item by the enum
+    Vector<ConstValue> args;
+    args.pushBack(makeConstInt(4));
+    args.pushBack(makeConstInt(1));
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", args, value, detail) == EvalStatus::OK;
+    assert value.asInt() == 101;
+    return true;
+}
+
+#[test]
 f<bool> testEvaluatorReadsOperandsAfterTheyWereVisited() {
     const string source = "type Box struct {\n    int value\n}\n\nf<int> operator+(const Box& left, const Box& right) {\n    return left.value + right.value;\n}\n\nf<Box> change(Box& box) {\n    box.value = 10;\n    return Box{5};\n}\n\nf<int> run() {\n    Box box = Box{1};\n    return box + change(box);\n}\n";
     ConstValue value;
@@ -581,11 +606,46 @@ f<bool> testEvaluatorReadsOperandsAfterTheyWereVisited() {
 }
 
 #[test]
+f<bool> testEvaluatorLeavesSwitchesInsideLoops() {
+    const string source = "f<int> run() {\n    int total = 0;\n    for int i = 0; i < 6; i++ {\n        switch i {\n            case 1: { continue; }\n            case 2: { total += 100; fallthrough; }\n            case 3: { total += 5; }\n            case 4: { break; }\n            default: { total += 1; }\n        }\n        total += 10;\n    }\n    return total;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    // i = 0: 11, 1: skipped, 2: 115, 3: 15, 4: the break leaves the switch only, 5: 11
+    assert value.asInt() == 11 + 115 + 15 + 10 + 11;
+    return true;
+}
+
+// The iterator interface of the std with an iterator over arrays and one over numbers. The files of the std are not loaded by the test runs
+const string ITERATORS = "type T dyn;\ntype A dyn;\ntype B dyn;\ntype I dyn;\n\ntype Pair<A, B> struct {\n    A first\n    B second\n}\n\np Pair.ctor(A first, B second) {\n    this.first = first;\n    this.second = second;\n}\n\n#[core.compiler.fixedTypeId = 255]\npublic type IIterator<T> interface {\n    public f<T&> get<T>();\n    public f<Pair<unsigned long, T&>> getIdx<T>();\n    public f<bool> isValid();\n    public p next();\n}\n\ntype ArrayIterator<I> struct : IIterator<I> {\n    I* array\n    unsigned long size\n    unsigned long cursor\n}\n\np ArrayIterator.ctor(I[] array, unsigned long size) {\n    this.array = array;\n    this.size = size;\n    this.cursor = 0ul;\n}\n\nf<I&> ArrayIterator.get() {\n    unsafe {\n        return this.array[this.cursor];\n    }\n}\n\nf<Pair<unsigned long, I&>> ArrayIterator.getIdx() {\n    unsafe {\n        return Pair<unsigned long, I&>(this.cursor, this.array[this.cursor]);\n    }\n}\n\nf<bool> ArrayIterator.isValid() {\n    return this.cursor < this.size;\n}\n\np ArrayIterator.next() {\n    this.cursor++;\n}\n\nf<ArrayIterator<I>> iterate<I>(I[] array, unsigned long size) {\n    return ArrayIterator<I>(array, size);\n}\n\n";
+
+#[test]
+f<bool> testEvaluatorRunsForeachLoops() {
+    const String source = String(ITERATORS) + "f<int> run() {\n    int[4] values = [1, 2, 3, 4];\n    int total = 0;\n    foreach int item : values {\n        if item == 2 { continue; }\n        total += item;\n    }\n    foreach long index, int item : values {\n        if item == 4 { break; }\n        total += cast<int>(index) * item;\n    }\n    return total;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    // 1 + 3 + 4, then 0*1 + 1*2 + 2*3, and the loop ends at the item 4
+    assert value.asInt() == 8 + 8;
+    return true;
+}
+
+#[test]
 f<bool> testEvaluatorYieldsTrueForProcedureOverloads() {
     const string source = "type Total struct {\n    int sum\n}\n\np operator+=(Total& total, int amount) {\n    total.sum += amount;\n}\n\nf<int> run() {\n    Total total = Total{1};\n    const bool ok = (total += 41);\n    return ok ? total.sum : -1;\n}\n";
     ConstValue value;
     String detail;
     assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
     assert value.asInt() == 42;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorBindsForeachItemsByReference() {
+    const String source = String(ITERATORS) + "f<int> run() {\n    int[3] values = [1, 2, 3];\n    foreach int& item : values {\n        item *= 10;\n    }\n    return values[0] + values[1] + values[2];\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 60;
     return true;
 }

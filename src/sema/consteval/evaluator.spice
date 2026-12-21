@@ -101,6 +101,7 @@ type Completion enum {
     NORMAL,
     BREAK,
     CONTINUE,
+    FALLTHROUGH,
     RETURN
 }
 
@@ -240,11 +241,11 @@ f<bool> isScalarKind(TypeKind kind) {
 f<bool> Evaluator.getScalarSize(const QualType& valueType, const Span& span, unsigned long& size) {
     const QualType plain = this.valueTypeOf(valueType);
     const TypeKind kind = getKind(*this.env.types, plain.id);
-    if !isScalarKind(kind) {
+    if !this.isScalarType(plain) {
         return this.fail(EvalStatus::UNSUPPORTED, String("A value of a type other than a scalar cannot be evaluated at compile time"), span);
     }
-    // An enum is stored like an int, every pointer like a pointer
-    size = this.env.layout.getScalarLayout(kind == TypeKind::ENUM ? TypeKind::INT : (kind == TypeKind::STRING ? TypeKind::PTR : kind)).size;
+    // An enum is stored like an int, every pointer like a pointer. An array of an unknown size is a pointer
+    size = this.env.layout.getScalarLayout(kind == TypeKind::ENUM ? TypeKind::INT : ((kind == TypeKind::STRING || kind == TypeKind::ARRAY) ? TypeKind::PTR : kind)).size;
     return true;
 }
 
@@ -325,7 +326,8 @@ f<bool> Evaluator.getPointeeSize(const QualType& pointerType, const Span& span, 
     return this.getSize(QualType(node.inner, pointerType.quals), span, size);
 }
 f<bool> Evaluator.isScalarType(const QualType& valueType) {
-    return isScalarKind(getKind(*this.env.types, valueType.id));
+    const TypeNode& node = this.env.types.get(valueType.id);
+    return isScalarKind(node.kind) || (node.kind == TypeKind::ARRAY && node.arraySize == ARRAY_SIZE_UNKNOWN);
 }
 
 // A struct or an array of a known size, which memory holds as its bytes
@@ -399,8 +401,13 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
     if !this.step(header.span) {
         return false;
     }
-    // The value of an expression of a reference type is the value of its referent. An assignment to a reference stores through it
-    if this.isReferenceType(header.valueType) && store.getKind(id) != SirKind::ASSIGN {
+    // The value of an expression of a reference type is the value of its referent
+    if this.isReferenceType(header.valueType) {
+        if store.getKind(id) == SirKind::ASSIGN {
+            // An assignment to a reference variable or field binds or stores through it, any other one stores through the place of its left side
+            const SirKind lhsKind = store.getKind(store.getAssign(id).lhs);
+            return lhsKind == SirKind::LOCAL_REF || lhsKind == SirKind::FIELD_ACCESS ? this.evalRefAssign(frame, id, out) : this.evalAssign(frame, id, out);
+        }
         ConstPointer target;
         return this.evalRefTarget(frame, id, target) && this.readScalar(target, header.valueType, header.span, out);
     }
@@ -609,6 +616,13 @@ f<bool> Evaluator.evalStructBase(Frame& frame, SirId base, const Span& span, Con
 // The field of a struct that is a place: the offset of the path of the elements is added to the address of the struct
 f<bool> Evaluator.evalFieldPlace(Frame& frame, SirId id, ConstPointer& out) {
     const FieldAccessNode& node = frame.body.store.getFieldAccess(id);
+    // A field of a reference type holds the address of its referent
+    return this.evalFieldSlot(frame, id, out) && (!this.isReferenceType(node.header.valueType) || this.loadPointer(out, node.header.span, out));
+}
+
+// The memory of a field, which holds the address of the referent for a reference
+f<bool> Evaluator.evalFieldSlot(Frame& frame, SirId id, ConstPointer& out) {
+    const FieldAccessNode& node = frame.body.store.getFieldAccess(id);
     ConstPointer base;
     TypeId structType = noTypeId();
     if !this.evalStructBase(frame, node.base, node.header.span, base, structType) {
@@ -623,8 +637,7 @@ f<bool> Evaluator.evalFieldPlace(Frame& frame, SirId id, ConstPointer& out) {
         return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), node.header.span);
     }
     out = base.advance(offset);
-    // A field of a reference type holds the address of its referent
-    return !this.isReferenceType(node.header.valueType) || this.loadPointer(out, node.header.span, out);
+    return true;
 }
 
 // The element of an array, a pointer or a string. An index outside of an array of a known size is undefined behavior, whether the program checks it or not.
@@ -818,6 +831,45 @@ f<bool> Evaluator.evalCast(Frame& frame, SirId id, ConstValue& out) {
         }
         default: { return this.unsupported(SirKind::CAST, node.header.span); }
     }
+}
+
+/**
+ * An assignment to a reference variable or field. The first one binds the reference to the referent of the right side (the constructor binds the reference
+ * fields of `this` so), a later one assigns through the reference
+ */
+f<bool> Evaluator.evalRefAssign(Frame& frame, SirId id, ConstValue& out) {
+    const AssignNode& node = frame.body.store.getAssign(id);
+    const SirKind lhsKind = frame.body.store.getKind(node.lhs);
+    ConstPointer slot;
+    if lhsKind == SirKind::FIELD_ACCESS {
+        if !this.evalFieldSlot(frame, node.lhs, slot) {
+            return false;
+        }
+    } else if lhsKind == SirKind::LOCAL_REF {
+        slot = frame.locals.get(frame.body.store.getLocalRef(node.lhs).local.index);
+    } else {
+        return this.unsupported(SirKind::ASSIGN, node.header.span);
+    }
+    const QualType referentType = this.valueTypeOf(this.typeOf(frame, node.lhs));
+    ConstPointer referent;
+    if !this.bindReference(frame, node.rhs, referentType, node.header.span, referent) {
+        return false;
+    }
+    out = ConstValue();
+    unsigned long bits = 0ul;
+    const MemResult read = this.memory.readInt(slot, 8ul, bits);
+    if read == MemResult::UNINITIALIZED {
+        return this.storePointer(slot, referent, node.header.span);
+    }
+    if read != MemResult::OK {
+        return this.failMemory(read, node.header.span);
+    }
+    unsigned long size = 0ul;
+    if !this.getSize(referentType, node.header.span, size) {
+        return false;
+    }
+    const MemResult copied = this.memory.transfer(decodePointer(cast<long>(bits)), referent, size);
+    return copied == MemResult::OK || this.failMemory(copied, node.header.span);
 }
 
 f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
@@ -1479,6 +1531,14 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
             completion = Completion::CONTINUE;
             return this.runCleanups(frame, node.cleanups, header.span);
         }
+        case SirKind::FALLTHROUGH: {
+            const FallthroughNode& node = store.getFallthrough(id);
+            frame.jumpTarget = node.target;
+            completion = Completion::FALLTHROUGH;
+            return this.runCleanups(frame, node.cleanups, header.span);
+        }
+        case SirKind::SWITCH: { return this.execSwitch(frame, id, completion); }
+        case SirKind::FOREACH: { return this.execForeach(frame, id, completion); }
         case SirKind::RETURN: { return this.execReturn(frame, id, completion); }
         case SirKind::ZERO_INIT: {
             // The zero default of a field, in the preamble of a constructor
@@ -1634,6 +1694,239 @@ f<bool> Evaluator.execReturn(Frame& frame, SirId id, Completion& completion) {
     }
     completion = Completion::RETURN;
     return this.runCleanups(frame, node.cleanups, node.header.span);
+}
+
+/**
+ * A `switch`: the body of the case with the value runs, the default body if there is none. A `break` leaves the switch, a `fallthrough` goes on in the case, the
+ * default body or the exit that it names
+ */
+f<bool> Evaluator.execSwitch(Frame& frame, SirId id, Completion& completion) {
+    const SirStore& store = frame.body.store;
+    const SwitchNode& node = store.getSwitch(id);
+    ConstValue selector;
+    if !this.evalExpr(frame, node.expr, selector) {
+        return false;
+    }
+    // The body to run: the index of a case, or the number of cases for the default body, or one more for the end of the switch
+    unsigned int target = node.cases.count + 1u;
+    if isSirId(node.defaultBody) {
+        target = node.cases.count;
+    }
+    bool found = false;
+    for unsigned int i = 0u; i < node.cases.count && !found; i++ {
+        const CaseNode& caseNode = store.getCase(store.getChild(node.cases, i));
+        for unsigned int j = 0u; j < caseNode.values.count && !found; j++ {
+            ConstValue candidate;
+            if !this.evalExpr(frame, store.getChild(caseNode.values, j), candidate) {
+                return false;
+            }
+            if candidate.bits == selector.bits {
+                target = i;
+                found = true;
+            }
+        }
+    }
+    while target <= node.cases.count {
+        const SirId body = target < node.cases.count ? store.getCase(store.getChild(node.cases, target)).body : node.defaultBody;
+        Completion bodyEnd = Completion::NORMAL;
+        if !this.execStmt(frame, body, bodyEnd) {
+            return false;
+        }
+        if bodyEnd == Completion::NORMAL {
+            return true;
+        }
+        if bodyEnd != Completion::FALLTHROUGH {
+            // A `break` of the switch ends here, any other jump leaves it
+            if bodyEnd == Completion::BREAK && frame.jumpTarget == id {
+                return true;
+            }
+            completion = bodyEnd;
+            return true;
+        }
+        // The target of the fallthrough: a case, the default body or the switch
+        target = node.cases.count + 1u;
+        for unsigned int i = 0u; i < node.cases.count; i++ {
+            if store.getChild(node.cases, i) == frame.jumpTarget {
+                target = i;
+            }
+        }
+        if isSirId(node.defaultBody) && node.defaultBody == frame.jumpTarget {
+            target = node.cases.count;
+        }
+    }
+    return true;
+}
+
+/**
+ * A `foreach`: the iterator is built, then every round takes the item from it and runs the body, until `isValid` says that there is none. The iterator
+ * of an iterable object is the result of a call, the iterator of the other loops is the object itself
+ */
+f<bool> Evaluator.execForeach(Frame& frame, SirId id, Completion& completion) {
+    const ForeachNode& node = frame.body.store.getForeach(id);
+    const DeclNode& iteratorDecl = frame.body.store.getDecl(node.iteratorInit);
+    const Span span = node.header.span;
+    ConstPointer iterator;
+    if node.iterableCall {
+        if !this.declareLocal(frame, iteratorDecl.local, span) {
+            return false;
+        }
+        iterator = frame.locals.get(iteratorDecl.local.index);
+        if !this.buildIterator(frame, iteratorDecl.init, iterator, span) {
+            return false;
+        }
+    } else if !this.evalPlace(frame, iteratorDecl.init, iterator) {
+        return false;
+    } else {
+        frame.locals[iteratorDecl.local.index] = iterator;
+    }
+    const bool ok = this.runForeach(frame, id, iterator, completion);
+    if !node.iterableCall {
+        // The variable only names the iterator that somebody else owns
+        frame.locals[iteratorDecl.local.index] = ConstPointer();
+    }
+    return ok;
+}
+
+// The call that gives the iterator: a method of the iterable, or `iterate(array, size)`, which gets the address of the array
+f<bool> Evaluator.buildIterator(Frame& frame, SirId callId, const ConstPointer& iterator, const Span& span) {
+    const CallNode& call = frame.body.store.getCall(callId);
+    ConstValue ignored;
+    if isSirId(call.receiver) {
+        return this.evalCallWith(frame, callId, iterator, ignored);
+    }
+    if call.args.count != 2u {
+        return this.unsupported(SirKind::CALL, span);
+    }
+    const FunctionInstance& callee = this.env.functions.get(call.callee);
+    Vector<ConstPointer> args;
+    ConstPointer first;
+    ConstPointer second;
+    ConstPointer array;
+    unsigned long size = 0ul;
+    bool ok = this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, first);
+    if ok {
+        args.pushBack(first);
+        ok = this.evalPlace(frame, frame.body.store.getArg(frame.body.store.getChild(call.args, 0u)).expr, array) && this.storePointer(first, array, span);
+    }
+    ok = ok && this.getSize(callee.paramTypes.get(1ul), span, size) && this.allocateTemp(size, span, second);
+    if ok {
+        args.pushBack(second);
+        ok = this.evalInto(frame, frame.body.store.getArg(frame.body.store.getChild(call.args, 1u)).expr, second);
+    }
+    ok = ok && this.call(call.callee, args, iterator, ignored, span);
+    this.releaseAll(args);
+    return ok;
+}
+
+f<bool> Evaluator.runForeach(Frame& frame, SirId id, const ConstPointer& iterator, Completion& completion) {
+    const ForeachNode& node = frame.body.store.getForeach(id);
+    const Span span = node.header.span;
+    Completion ignored = Completion::NORMAL;
+    if isSirId(node.idxDecl) && !this.execStmt(frame, node.idxDecl, ignored) {
+        return false;
+    }
+    const Vector<ConstPointer> noArgs;
+    while true {
+        ConstValue valid;
+        if !this.step(span) || !this.call(node.isValid, noArgs, ConstPointer(), valid, span, iterator) {
+            return false;
+        }
+        if !valid.asBool() {
+            break;
+        }
+        if !this.bindForeachItem(frame, node, iterator) {
+            return false;
+        }
+        Completion bodyEnd = Completion::NORMAL;
+        if !this.execStmt(frame, node.body, bodyEnd) {
+            return false;
+        }
+        if bodyEnd == Completion::RETURN {
+            completion = Completion::RETURN;
+            return true;
+        }
+        if bodyEnd != Completion::NORMAL && frame.jumpTarget != id {
+            completion = bodyEnd;
+            return true;
+        }
+        if bodyEnd == Completion::BREAK {
+            break;
+        }
+        ConstValue ignoredValue;
+        if !this.call(node.next, noArgs, ConstPointer(), ignoredValue, span, iterator) {
+            return false;
+        }
+    }
+    return this.runCleanups(frame, node.headCleanups, span);
+}
+
+/**
+ * The item of the round: the index and the item come from `getIdx` (a pair), the item alone from `get`. The item variable is a reference to it, is built from it
+ * by the copy constructor, or holds a copy of it
+ */
+f<bool> Evaluator.bindForeachItem(Frame& frame, const ForeachNode& node, const ConstPointer& iterator) {
+    const Span span = node.header.span;
+    const Vector<ConstPointer> noArgs;
+    ConstPointer itemSource;
+    if isSirId(node.idxDecl) {
+        const FunctionInstance& getIdx = this.env.functions.get(node.getIdx);
+        unsigned long pairSize = 0ul;
+        ConstPointer pair;
+        ConstValue ignored;
+        if !this.getSize(getIdx.returnType, span, pairSize) || !this.allocateTemp(pairSize, span, pair) || !this.call(node.getIdx, noArgs, pair, ignored, span, iterator) {
+            return false;
+        }
+        unsigned long itemOffset = 0ul;
+        Vector<unsigned long> path;
+        path.pushBack(1ul);
+        if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, getIdx.returnType.id, path, itemOffset) {
+            return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the index pair is unknown"), span);
+        }
+        // The index is the first element of the pair
+        const LocalId idxLocal = frame.body.store.getDecl(node.idxDecl).local;
+        const MemResult copied = this.memory.transfer(frame.locals.get(idxLocal.index), pair, 8ul);
+        if copied != MemResult::OK {
+            return this.failMemory(copied, span);
+        }
+        if !this.loadPointer(pair.advance(itemOffset), span, itemSource) {
+            return false;
+        }
+    } else {
+        ConstValue reference;
+        if !this.call(node.get, noArgs, ConstPointer(), reference, span, iterator) {
+            return false;
+        }
+        itemSource = decodePointer(reference.bits);
+    }
+    const QualType itemType = frame.body.locals.get(node.itemBinding.index).valueType;
+    if isSirId(node.itemInit) {
+        if !this.execDecl(frame, node.itemInit) {
+            return false;
+        }
+    } else if !this.declareLocal(frame, node.itemBinding, span) {
+        return false;
+    }
+    const ConstPointer item = frame.locals.get(node.itemBinding.index);
+    if node.itemCtor != noFunctionInstanceId() {
+        ConstPointer slot;
+        Vector<ConstPointer> args;
+        if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, slot) || !this.storePointer(slot, itemSource, span) {
+            return false;
+        }
+        args.pushBack(slot);
+        const bool built = this.callConstructor(node.itemCtor, item, args, span);
+        this.releaseAll(args);
+        return built;
+    }
+    if this.isReferenceType(itemType) {
+        return this.storePointer(item, itemSource, span);
+    }
+    unsigned long size = 0ul;
+    if !this.getSize(itemType, span, size) {
+        return false;
+    }
+    const MemResult copied = this.memory.transfer(item, itemSource, size);
+    return copied == MemResult::OK || this.failMemory(copied, span);
 }
 
 /**
