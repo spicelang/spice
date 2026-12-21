@@ -1,0 +1,86 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/consteval/const-fold";
+import "@/sema/model/const-value";
+import "@/sema/model/ops-enums";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+/**
+ * The mapping from the operators and the types of the type checker to the ones of the fold. The type checker folds the operands of an expression with it, and the
+ * interpreter evaluates the same operators with the same functions.
+ */
+
+/**
+ * @return The folding operator of a binary operator kind of the rule table, for the operators that fold
+ */
+public f<FoldOp> getFoldOp(OpKind op) {
+    switch op {
+        case OpKind::LOGICAL_OR: { return FoldOp::LOGICAL_OR; }
+        case OpKind::LOGICAL_AND: { return FoldOp::LOGICAL_AND; }
+        case OpKind::BITWISE_OR: { return FoldOp::BIT_OR; }
+        case OpKind::BITWISE_XOR: { return FoldOp::BIT_XOR; }
+        case OpKind::BITWISE_AND: { return FoldOp::BIT_AND; }
+        case OpKind::EQUAL: { return FoldOp::EQUAL; }
+        case OpKind::NOT_EQUAL: { return FoldOp::NOT_EQUAL; }
+        case OpKind::LESS: { return FoldOp::LESS; }
+        case OpKind::GREATER: { return FoldOp::GREATER; }
+        case OpKind::LESS_EQUAL: { return FoldOp::LESS_EQUAL; }
+        case OpKind::GREATER_EQUAL: { return FoldOp::GREATER_EQUAL; }
+        case OpKind::SHIFT_LEFT: { return FoldOp::SHIFT_LEFT; }
+        case OpKind::SHIFT_RIGHT: { return FoldOp::SHIFT_RIGHT; }
+        case OpKind::PLUS: { return FoldOp::ADD; }
+        case OpKind::MINUS: { return FoldOp::SUB; }
+        case OpKind::MUL: { return FoldOp::MUL; }
+        case OpKind::DIV: { return FoldOp::DIV; }
+        case OpKind::REM: { return FoldOp::REM; }
+        // The compound assignments compute the operator on the place and the right side
+        case OpKind::PLUS_EQUAL: { return FoldOp::ADD; }
+        case OpKind::MINUS_EQUAL: { return FoldOp::SUB; }
+        case OpKind::MUL_EQUAL: { return FoldOp::MUL; }
+        case OpKind::DIV_EQUAL: { return FoldOp::DIV; }
+        case OpKind::REM_EQUAL: { return FoldOp::REM; }
+        case OpKind::SHL_EQUAL: { return FoldOp::SHIFT_LEFT; }
+        case OpKind::SHR_EQUAL: { return FoldOp::SHIFT_RIGHT; }
+        case OpKind::AND_EQUAL: { return FoldOp::BIT_AND; }
+        case OpKind::OR_EQUAL: { return FoldOp::BIT_OR; }
+        case OpKind::XOR_EQUAL: { return FoldOp::BIT_XOR; }
+        default: { panic(Error("The operator does not fold")); }
+    }
+}
+
+/**
+ * @param store The type store
+ * @param qualType The type of an operand or of a result of a fold. A reference wrapper is looked through
+ * @return The kind and the signedness that the fold reads the value in. An enum is an int, every kind that has no constant of its own (a pointer
+ * is nil, if it is a constant) is read as an unsigned long
+ */
+public f<FoldType> getFoldType(TypeStore& store, const QualType& qualType) {
+    const QualType plain = removeReferenceWrapper(store, qualType);
+    const bool isSigned = plain.quals.isSigned();
+    switch getKind(store, plain.id) {
+        case TypeKind::INT, TypeKind::ENUM: { return FoldType(ConstKind::INT, isSigned); }
+        case TypeKind::SHORT: { return FoldType(ConstKind::SHORT, isSigned); }
+        case TypeKind::LONG: { return FoldType(ConstKind::LONG, isSigned); }
+        case TypeKind::BYTE: { return FoldType(ConstKind::BYTE, isSigned); }
+        case TypeKind::CHAR: { return FoldType(ConstKind::CHAR, isSigned); }
+        case TypeKind::BOOL: { return FoldType(ConstKind::BOOL, false); }
+        case TypeKind::DOUBLE: { return FoldType(ConstKind::DOUBLE, true); }
+        case TypeKind::STRING: { return FoldType(ConstKind::STRING, false); }
+        default: { return FoldType(ConstKind::LONG, false); }
+    }
+}
+
+/**
+ * @return The folding operator of a prefix operator kind of the rule table, for the operators that fold
+ */
+public f<FoldUnaryOp> getFoldUnaryOp(OpKind op) {
+    switch op {
+        case OpKind::PREFIX_MINUS: { return FoldUnaryOp::NEGATE; }
+        case OpKind::PREFIX_NOT: { return FoldUnaryOp::NOT; }
+        case OpKind::PREFIX_BITWISE_NOT: { return FoldUnaryOp::BITWISE_NOT; }
+        default: { panic(Error("The operator does not fold")); }
+    }
+}

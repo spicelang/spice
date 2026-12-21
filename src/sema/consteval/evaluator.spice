@@ -1,0 +1,707 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id-vec";
+import "@/sema/consteval/const-fold";
+import "@/sema/consteval/const-memory";
+import "@/sema/consteval/fold-types";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
+import "@/sema/model/instances";
+import "@/sema/model/ops-rules";
+import "@/sema/model/ops-enums";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+/**
+ * The compile-time interpreter: a tree walker over the checked and lowered SIR of a body. It evaluates on the abstract memory (`ConstMemory`), so an operation that
+ * is undefined behavior at runtime is an error of the evaluation, and the compiler never crashes or hangs on it.
+ *
+ * What it evaluates so far: the scalars (integers, `bool`, `char`, `byte`, `double`, enums) in locals, the operators and casts of the fold (the evaluation calls the
+ * same functions as the constant folding of the type checker), `if`, `while`, `do while`, `for`, `break`, `continue`, `return`, `assert`, and calls of functions
+ * with scalar parameters and result. Every other node is an error `UNSUPPORTED` that names the node. The check is dynamic: a node that the evaluation does not reach
+ * does not matter.
+ */
+
+/**
+ * Why an evaluation stopped
+ */
+public type EvalStatus enum {
+    OK,
+    UNSUPPORTED, // The evaluation reached an operation that cannot run at compile time (yet)
+    UNDEFINED_BEHAVIOR, // The evaluated program does something that is undefined at runtime: a memory error, a division by zero, a read of an uninitialized variable
+    ASSERTION, // An `assert` of the evaluated program failed
+    LIMIT, // A limit was exceeded: the number of steps, the call depth or the size of the memory
+    CYCLE, // A callee is being checked further up the chain
+    ERROR // A callee has no body that can be used. A diagnostic was reported already if there is one to report
+}
+
+/**
+ * What a request for the body of a callee found out
+ */
+public type BodyAvailability enum {
+    READY,
+    CYCLE,
+    ERROR
+}
+
+/**
+ * The source of the bodies of the callees. The demand-driven check of the bodies (`BodyQuery` of `sema/lower`) implements it, because the interpreter lives below it
+ */
+public type ICalleeBodies interface {
+    /**
+     * @param instance The callee
+     * @param body Receives the checked body, which is lowered and drop-elaborated, if the result is READY
+     */
+    public f<BodyAvailability> require(FunctionInstanceId instance, SirBody*& body);
+}
+
+/**
+ * What the evaluation reads. The pointers are owned by the compilation
+ */
+public type EvalEnv struct {
+    public TypeStore* types
+    public OpRuleTable* rules
+    public ConstPool* consts
+    public IdVec<FunctionInstance>* functions
+    public ITargetLayout* layout
+    public ICalleeBodies* bodies
+}
+
+public type EvalLimits struct {
+    public unsigned long steps = 10000000ul
+    public unsigned int callDepth = 512u
+    public unsigned long memory = 268435456ul
+}
+
+/**
+ * How a statement ended
+ */
+type Completion enum {
+    NORMAL,
+    BREAK,
+    CONTINUE,
+    RETURN
+}
+
+/**
+ * The state of one call: the memory of the locals of the body, by `LocalId`, and the value of a `return`
+ */
+type Frame struct {
+    SirBody* body
+    Vector<ConstPointer> locals
+    ConstValue value
+    bool hasValue
+    SirId jumpTarget // The loop that a `break` or `continue` goes to
+}
+
+p Frame.ctor() {
+    this.body = nil<SirBody*>;
+    this.hasValue = false;
+    this.jumpTarget = noSirId();
+}
+
+public type Evaluator struct {
+    EvalEnv env
+    EvalLimits limits
+    ConstMemory memory
+    public EvalStatus status
+    public String detail // What went wrong, for the first problem
+    public Span errorSpan // Where, in the body that was evaluated at the time
+    unsigned long steps
+    unsigned int depth
+}
+
+public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
+    this.env = env;
+    this.limits = limits;
+    this.memory = ConstMemory(limits.memory);
+    this.status = EvalStatus::OK;
+    this.steps = 0ul;
+    this.depth = 0u;
+}
+
+public const f<unsigned long> Evaluator.getSteps() {
+    return this.steps;
+}
+
+/**
+ * Evaluate a call
+ *
+ * @param instance The function to call. It takes scalar parameters and returns a scalar
+ * @param args The values of the arguments
+ * @param value Receives the result, if the status is OK
+ * @return The status, which is also `this.status`
+ */
+public f<EvalStatus> Evaluator.evaluateCall(FunctionInstanceId instance, const Vector<ConstValue>& args, ConstValue& value) {
+    this.status = EvalStatus::OK;
+    if !this.call(instance, args, value, Span()) {
+        assert this.status != EvalStatus::OK;
+    }
+    return this.status;
+}
+
+// The first problem decides about the status
+f<bool> Evaluator.fail(EvalStatus status, const String& detail, const Span& span) {
+    if this.status == EvalStatus::OK {
+        this.status = status;
+        this.detail = detail;
+        this.errorSpan = span;
+    }
+    return false;
+}
+
+f<bool> Evaluator.failMemory(MemResult outcome, const Span& span) {
+    switch outcome {
+        case MemResult::LIMIT: { return this.fail(EvalStatus::LIMIT, String("The memory limit of the evaluation is exceeded"), span); }
+        case MemResult::UNINITIALIZED: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A read of an uninitialized variable"), span); }
+        case MemResult::USE_AFTER_FREE: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An access to memory after the end of its lifetime"), span); }
+        case MemResult::NULL_DEREF: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A dereference of a null pointer"), span); }
+        case MemResult::READ_ONLY: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A write to read-only memory"), span); }
+        default: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An access outside of an allocation"), span); }
+    }
+}
+
+f<bool> Evaluator.unsupported(SirKind kind, const Span& span) {
+    return this.fail(EvalStatus::UNSUPPORTED, String("The node '") + String(getSirKindName(kind)) + String("' cannot be evaluated at compile time"), span);
+}
+
+// A step is one visited node
+f<bool> Evaluator.step(const Span& span) {
+    this.steps++;
+    if this.steps > this.limits.steps {
+        return this.fail(EvalStatus::LIMIT, String("The step limit of the evaluation is exceeded"), span);
+    }
+    return true;
+}
+
+f<bool> isScalarKind(TypeKind kind) {
+    switch kind {
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM: { return true; }
+        default: { return false; }
+    }
+}
+
+// The size of a scalar in memory
+f<bool> Evaluator.getScalarSize(const QualType& valueType, const Span& span, unsigned long& size) {
+    const QualType plain = removeReferenceWrapper(*this.env.types, valueType);
+    const TypeKind kind = getKind(*this.env.types, plain.id);
+    if !isScalarKind(kind) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("A value of a type other than a scalar cannot be evaluated at compile time"), span);
+    }
+    // An enum is stored like an int
+    size = this.env.layout.getScalarLayout(kind == TypeKind::ENUM ? TypeKind::INT : kind).size;
+    return true;
+}
+
+f<bool> Evaluator.readScalar(const ConstPointer& place, const QualType& valueType, const Span& span, ConstValue& out) {
+    unsigned long size = 0ul;
+    if !this.getScalarSize(valueType, span, size) {
+        return false;
+    }
+    unsigned long bits = 0ul;
+    const MemResult read = this.memory.readInt(place, size, bits);
+    if read != MemResult::OK {
+        return this.failMemory(read, span);
+    }
+    // The bits are stored zero-extended to the width of the kind, like the constants do
+    out = ConstValue(getFoldType(*this.env.types, valueType).kind, cast<long>(bits));
+    return true;
+}
+
+f<bool> Evaluator.writeScalar(const ConstPointer& place, const QualType& valueType, const Span& span, const ConstValue& value) {
+    unsigned long size = 0ul;
+    if !this.getScalarSize(valueType, span, size) {
+        return false;
+    }
+    const MemResult written = this.memory.writeInt(place, size, cast<unsigned long>(value.bits));
+    if written != MemResult::OK {
+        return this.failMemory(written, span);
+    }
+    return true;
+}
+
+f<QualType> Evaluator.typeOf(Frame& frame, SirId id) {
+    return getSirHeader(frame.body.store, id).valueType;
+}
+
+/**
+ * Evaluate an expression that has a scalar value
+ */
+f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
+    const SirStore& store = frame.body.store;
+    const SirHeader* header = getSirHeader(store, id);
+    if !this.step(header.span) {
+        return false;
+    }
+    switch store.getKind(id) {
+        case SirKind::CONST: {
+            out = this.env.consts.get(store.getConst(id).value);
+            return true;
+        }
+        case SirKind::LOCAL_REF: {
+            ConstPointer place;
+            return this.evalPlace(frame, id, place) && this.readScalar(place, header.valueType, header.span, out);
+        }
+        case SirKind::PRIM_BINARY: { return this.evalBinary(frame, id, out); }
+        case SirKind::PRIM_UNARY: {
+            const PrimUnaryNode& node = store.getPrimUnary(id);
+            ConstValue operand;
+            if !this.evalExpr(frame, node.operand, operand) {
+                return false;
+            }
+            const FoldUnaryOp op = getFoldUnaryOp(this.env.rules.get(node.opRule).op);
+            out = foldUnary(op, operand, getFoldType(*this.env.types, this.typeOf(frame, node.operand)), getFoldType(*this.env.types, header.valueType));
+            return true;
+        }
+        case SirKind::LOGICAL_AND: {
+            const LogicalAndNode& node = store.getLogicalAnd(id);
+            ConstValue lhs;
+            if !this.evalExpr(frame, node.lhs, lhs) {
+                return false;
+            }
+            if !lhs.asBool() {
+                out = makeConstBool(false);
+                return true;
+            }
+            return this.evalExpr(frame, node.rhs, out);
+        }
+        case SirKind::LOGICAL_OR: {
+            const LogicalOrNode& node = store.getLogicalOr(id);
+            ConstValue lhs;
+            if !this.evalExpr(frame, node.lhs, lhs) {
+                return false;
+            }
+            if lhs.asBool() {
+                out = makeConstBool(true);
+                return true;
+            }
+            return this.evalExpr(frame, node.rhs, out);
+        }
+        case SirKind::TERNARY: {
+            const TernaryNode& node = store.getTernary(id);
+            ConstValue cond;
+            if !this.evalExpr(frame, node.cond, cond) {
+                return false;
+            }
+            return this.evalExpr(frame, cond.asBool() ? node.thenExpr : node.elseExpr, out);
+        }
+        case SirKind::CAST: { return this.evalCast(frame, id, out); }
+        case SirKind::ASSIGN: { return this.evalAssign(frame, id, out); }
+        case SirKind::INC_DEC: { return this.evalIncDec(frame, id, out); }
+        case SirKind::EXPR_SCOPE: {
+            const ExprScopeNode& node = store.getExprScope(id);
+            return this.evalExpr(frame, node.expr, out) && this.runCleanups(frame, node.cleanups, header.span);
+        }
+        case SirKind::CALL: { return this.evalCall(frame, id, out); }
+        default: { return this.unsupported(store.getKind(id), header.span); }
+    }
+}
+
+/**
+ * Evaluate a place: the address of the memory that it denotes
+ */
+f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
+    const SirStore& store = frame.body.store;
+    const SirHeader* header = getSirHeader(store, id);
+    if store.getKind(id) != SirKind::LOCAL_REF {
+        return this.unsupported(store.getKind(id), header.span);
+    }
+    const LocalId local = store.getLocalRef(id).local;
+    out = frame.locals.get(local.index);
+    if out.isNull() {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A variable is used outside of its lifetime"), header.span);
+    }
+    return true;
+}
+
+f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
+    const PrimBinaryNode& node = frame.body.store.getPrimBinary(id);
+    const Span span = node.header.span;
+    ConstValue lhs;
+    ConstValue rhs;
+    if node.rhsFirst {
+        if !this.evalExpr(frame, node.rhs, rhs) || !this.evalExpr(frame, node.lhs, lhs) {
+            return false;
+        }
+    } else if !this.evalExpr(frame, node.lhs, lhs) || !this.evalExpr(frame, node.rhs, rhs) {
+        return false;
+    }
+    const FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
+    const FoldType rhsType = getFoldType(*this.env.types, this.typeOf(frame, node.rhs));
+    const FoldOp op = getFoldOp(this.env.rules.get(node.opRule).op);
+    if (op == FoldOp::DIV || op == FoldOp::REM) && lhsType.kind != ConstKind::DOUBLE && rhsType.kind != ConstKind::DOUBLE && isZero(rhs, rhsType) {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A division by zero"), span);
+    }
+    const FoldResult folded = foldBinary(op, lhs, lhsType, rhs, rhsType, getFoldType(*this.env.types, node.header.valueType));
+    if folded.divisionByZero {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A division by zero"), span);
+    }
+    if folded.unfoldable {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The operator has no evaluation for these operands"), span);
+    }
+    out = folded.value;
+    return true;
+}
+
+f<bool> Evaluator.evalCast(Frame& frame, SirId id, ConstValue& out) {
+    const CastNode& node = frame.body.store.getCast(id);
+    switch node.kind {
+        case ConvKind::INT_RESIZE, ConvKind::INT_SIGN, ConvKind::INT_TO_FP, ConvKind::FP_TO_INT, ConvKind::FP_RESIZE, ConvKind::CONSTIFY: {
+            ConstValue operand;
+            if !this.evalExpr(frame, node.expr, operand) {
+                return false;
+            }
+            const FoldResult folded = foldCast(operand, getFoldType(*this.env.types, this.typeOf(frame, node.expr)), getFoldType(*this.env.types, node.header.valueType));
+            if folded.unfoldable {
+                return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A conversion of a double that does not fit into the integer"), node.header.span);
+            }
+            out = folded.value;
+            return true;
+        }
+        default: { return this.unsupported(SirKind::CAST, node.header.span); }
+    }
+}
+
+f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
+    const AssignNode& node = frame.body.store.getAssign(id);
+    if node.kind != AssignKind::STORE {
+        return this.unsupported(SirKind::ASSIGN, node.header.span);
+    }
+    // The right side is evaluated first, then the place, like the code generation does
+    ConstPointer place;
+    if !this.evalExpr(frame, node.rhs, out) || !this.evalPlace(frame, node.lhs, place) {
+        return false;
+    }
+    return this.writeScalar(place, this.typeOf(frame, node.lhs), node.header.span, out);
+}
+
+f<bool> Evaluator.evalIncDec(Frame& frame, SirId id, ConstValue& out) {
+    const IncDecNode& node = frame.body.store.getIncDec(id);
+    const QualType placeType = this.typeOf(frame, node.place);
+    ConstPointer place;
+    ConstValue old;
+    if !this.evalPlace(frame, node.place, place) || !this.readScalar(place, placeType, node.header.span, old) {
+        return false;
+    }
+    const FoldUnaryOp op = this.env.rules.get(node.opRule).op == OpKind::PREFIX_PLUS_PLUS || this.env.rules.get(node.opRule).op == OpKind::POSTFIX_PLUS_PLUS ?
+        FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT;
+    const FoldType foldType = getFoldType(*this.env.types, placeType);
+    const ConstValue updated = foldUnary(op, old, foldType, foldType);
+    if !this.writeScalar(place, placeType, node.header.span, updated) {
+        return false;
+    }
+    out = node.prefix ? updated : old;
+    return true;
+}
+
+f<bool> Evaluator.evalCall(Frame& frame, SirId id, ConstValue& out) {
+    const CallNode& node = frame.body.store.getCall(id);
+    if isSirId(node.receiver) {
+        return this.unsupported(SirKind::CALL, node.header.span);
+    }
+    Vector<ConstValue> args;
+    for unsigned int i = 0u; i < node.args.count; i++ {
+        const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(node.args, i));
+        if arg.passing != ArgPassing::BY_VALUE {
+            return this.unsupported(SirKind::ARG, arg.header.span);
+        }
+        ConstValue value;
+        if !this.evalExpr(frame, arg.expr, value) {
+            return false;
+        }
+        args.pushBack(value);
+    }
+    return this.call(node.callee, args, out, node.header.span);
+}
+
+// Run the cleanups of a scope: the end of the lifetime of a variable. A drop or a free has no evaluation for the scalars that this version evaluates
+f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        const SirId cleanup = frame.body.store.getChild(cleanups, i);
+        if frame.body.store.getKind(cleanup) != SirKind::LIFETIME_END {
+            return this.unsupported(frame.body.store.getKind(cleanup), span);
+        }
+        const LocalId local = frame.body.store.getLifetimeEnd(cleanup).local;
+        this.memory.release(frame.locals.get(local.index));
+        frame.locals[local.index] = ConstPointer();
+    }
+    return true;
+}
+
+// Make the memory of a local, which is not written yet
+f<bool> Evaluator.declareLocal(Frame& frame, LocalId local, const Span& span) {
+    // A declaration that runs again (the body of a loop) starts a new lifetime
+    this.memory.release(frame.locals.get(local.index));
+    unsigned long size = 0ul;
+    if !this.getScalarSize(frame.body.locals.get(local.index).valueType, span, size) {
+        return false;
+    }
+    ConstPointer place;
+    const MemResult allocated = this.memory.allocate(AllocKind::STACK, size, place);
+    if allocated != MemResult::OK {
+        return this.failMemory(allocated, span);
+    }
+    frame.locals[local.index] = place;
+    return true;
+}
+
+/**
+ * Evaluate a call of a function with scalar parameters and result
+ */
+f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstValue>& args, ConstValue& out, const Span& span) {
+    if this.depth >= this.limits.callDepth {
+        return this.fail(EvalStatus::LIMIT, String("The call depth limit of the evaluation is exceeded"), span);
+    }
+    SirBody* body = nil<SirBody*>;
+    switch this.env.bodies.require(instance, body) {
+        case BodyAvailability::CYCLE: {
+            return this.fail(EvalStatus::CYCLE, String("The function is being checked already: the evaluation needs its own result"), span);
+        }
+        case BodyAvailability::ERROR: { return this.fail(EvalStatus::ERROR, String("The function has no body that can be evaluated"), span); }
+        default: {}
+    }
+    const FunctionInstance& function = this.env.functions.get(instance);
+    Frame frame;
+    frame.body = body;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        frame.locals.pushBack(ConstPointer());
+    }
+    this.depth++;
+    const bool ok = this.runCall(frame, function, args, span);
+    this.depth--;
+    // The memory of the frame ends with it
+    for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
+        this.memory.release(frame.locals.get(i));
+    }
+    if !ok {
+        return false;
+    }
+    if isTypeId(function.returnType.id) {
+        if !frame.hasValue {
+            return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("The function ends without a return value"), span);
+        }
+        out = frame.value;
+    }
+    return true;
+}
+
+f<bool> Evaluator.runCall(Frame& frame, const FunctionInstance& function, const Vector<ConstValue>& args, const Span& span) {
+    SirBody& body = *frame.body;
+    if body.thisLocal != noLocalId() || body.root == noSirId() {
+        return this.unsupported(SirKind::CALL, span);
+    }
+    // The parameters are the locals that are marked as such, in the order of the declaration. `result` is a local of its own
+    unsigned long param = 0ul;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        const LocalId local = Id<LocalTag>(cast<unsigned int>(i));
+        if !body.locals.get(i).isParam || body.locals.get(i).isResult {
+            continue;
+        }
+        if param >= args.getSize() {
+            return this.fail(EvalStatus::ERROR, String("The call has fewer arguments than the function has parameters"), span);
+        }
+        if !this.declareLocal(frame, local, span) || !this.writeScalar(frame.locals.get(i), body.locals.get(i).valueType, span, args.get(param)) {
+            return false;
+        }
+        param++;
+    }
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        if body.locals.get(i).isResult && isTypeId(function.returnType.id) {
+            if !this.declareLocal(frame, Id<LocalTag>(cast<unsigned int>(i)), span) {
+                return false;
+            }
+        }
+    }
+    Completion completion = Completion::NORMAL;
+    return this.execStmt(frame, body.root, completion);
+}
+
+/**
+ * Execute a statement
+ *
+ * @param completion Receives how the statement ended
+ * @return False if the evaluation stopped
+ */
+f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
+    const SirStore& store = frame.body.store;
+    const SirHeader* header = getSirHeader(store, id);
+    completion = Completion::NORMAL;
+    if !this.step(header.span) {
+        return false;
+    }
+    switch store.getKind(id) {
+        case SirKind::BLOCK: {
+            const BlockNode& node = store.getBlock(id);
+            for unsigned int i = 0u; i < node.statements.count; i++ {
+                if !this.execStmt(frame, store.getChild(node.statements, i), completion) {
+                    return false;
+                }
+                // The jump ran the cleanups of the scopes that it leaves
+                if completion != Completion::NORMAL {
+                    return true;
+                }
+            }
+            return this.runCleanups(frame, node.exitCleanups, header.span);
+        }
+        case SirKind::EXPR_STMT: {
+            ConstValue ignored;
+            return this.evalExpr(frame, store.getExprStmt(id).expr, ignored);
+        }
+        case SirKind::DECL: { return this.execDecl(frame, id); }
+        case SirKind::IF: {
+            const IfNode& node = store.getIf(id);
+            ConstValue cond;
+            if !this.evalExpr(frame, node.cond, cond) {
+                return false;
+            }
+            if cond.asBool() {
+                return this.execStmt(frame, node.thenBody, completion);
+            }
+            return !isSirId(node.elseBody) || this.execStmt(frame, node.elseBody, completion);
+        }
+        case SirKind::WHILE: {
+            const WhileNode& node = store.getWhile(id);
+            return this.execLoop(frame, id, noSirId(), node.cond, noSirId(), node.body, SirRange(), false, completion);
+        }
+        case SirKind::DO_WHILE: {
+            const DoWhileNode& node = store.getDoWhile(id);
+            return this.execLoop(frame, id, noSirId(), node.cond, noSirId(), node.body, SirRange(), true, completion);
+        }
+        case SirKind::FOR: {
+            const ForNode& node = store.getFor(id);
+            return this.execLoop(frame, id, node.init, node.cond, node.step, node.body, node.headCleanups, false, completion);
+        }
+        case SirKind::BREAK: {
+            const BreakNode& node = store.getBreak(id);
+            frame.jumpTarget = node.target;
+            completion = Completion::BREAK;
+            return this.runCleanups(frame, node.cleanups, header.span);
+        }
+        case SirKind::CONTINUE: {
+            const ContinueNode& node = store.getContinue(id);
+            frame.jumpTarget = node.target;
+            completion = Completion::CONTINUE;
+            return this.runCleanups(frame, node.cleanups, header.span);
+        }
+        case SirKind::RETURN: { return this.execReturn(frame, id, completion); }
+        case SirKind::ASSERT: {
+            ConstValue cond;
+            if !this.evalExpr(frame, store.getAssert(id).cond, cond) {
+                return false;
+            }
+            return cond.asBool() || this.fail(EvalStatus::ASSERTION, String("An assertion of the evaluated program failed"), header.span);
+        }
+        default: { return this.unsupported(store.getKind(id), header.span); }
+    }
+}
+
+f<bool> Evaluator.execDecl(Frame& frame, SirId id) {
+    const DeclNode& node = frame.body.store.getDecl(id);
+    if node.kind != InitKind::DIRECT && node.kind != InitKind::ZERO {
+        return this.unsupported(SirKind::DECL, node.header.span);
+    }
+    // The initializer is evaluated before the variable exists, so it cannot read it
+    ConstValue value;
+    if node.kind == InitKind::DIRECT && !this.evalExpr(frame, node.init, value) {
+        return false;
+    }
+    if !this.declareLocal(frame, node.local, node.header.span) {
+        return false;
+    }
+    if node.kind == InitKind::DIRECT {
+        return this.writeScalar(frame.locals.get(node.local.index), frame.body.locals.get(node.local.index).valueType, node.header.span, value);
+    }
+    return true;
+}
+
+f<bool> Evaluator.execReturn(Frame& frame, SirId id, Completion& completion) {
+    const ReturnNode& node = frame.body.store.getReturn(id);
+    if node.mode != ReturnMode::DIRECT {
+        return this.unsupported(SirKind::RETURN, node.header.span);
+    }
+    if isSirId(node.value) {
+        if !this.evalExpr(frame, node.value, frame.value) {
+            return false;
+        }
+        frame.hasValue = true;
+    } else {
+        // The value of a function that returns without one is its `result` variable
+        for unsigned long i = 0ul; i < frame.body.locals.getSize(); i++ {
+            if frame.body.locals.get(i).isResult && !frame.locals.get(i).isNull() {
+                if !this.readScalar(frame.locals.get(i), frame.body.locals.get(i).valueType, node.header.span, frame.value) {
+                    return false;
+                }
+                frame.hasValue = true;
+            }
+        }
+    }
+    completion = Completion::RETURN;
+    return this.runCleanups(frame, node.cleanups, node.header.span);
+}
+
+/**
+ * The three loops. A `for` has an init and a step, a `do while` runs the body before the first check of the condition
+ */
+f<bool> Evaluator.execLoop(Frame& frame, SirId loop, SirId init, SirId cond, SirId step, SirId body, const SirRange& headCleanups, bool bodyFirst,
+    Completion& completion) {
+    const Span span = getSirHeader(frame.body.store, loop).span;
+    Completion ignored = Completion::NORMAL;
+    if isSirId(init) && !this.execStmt(frame, init, ignored) {
+        return false;
+    }
+    bool first = true;
+    while true {
+        if !(bodyFirst && first) && isSirId(cond) {
+            ConstValue condValue;
+            if !this.step(span) || !this.evalExpr(frame, cond, condValue) {
+                return false;
+            }
+            if !condValue.asBool() {
+                break;
+            }
+        }
+        first = false;
+        Completion bodyEnd = Completion::NORMAL;
+        if !this.execStmt(frame, body, bodyEnd) {
+            return false;
+        }
+        if bodyEnd == Completion::RETURN {
+            completion = Completion::RETURN;
+            return true; // The return ran all cleanups
+        }
+        if bodyEnd != Completion::NORMAL && frame.jumpTarget != loop {
+            // A jump to a loop further out
+            completion = bodyEnd;
+            return true;
+        }
+        if bodyEnd == Completion::BREAK {
+            break;
+        }
+        if isSirId(step) {
+            ConstValue ignoredValue;
+            if !this.evalExpr(frame, step, ignoredValue) {
+                return false;
+            }
+        }
+    }
+    return this.runCleanups(frame, headCleanups, span);
+}

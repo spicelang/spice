@@ -241,3 +241,18 @@ public f<MemResult> ConstMemory.copy(const ConstPointer& target, const ConstPoin
     }
     return this.write(target, data);
 }
+
+/**
+ * End the lifetime of a `STACK` allocation, when its frame or its variable ends. Later accesses are errors (`USE_AFTER_FREE`)
+ */
+public p ConstMemory.release(const ConstPointer& pointer) {
+    if pointer.isNull() || cast<unsigned long>(pointer.allocation) >= this.allocations.getSize() {
+        return;
+    }
+    ConstAllocation& allocation = this.allocations.get(pointer.allocation);
+    assert allocation.kind == AllocKind::STACK;
+    if allocation.live {
+        allocation.live = false;
+        this.liveBytes -= allocation.bytes.getSize();
+    }
+}

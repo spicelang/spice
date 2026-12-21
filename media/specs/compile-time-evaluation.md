@@ -91,8 +91,9 @@ Non-goals:
 | Compile to LLVM and run it (JIT) | No. It breaks cross-compilation (host is not target), it is circular for type-level uses (array sizes are needed before codegen), it cannot detect undefined behavior and a bug in user code can hang or crash the compiler |
 | Interpret the SIR                | **Yes.** It is typed and resolved, constructor, copy and destructor calls are explicit after lowering, and the target layout is known |
 
-The interpreter lives in `src/sema/consteval/`, next to the operator folding. It may import only layers below `sema`
-(`tools/check_layering.py`). The conversion of a result into an LLVM constant lives in `src/codegen/`, which may import
+The interpreter lives in `src/sema/consteval/`, next to the operator folding. It may import the layers below `sema` and
+`sema/sir` (`tools/check_layering.py` allows that for `consteval`), but not `check` and `lower`: it gets the bodies of the
+callees through an interface (`ICalleeBodies`), which `BodyQuery` implements. The conversion of a result into an LLVM constant lives in `src/codegen/`, which may import
 `sema`.
 
 ### Memory model
