@@ -649,3 +649,69 @@ f<bool> testEvaluatorBindsForeachItemsByReference() {
     assert value.asInt() == 60;
     return true;
 }
+
+// An iterator that is no array iterator: it logs the calls in a field, and its `getIdx` has an item that lives in the iterator
+const string COUNTERS = "type Counter<I> struct : IIterator<I> {\n    int current\n    int limit\n    I last\n    int log\n}\n\np Counter.ctor(int limit) {\n    this.current = 0;\n    this.limit = limit;\n    this.last = cast<I>(0);\n    this.log = 0;\n}\n\nf<int> Counter.note(int digit) {\n    this.log = this.log * 10 + digit;\n    return digit;\n}\n\nf<I&> Counter.get() {\n    this.log = this.log * 10 + 2;\n    this.last = cast<I>(this.current * 10);\n    return this.last;\n}\n\nf<Pair<unsigned long, I&>> Counter.getIdx() {\n    this.log = this.log * 10 + 2;\n    this.last = cast<I>(this.current * 10);\n    return Pair<unsigned long, I&>(cast<unsigned long>(this.current), this.last);\n}\n\nf<bool> Counter.isValid() {\n    return this.current < this.limit;\n}\n\np Counter.next() {\n    this.current++;\n}\n\n";
+
+#[test]
+f<bool> testEvaluatorReleasesThePairOfEveryRound() {
+    const String source = String(ITERATORS) + COUNTERS + "f<int> run() {\n    Counter<int> counter = Counter<int>(3);\n    int total = 0;\n    foreach long index, int item : counter {\n        total += cast<int>(index) + item;\n    }\n    return total;\n}\n";
+    ConstValue value;
+    unsigned long liveBytes = 1ul;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    // (0 + 0) + (1 + 10) + (2 + 20), and no pair stays behind
+    assert value.asInt() == 33;
+    assert liveBytes == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorRunsTheItemInitializerBeforeTheIterator() {
+    const String source = String(ITERATORS) + COUNTERS + "f<int> run() {\n    Counter<int> counter = Counter<int>(2);\n    foreach int item = counter.note(1) : counter {\n    }\n    return counter.log;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 1212;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReturnsFromAForeachOverAnIteratorObject() {
+    const String source = String(ITERATORS) + COUNTERS + "type Holder struct {\n    Counter<int> counter\n}\n\nf<int> Holder.first() {\n    foreach int item : this.counter {\n        if item >= 10 { return item; }\n    }\n    return -1;\n}\n\n" +
+        "f<int> run() {\n    Holder holder = Holder{Counter<int>(4)};\n    const int found = holder.first();\n    return found * 100 + holder.counter.current;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 10 * 100 + 1;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorPassesSizedArraysForUnsizedParameters() {
+    const string source = "f<int> sum(int[] values, int count) {\n    int total = 0;\n    unsafe {\n        for int i = 0; i < count; i++ {\n            total += values[i];\n        }\n    }\n    return total;\n}\n\nf<int> run() {\n    int[3] values = [7, 8, 9];\n    return sum(values, 3);\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 24;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorYieldsTheValueOfAssignmentsThroughReferences() {
+    const string source = "f<int> run() {\n    int x = 1;\n    int& r = x;\n    const int stored = (r = 7);\n    return stored * 10 + x;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 77;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsUninitializedSourcesOfReferenceAssignments() {
+    const string source = "f<int> run() {\n    int dst = 0;\n    int& r = dst;\n    int src;\n    r = src;\n    return 1;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::UNDEFINED_BEHAVIOR;
+    return true;
+}

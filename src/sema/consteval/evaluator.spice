@@ -864,6 +864,10 @@ f<bool> Evaluator.evalRefAssign(Frame& frame, SirId id, ConstValue& out) {
     if read != MemResult::OK {
         return this.failMemory(read, node.header.span);
     }
+    if this.isScalarType(referentType) {
+        // A scalar is read and written with the checks, so the value of an uninitialized source is reported, and the assignment has the value that it stores
+        return this.readScalar(referent, referentType, node.header.span, out) && this.writeScalar(decodePointer(cast<long>(bits)), referentType, node.header.span, out);
+    }
     unsigned long size = 0ul;
     if !this.getSize(referentType, node.header.span, size) {
         return false;
@@ -1085,20 +1089,32 @@ f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest,
         }
     }
     Vector<ConstPointer> args;
-    bool ok = this.evalArgs(frame, node.args, args);
+    bool ok = this.evalArgs(frame, node.args, this.env.functions.get(node.callee).paramTypes, args);
     ok = ok && this.call(node.callee, args, dest, out, node.header.span, receiver);
     this.releaseAll(args);
     return ok;
 }
 
 // The arguments are built in memory of the caller, which the callee copies into its parameters. A reference parameter gets the address of its argument
-f<bool> Evaluator.evalArgs(Frame& frame, const SirRange& range, Vector<ConstPointer>& args) {
+f<bool> Evaluator.evalArgs(Frame& frame, const SirRange& range, const Vector<QualType>& paramTypes, Vector<ConstPointer>& args) {
     for unsigned int i = 0u; i < range.count; i++ {
         const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(range, i));
         if arg.passing != ArgPassing::BY_VALUE && arg.passing != ArgPassing::BY_REF {
             return this.unsupported(SirKind::ARG, arg.header.span);
         }
         ConstPointer slot;
+        if this.decaysToPointer(frame, arg.expr, paramTypes, i) {
+            // A sized array that is passed for an array of an unknown size is passed by its address
+            ConstPointer array;
+            if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, arg.header.span, slot) {
+                return false;
+            }
+            args.pushBack(slot);
+            if !this.evalPlace(frame, arg.expr, array) || !this.storePointer(slot, array, arg.header.span) {
+                return false;
+            }
+            continue;
+        }
         if arg.passing == ArgPassing::BY_REF {
             ConstPointer target;
             if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, arg.header.span, slot) {
@@ -1120,6 +1136,14 @@ f<bool> Evaluator.evalArgs(Frame& frame, const SirRange& range, Vector<ConstPoin
         }
     }
     return true;
+}
+
+f<bool> Evaluator.decaysToPointer(Frame& frame, SirId expr, const Vector<QualType>& paramTypes, unsigned int index) {
+    if cast<unsigned long>(index) >= paramTypes.getSize() {
+        return false;
+    }
+    const TypeNode& param = this.env.types.get(this.valueTypeOf(paramTypes.get(cast<unsigned long>(index))).id);
+    return param.kind == TypeKind::ARRAY && param.arraySize == ARRAY_SIZE_UNKNOWN && this.isAggregateType(this.valueTypeOf(this.typeOf(frame, expr)));
 }
 
 p Evaluator.releaseAll(const Vector<ConstPointer>& slots) {
@@ -1166,7 +1190,7 @@ f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest)
         return this.unsupported(SirKind::CTOR_CALL, node.header.span);
     }
     Vector<ConstPointer> args;
-    const bool ok = this.evalArgs(frame, node.args, args) && this.callConstructor(node.ctorFn, object, args, node.header.span);
+    const bool ok = this.evalArgs(frame, node.args, this.env.functions.get(node.ctorFn).paramTypes, args) && this.callConstructor(node.ctorFn, object, args, node.header.span);
     this.releaseAll(args);
     return ok;
 }
@@ -1343,7 +1367,7 @@ f<bool> Evaluator.evalNewCall(Frame& frame, SirId id, ConstValue& out) {
     if isFunctionInstanceId(node.ctorFn) {
         // The constructor builds the object in the memory
         Vector<ConstPointer> args;
-        const bool built = this.evalArgs(frame, node.args, args) && this.callConstructor(node.ctorFn, target, args, node.header.span);
+        const bool built = this.evalArgs(frame, node.args, this.env.functions.get(node.ctorFn).paramTypes, args) && this.callConstructor(node.ctorFn, target, args, node.header.span);
         this.releaseAll(args);
         if !built {
             return false;
@@ -1597,7 +1621,7 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
     Vector<ConstPointer> args;
     bool ok = true;
     if node.kind == InitKind::CTOR {
-        ok = this.evalArgs(frame, node.args, args);
+        ok = this.evalArgs(frame, node.args, this.env.functions.get(node.ctorFn).paramTypes, args);
     } else if node.kind != InitKind::DEFAULT {
         // The copy and the move constructor take the object that they copy from by reference
         ConstPointer source;
@@ -1775,16 +1799,10 @@ f<bool> Evaluator.execForeach(Frame& frame, SirId id, Completion& completion) {
             return false;
         }
     } else if !this.evalPlace(frame, iteratorDecl.init, iterator) {
+        // The iterator is the object itself, which somebody else owns. The variable of the iterator stays empty, so no cleanup releases or destructs it
         return false;
-    } else {
-        frame.locals[iteratorDecl.local.index] = iterator;
     }
-    const bool ok = this.runForeach(frame, id, iterator, completion);
-    if !node.iterableCall {
-        // The variable only names the iterator that somebody else owns
-        frame.locals[iteratorDecl.local.index] = ConstPointer();
-    }
-    return ok;
+    return this.runForeach(frame, id, iterator, completion);
 }
 
 // The call that gives the iterator: a method of the iterable, or `iterate(array, size)`, which gets the address of the array
@@ -1867,37 +1885,7 @@ f<bool> Evaluator.runForeach(Frame& frame, SirId id, const ConstPointer& iterato
 f<bool> Evaluator.bindForeachItem(Frame& frame, const ForeachNode& node, const ConstPointer& iterator) {
     const Span span = node.header.span;
     const Vector<ConstPointer> noArgs;
-    ConstPointer itemSource;
-    if isSirId(node.idxDecl) {
-        const FunctionInstance& getIdx = this.env.functions.get(node.getIdx);
-        unsigned long pairSize = 0ul;
-        ConstPointer pair;
-        ConstValue ignored;
-        if !this.getSize(getIdx.returnType, span, pairSize) || !this.allocateTemp(pairSize, span, pair) || !this.call(node.getIdx, noArgs, pair, ignored, span, iterator) {
-            return false;
-        }
-        unsigned long itemOffset = 0ul;
-        Vector<unsigned long> path;
-        path.pushBack(1ul);
-        if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, getIdx.returnType.id, path, itemOffset) {
-            return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the index pair is unknown"), span);
-        }
-        // The index is the first element of the pair
-        const LocalId idxLocal = frame.body.store.getDecl(node.idxDecl).local;
-        const MemResult copied = this.memory.transfer(frame.locals.get(idxLocal.index), pair, 8ul);
-        if copied != MemResult::OK {
-            return this.failMemory(copied, span);
-        }
-        if !this.loadPointer(pair.advance(itemOffset), span, itemSource) {
-            return false;
-        }
-    } else {
-        ConstValue reference;
-        if !this.call(node.get, noArgs, ConstPointer(), reference, span, iterator) {
-            return false;
-        }
-        itemSource = decodePointer(reference.bits);
-    }
+    // The initializer of the item runs before the iterator is asked for the item, like the code generation does it
     const QualType itemType = frame.body.locals.get(node.itemBinding.index).valueType;
     if isSirId(node.itemInit) {
         if !this.execDecl(frame, node.itemInit) {
@@ -1907,6 +1895,63 @@ f<bool> Evaluator.bindForeachItem(Frame& frame, const ForeachNode& node, const C
         return false;
     }
     const ConstPointer item = frame.locals.get(node.itemBinding.index);
+    ConstPointer itemSource;
+    if isSirId(node.idxDecl) {
+        const FunctionInstance& getIdx = this.env.functions.get(node.getIdx);
+        unsigned long pairSize = 0ul;
+        ConstPointer pair;
+        if !this.getSize(getIdx.returnType, span, pairSize) || !this.allocateTemp(pairSize, span, pair) {
+            return false;
+        }
+        // The pair lives until the item is taken from it
+        const bool ok = this.takeFromPair(frame, node, iterator, getIdx.returnType, pair, itemSource);
+        if !ok {
+            this.memory.release(pair);
+            return false;
+        }
+        const bool bound = this.bindItem(node, item, itemType, itemSource, span);
+        this.memory.release(pair);
+        return bound;
+    }
+    ConstValue reference;
+    if !this.call(node.get, noArgs, ConstPointer(), reference, span, iterator) {
+        return false;
+    }
+    return this.bindItem(node, item, itemType, decodePointer(reference.bits), span);
+}
+
+/**
+ * Call `getIdx`, copy the index to its variable and find the item in the pair: a reference field holds the address of the item, a field of a value type is the item
+ */
+f<bool> Evaluator.takeFromPair(Frame& frame, const ForeachNode& node, const ConstPointer& iterator, const QualType& pairType, const ConstPointer& pair,
+    ConstPointer& itemSource) {
+    const Span span = node.header.span;
+    ConstValue ignored;
+    if !this.call(node.getIdx, Vector<ConstPointer>(), pair, ignored, span, iterator) {
+        return false;
+    }
+    unsigned long itemOffset = 0ul;
+    Vector<unsigned long> path;
+    path.pushBack(1ul);
+    if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, pairType.id, path, itemOffset) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the index pair is unknown"), span);
+    }
+    // The index is the first element of the pair
+    const LocalId idxLocal = frame.body.store.getDecl(node.idxDecl).local;
+    const MemResult copied = this.memory.transfer(frame.locals.get(idxLocal.index), pair, 8ul);
+    if copied != MemResult::OK {
+        return this.failMemory(copied, span);
+    }
+    const ConstPointer field = pair.advance(itemOffset);
+    if this.isReferenceType(this.env.types.get(pairType.id).templateTypes.back()) {
+        return this.loadPointer(field, span, itemSource);
+    }
+    itemSource = field;
+    return true;
+}
+
+// The item variable is a reference to the item, is built from it by the copy constructor, or holds a copy of it
+f<bool> Evaluator.bindItem(const ForeachNode& node, const ConstPointer& item, const QualType& itemType, const ConstPointer& itemSource, const Span& span) {
     if node.itemCtor != noFunctionInstanceId() {
         ConstPointer slot;
         Vector<ConstPointer> args;
