@@ -215,7 +215,7 @@ f<bool> testEvaluatorStopsAtTheCallDepthLimit() {
 f<bool> testEvaluatorRejectsWhatItCannotRun() {
     ConstValue value;
     String detail;
-    assert evaluate("f<int> unsupported() {\n    string text = \"x\";\n    return 1;\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
+    assert evaluate("f<int> unsupported() {\n    int x = 1;\n    switch x {\n        case 1: { return 1; }\n        default: { return 2; }\n    }\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
     assert !detail.isEmpty();
     return true;
 }
@@ -321,5 +321,97 @@ f<bool> testEvaluatorAssignsWholeStructsAndArrays() {
     String detail;
     assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
     assert value.asInt() == 3 + 4 + 7 + 8;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorFollowsPointersToLocals() {
+    const string source = "f<int> run() {\n    int value = 5;\n    int* ptr = &value;\n    *ptr = *ptr + 10;\n    return value;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 15;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsADereferenceOfNil() {
+    ConstValue value;
+    assert evaluate("f<int> run() {\n    int* ptr = nil<int*>;\n    return *ptr;\n}\n", "run", Vector<ConstValue>(), value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsAPointerToAFinishedFrame() {
+    const string source = "p escape(int** target) {\n    int local = 1;\n    *target = &local;\n}\n\nf<int> run() {\n    int* ptr = nil<int*>;\n    escape(&ptr);\n    return *ptr;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorWalksArraysWithPointerArithmetic() {
+    const string source = "f<int> run() {\n    int[4] values = [10, 20, 30, 40];\n    int* cursor = &values[0];\n    int total = 0;\n    unsafe {\n        for int i = 0; i < 4; i++ {\n            total += *cursor;\n            cursor++;\n        }\n        total += *(&values[0] + 2);\n    }\n    return total;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 130;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsPointerArithmeticOutsideOfTheAllocation() {
+    const string source = "f<int> run() {\n    int[2] values = [1, 2];\n    unsafe {\n        int* cursor = &values[0] + 5;\n        return *cursor;\n    }\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorFollowsPointersToStructs() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\nf<int> run() {\n    Point point = Point{1, 2};\n    Point* ptr = &point;\n    ptr.x = 40;\n    ptr.y += 2;\n    return point.x + point.y;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 44;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorUsesReferences() {
+    const string source = "p bump(int& counter) {\n    counter += 3;\n}\n\nf<int> run() {\n    int value = 1;\n    int& other = value;\n    other *= 4;\n    bump(value);\n    bump(other);\n    return value;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 10;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReturnsReferences() {
+    const string source = "type Pair struct {\n    int first\n    int second\n}\n\nf<int&> choose(Pair& pair, bool useFirst) {\n    return useFirst ? pair.first : pair.second;\n}\n\nf<int> run() {\n    Pair pair = Pair{1, 2};\n    int& first = choose(pair, true);\n    first += 100;\n    int second = choose(pair, false);\n    return pair.first * 1000 + second;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 101002;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReadsStringLiterals() {
+    const string source = "f<int> length(string text) {\n    int count = 0;\n    while text[count] != '\\0' {\n        count++;\n    }\n    return count;\n}\n\nf<int> run() {\n    return length(\"compile time\");\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 12;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorComparesPointersAndStrings() {
+    const string source = "f<int> run() {\n    int[2] values = [1, 2];\n    int* first = &values[0];\n    int* second = &values[1];\n    int result_ = 0;\n    if first < second { result_ += 1; }\n    if first != second { result_ += 10; }\n    if first == &values[0] { result_ += 100; }\n    int* none = nil<int*>;\n    if none == nil<int*> { result_ += 1000; }\n    if \"abc\" == \"abc\" { result_ += 10000; }\n    return result_;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 11111;
     return true;
 }

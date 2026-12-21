@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/sema/consteval/const-memory";
 
@@ -144,5 +147,21 @@ f<bool> testMemoryTransferKeepsUnwrittenBytesUnwritten() {
     ConstPointer text;
     assert memory.allocate(AllocKind::STRING, 8ul, text) == MemResult::OK;
     assert memory.transfer(text, source, 8ul) == MemResult::READ_ONLY;
+    return true;
+}
+
+#[test]
+f<bool> testMemoryAllocateWithHoldsTheBytes() {
+    ConstMemory memory;
+    Vector<byte> text;
+    text.pushBack(cast<byte>(104));
+    text.pushBack(cast<byte>(105));
+    text.pushBack(cast<byte>(0));
+    ConstPointer pointer;
+    assert memory.allocateWith(AllocKind::STRING, text, pointer) == MemResult::OK;
+    unsigned long value = 0ul;
+    assert memory.readInt(pointer, 3ul, value) == MemResult::OK && value == 0x006968ul;
+    // The text is read-only
+    assert memory.writeInt(pointer, 1ul, 1ul) == MemResult::READ_ONLY;
     return true;
 }
