@@ -114,6 +114,8 @@ type Frame struct {
     bool hasValue
     ConstPointer returnDest // Where a function that returns an aggregate builds its result: the memory of the caller
     bool returnsAggregate
+    bool returnsReference
+    Vector<ConstPointer> temps // Temporaries that live as long as the frame: the value that a reference parameter or variable is bound to
     SirId jumpTarget // The loop that a `break` or `continue` goes to
 }
 
@@ -121,6 +123,7 @@ p Frame.ctor() {
     this.body = nil<SirBody*>;
     this.hasValue = false;
     this.returnsAggregate = false;
+    this.returnsReference = false;
     this.jumpTarget = noSirId();
 }
 
@@ -133,6 +136,7 @@ public type Evaluator struct {
     public Span errorSpan // Where, in the body that was evaluated at the time
     unsigned long steps
     unsigned int depth
+    Vector<unsigned int> stringAllocations // By string id: the allocation of the text of a string literal, 0 if there is none yet
 }
 
 public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
@@ -172,7 +176,7 @@ public f<EvalStatus> Evaluator.evaluateCall(FunctionInstanceId instance, const V
             ok = this.writeScalar(slot, paramType, Span(), args.get(i));
         }
     }
-    if ok && isTypeId(function.returnType.id) && !this.isScalarType(function.returnType) {
+    if ok && isTypeId(function.returnType.id) && (this.isAggregateType(function.returnType) || this.isReferenceType(function.returnType)) {
         ok = this.fail(EvalStatus::UNSUPPORTED, String("The result of the call is no scalar"), Span());
     }
     ok = ok && this.call(instance, argPointers, ConstPointer(), value, Span());
@@ -219,22 +223,100 @@ f<bool> Evaluator.step(const Span& span) {
 
 f<bool> isScalarKind(TypeKind kind) {
     switch kind {
-        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM: { return true; }
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM, TypeKind::PTR,
+            TypeKind::STRING: { return true; }
         default: { return false; }
     }
 }
 
-// The size of a scalar in memory. A reference is no scalar: its value is the address of its referent
+// The size of a scalar in memory. A reference stands for the scalar that it refers to
 f<bool> Evaluator.getScalarSize(const QualType& valueType, const Span& span, unsigned long& size) {
-    const TypeKind kind = getKind(*this.env.types, valueType.id);
+    const QualType plain = this.valueTypeOf(valueType);
+    const TypeKind kind = getKind(*this.env.types, plain.id);
     if !isScalarKind(kind) {
         return this.fail(EvalStatus::UNSUPPORTED, String("A value of a type other than a scalar cannot be evaluated at compile time"), span);
     }
-    // An enum is stored like an int
-    size = this.env.layout.getScalarLayout(kind == TypeKind::ENUM ? TypeKind::INT : kind).size;
+    // An enum is stored like an int, every pointer like a pointer
+    size = this.env.layout.getScalarLayout(kind == TypeKind::ENUM ? TypeKind::INT : (kind == TypeKind::STRING ? TypeKind::PTR : kind)).size;
     return true;
 }
 
+/**
+ * @return The type that a value of the type has: the referent of a reference
+ */
+f<QualType> Evaluator.valueTypeOf(const QualType& valueType) {
+    const TypeNode& node = this.env.types.get(valueType.id);
+    return node.kind == TypeKind::REF ? QualType(node.inner, valueType.quals) : valueType;
+}
+
+f<bool> Evaluator.isReferenceType(const QualType& valueType) {
+    return getKind(*this.env.types, valueType.id) == TypeKind::REF;
+}
+
+// A pointer is stored as an allocation and an offset in 8 bytes. A target with narrower pointers is not supported
+f<bool> Evaluator.checkPointerSize(const Span& span) {
+    if this.env.layout.getScalarLayout(TypeKind::PTR).size != 8ul {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The interpreter supports targets with 8 byte pointers only"), span);
+    }
+    return true;
+}
+
+// The allocation is the upper half of the value, the offset the lower one. The null pointer is 0
+f<long> encodePointer(const ConstPointer& pointer) {
+    return cast<long>((cast<unsigned long>(pointer.allocation) << 32ul) | pointer.offset);
+}
+
+f<ConstPointer> decodePointer(long bits) {
+    const unsigned long raw = cast<unsigned long>(bits);
+    return ConstPointer(cast<unsigned int>(raw >> 32ul), raw & 4294967295ul);
+}
+
+// The bytes that a pointer moves by are an offset that has to stay in the 32 bits that the encoding holds
+f<bool> Evaluator.movePointer(const ConstPointer& pointer, long bytes, const Span& span, ConstPointer& moved) {
+    if pointer.isNull() {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("Arithmetic on a null pointer"), span);
+    }
+    const long offset = cast<long>(pointer.offset) + bytes;
+    if offset < 0l || offset > 4294967295l {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("Pointer arithmetic that leaves the allocation"), span);
+    }
+    moved = ConstPointer(pointer.allocation, cast<unsigned long>(offset));
+    return true;
+}
+
+f<bool> Evaluator.loadPointer(const ConstPointer& slot, const Span& span, ConstPointer& out) {
+    unsigned long bits = 0ul;
+    if !this.checkPointerSize(span) {
+        return false;
+    }
+    const MemResult read = this.memory.readInt(slot, 8ul, bits);
+    if read != MemResult::OK {
+        return this.failMemory(read, span);
+    }
+    out = decodePointer(cast<long>(bits));
+    return true;
+}
+
+f<bool> Evaluator.storePointer(const ConstPointer& slot, const ConstPointer& pointer, const Span& span) {
+    if !this.checkPointerSize(span) {
+        return false;
+    }
+    const MemResult written = this.memory.writeInt(slot, 8ul, cast<unsigned long>(encodePointer(pointer)));
+    return written == MemResult::OK || this.failMemory(written, span);
+}
+
+// The size of what a pointer points to, which pointer arithmetic scales by. The pointee of a string is a char
+f<bool> Evaluator.getPointeeSize(const QualType& pointerType, const Span& span, unsigned long& size) {
+    const TypeNode& node = this.env.types.get(this.valueTypeOf(pointerType).id);
+    if node.kind == TypeKind::STRING {
+        size = 1ul;
+        return true;
+    }
+    if node.kind != TypeKind::PTR && !(node.kind == TypeKind::ARRAY && node.arraySize == ARRAY_SIZE_UNKNOWN) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("Arithmetic on a value that is no pointer"), span);
+    }
+    return this.getSize(QualType(node.inner, pointerType.quals), span, size);
+}
 f<bool> Evaluator.isScalarType(const QualType& valueType) {
     return isScalarKind(getKind(*this.env.types, valueType.id));
 }
@@ -249,6 +331,11 @@ f<bool> Evaluator.isAggregateType(const QualType& valueType) {
  * The size of a value of the type in memory, for the scalars and the aggregates that the evaluation supports
  */
 f<bool> Evaluator.getSize(const QualType& valueType, const Span& span, unsigned long& size) {
+    if this.isReferenceType(valueType) {
+        // The memory of a reference holds the address of its referent
+        size = this.env.layout.getScalarLayout(TypeKind::PTR).size;
+        return true;
+    }
     if this.isScalarType(valueType) {
         return this.getScalarSize(valueType, span, size);
     }
@@ -305,12 +392,30 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
     if !this.step(header.span) {
         return false;
     }
+    // The value of an expression of a reference type is the value of its referent
+    if this.isReferenceType(header.valueType) {
+        ConstPointer target;
+        return this.evalRefTarget(frame, id, target) && this.readScalar(target, header.valueType, header.span, out);
+    }
     switch store.getKind(id) {
+        case SirKind::NIL: {
+            out = ConstValue(ConstKind::LONG, 0l);
+            return true;
+        }
+        case SirKind::STRING_LIT: { return this.evalStringLit(frame, id, out); }
+        case SirKind::ADDR_OF: {
+            ConstPointer target;
+            if !this.evalRefTarget(frame, store.getAddrOf(id).place, target) {
+                return false;
+            }
+            out = ConstValue(ConstKind::LONG, encodePointer(target));
+            return true;
+        }
         case SirKind::CONST: {
             out = this.env.consts.get(store.getConst(id).value);
             return true;
         }
-        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX: {
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF: {
             ConstPointer place;
             return this.evalPlace(frame, id, place) && this.readScalar(place, header.valueType, header.span, out);
         }
@@ -379,23 +484,109 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             if out.isNull() {
                 return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A variable is used outside of its lifetime"), header.span);
             }
-            return true;
+            // The memory of a reference variable holds the address of its referent
+            return !this.isReferenceType(header.valueType) || this.loadPointer(out, header.span, out);
         }
         case SirKind::FIELD_ACCESS: { return this.evalFieldPlace(frame, id, out); }
         case SirKind::INDEX: { return this.evalIndexPlace(frame, id, out); }
+        case SirKind::DEREF: {
+            ConstValue pointer;
+            if !this.evalExpr(frame, store.getDeref(id).ptr, pointer) {
+                return false;
+            }
+            out = decodePointer(pointer.bits);
+            return true;
+        }
+        case SirKind::CALL: {
+            // A function that returns a reference gives the address of its referent
+            if !this.isReferenceType(header.valueType) {
+                return this.unsupported(SirKind::CALL, header.span);
+            }
+            ConstValue pointer;
+            if !this.evalCallWith(frame, id, ConstPointer(), pointer) {
+                return false;
+            }
+            out = decodePointer(pointer.bits);
+            return true;
+        }
         default: { return this.unsupported(store.getKind(id), header.span); }
+    }
+}
+
+/**
+ * The place that a reference or an address-of denotes: the place of a variable, a field, an element or a dereference, or the referent of a call that returns a reference
+ */
+f<bool> Evaluator.evalRefTarget(Frame& frame, SirId id, ConstPointer& out) {
+    // A ternary of two places is a reference to the one that the condition picks
+    if frame.body.store.getKind(id) == SirKind::TERNARY {
+        const TernaryNode& node = frame.body.store.getTernary(id);
+        ConstValue cond;
+        return this.evalExpr(frame, node.cond, cond) && this.evalRefTarget(frame, cond.asBool() ? node.thenExpr : node.elseExpr, out);
+    }
+    return this.evalPlace(frame, id, out);
+}
+
+// The text of a string literal is memory of its own, one allocation for all evaluations of the same literal
+f<bool> Evaluator.evalStringLit(Frame& frame, SirId id, ConstValue& out) {
+    const StringLitNode& node = frame.body.store.getStringLit(id);
+    const unsigned long index = cast<unsigned long>(node.stringId.index);
+    while this.stringAllocations.getSize() <= index {
+        this.stringAllocations.pushBack(0u);
+    }
+    if this.stringAllocations.get(index) == 0u {
+        const String& text = this.env.consts.getString(node.stringId);
+        Vector<byte> bytes;
+        for unsigned long i = 0ul; i < text.getLength(); i++ {
+            bytes.pushBack(cast<byte>(cast<int>(text[i]) & 255));
+        }
+        bytes.pushBack(cast<byte>(0));
+        ConstPointer allocated;
+        const MemResult status = this.memory.allocateWith(AllocKind::STRING, bytes, allocated);
+        if status != MemResult::OK {
+            return this.failMemory(status, node.header.span);
+        }
+        this.stringAllocations[index] = allocated.allocation;
+    }
+    out = ConstValue(ConstKind::LONG, encodePointer(ConstPointer(this.stringAllocations.get(index), 0ul)));
+    return true;
+}
+
+/**
+ * The struct that the base of a field access names: a struct, a reference to a struct, or a pointer to one
+ */
+f<bool> Evaluator.evalStructBase(Frame& frame, SirId base, const Span& span, ConstPointer& out, TypeId& structType) {
+    const QualType baseType = this.typeOf(frame, base);
+    const TypeNode& node = this.env.types.get(baseType.id);
+    switch node.kind {
+        case TypeKind::STRUCT: {
+            structType = baseType.id;
+            return this.evalPlace(frame, base, out);
+        }
+        case TypeKind::REF, TypeKind::PTR: {
+            structType = node.inner;
+            if getKind(*this.env.types, structType) != TypeKind::STRUCT {
+                return this.unsupported(SirKind::FIELD_ACCESS, span);
+            }
+            if node.kind == TypeKind::REF {
+                return this.evalRefTarget(frame, base, out);
+            }
+            ConstValue pointer;
+            if !this.evalExpr(frame, base, pointer) {
+                return false;
+            }
+            out = decodePointer(pointer.bits);
+            return true;
+        }
+        default: { return this.unsupported(SirKind::FIELD_ACCESS, span); }
     }
 }
 
 // The field of a struct that is a place: the offset of the path of the elements is added to the address of the struct
 f<bool> Evaluator.evalFieldPlace(Frame& frame, SirId id, ConstPointer& out) {
     const FieldAccessNode& node = frame.body.store.getFieldAccess(id);
-    const QualType baseType = this.typeOf(frame, node.base);
-    if getKind(*this.env.types, baseType.id) != TypeKind::STRUCT {
-        return this.unsupported(SirKind::FIELD_ACCESS, node.header.span);
-    }
     ConstPointer base;
-    if !this.evalPlace(frame, node.base, base) {
+    TypeId structType = noTypeId();
+    if !this.evalStructBase(frame, node.base, node.header.span, base, structType) {
         return false;
     }
     Vector<unsigned long> path;
@@ -403,42 +594,62 @@ f<bool> Evaluator.evalFieldPlace(Frame& frame, SirId id, ConstPointer& out) {
         path.pushBack(cast<unsigned long>(frame.body.store.getFieldIndex(node.fieldPath, i).index));
     }
     unsigned long offset = 0ul;
-    if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, baseType.id, path, offset) {
+    if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, structType, path, offset) {
         return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), node.header.span);
     }
     out = base.advance(offset);
-    return true;
+    // A field of a reference type holds the address of its referent
+    return !this.isReferenceType(node.header.valueType) || this.loadPointer(out, node.header.span, out);
 }
 
-// The element of an array of a known size. An index outside of the array is undefined behavior, whether the program checks it or not
+// The element of an array, a pointer or a string. An index outside of an array of a known size is undefined behavior, whether the program checks it or not.
+// The bounds of a pointer are the ones of the allocation that it points into
 f<bool> Evaluator.evalIndexPlace(Frame& frame, SirId id, ConstPointer& out) {
     const IndexNode& node = frame.body.store.getIndex(id);
     const QualType baseType = this.typeOf(frame, node.base);
-    if !this.isAggregateType(baseType) || getKind(*this.env.types, baseType.id) != TypeKind::ARRAY {
+    const TypeNode& baseNode = this.env.types.get(baseType.id);
+    const TypeNode& container = this.env.types.get(baseNode.kind == TypeKind::REF ? baseNode.inner : baseType.id);
+    const bool sized = container.kind == TypeKind::ARRAY && container.arraySize != ARRAY_SIZE_UNKNOWN;
+    if !sized && container.kind != TypeKind::PTR && container.kind != TypeKind::STRING && container.kind != TypeKind::ARRAY {
         return this.unsupported(SirKind::INDEX, node.header.span);
     }
     ConstPointer base;
     ConstValue indexValue;
-    if !this.evalPlace(frame, node.base, base) || !this.evalExpr(frame, node.index, indexValue) {
+    if sized {
+        if !(baseNode.kind == TypeKind::REF ? this.evalRefTarget(frame, node.base, base) : this.evalPlace(frame, node.base, base)) {
+            return false;
+        }
+    } else {
+        ConstValue pointer;
+        if !this.evalExpr(frame, node.base, pointer) {
+            return false;
+        }
+        base = decodePointer(pointer.bits);
+    }
+    if !this.evalExpr(frame, node.index, indexValue) {
         return false;
     }
-    const TypeNode& arrayNode = this.env.types.get(baseType.id);
-    unsigned long elementSize = 0ul;
-    if !this.getSize(QualType(arrayNode.inner, baseType.quals), node.header.span, elementSize) {
+    unsigned long elementSize = 1ul;
+    if container.kind != TypeKind::STRING && !this.getSize(QualType(container.inner, baseType.quals), node.header.span, elementSize) {
         return false;
     }
-    const FoldType indexType = getFoldType(*this.env.types, this.typeOf(frame, node.index));
-    long index = indexValue.bits;
-    if indexType.kind == ConstKind::INT && indexType.isSigned {
-        index = cast<long>(indexValue.asInt());
-    } else if indexType.kind == ConstKind::SHORT && indexType.isSigned {
-        index = cast<long>(indexValue.asShort());
-    }
-    if index < 0l || cast<unsigned long>(index) >= arrayNode.arraySize {
+    const long index = this.readIndex(frame, node.index, indexValue);
+    if sized && (index < 0l || cast<unsigned long>(index) >= container.arraySize) {
         return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An index outside of the array"), node.header.span);
     }
-    out = base.advance(cast<unsigned long>(index) * elementSize);
-    return true;
+    return this.movePointer(base, index * cast<long>(elementSize), node.header.span, out);
+}
+
+// The value of an index or an integer operand, signed by its type
+f<long> Evaluator.readIndex(Frame& frame, SirId operand, const ConstValue& value) {
+    const FoldType foldType = getFoldType(*this.env.types, this.typeOf(frame, operand));
+    if foldType.isSigned && foldType.kind == ConstKind::INT {
+        return cast<long>(value.asInt());
+    }
+    if foldType.isSigned && foldType.kind == ConstKind::SHORT {
+        return cast<long>(value.asShort());
+    }
+    return value.bits;
 }
 f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
     const PrimBinaryNode& node = frame.body.store.getPrimBinary(id);
@@ -451,6 +662,44 @@ f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
         }
     } else if !this.evalExpr(frame, node.lhs, lhs) || !this.evalExpr(frame, node.rhs, rhs) {
         return false;
+    }
+    const LoweringKind lowering = this.env.rules.get(node.opRule).lowering;
+    switch lowering {
+        case LoweringKind::PTR_ADD, LoweringKind::PTR_ADD_ASSIGN, LoweringKind::PTR_SUB, LoweringKind::PTR_SUB_ASSIGN, LoweringKind::INT_PTR_ADD: {
+            return this.evalPointerArithmetic(frame, node, lowering, lhs, rhs, out);
+        }
+        case LoweringKind::PTR_CMP_LT, LoweringKind::PTR_CMP_GT, LoweringKind::PTR_CMP_LE, LoweringKind::PTR_CMP_GE: {
+            const ConstPointer lhsPointer = decodePointer(lhs.bits);
+            const ConstPointer rhsPointer = decodePointer(rhs.bits);
+            // The order of pointers into different allocations is no property of the program
+            if lhsPointer.allocation != rhsPointer.allocation {
+                return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A comparison of the order of pointers into different allocations"), span);
+            }
+            const bool less = lhsPointer.offset < rhsPointer.offset;
+            const bool greater = lhsPointer.offset > rhsPointer.offset;
+            out = makeConstBool(lowering == LoweringKind::PTR_CMP_LT ? less : (lowering == LoweringKind::PTR_CMP_GT ? greater : (lowering == LoweringKind::PTR_CMP_LE ? !greater : !less)));
+            return true;
+        }
+        case LoweringKind::STRING_EQ, LoweringKind::STRING_NE: {
+            String left;
+            String right;
+            if !this.readCString(decodePointer(lhs.bits), span, left) || !this.readCString(decodePointer(rhs.bits), span, right) {
+                return false;
+            }
+            out = makeConstBool((left == right) == (lowering == LoweringKind::STRING_EQ));
+            return true;
+        }
+        case LoweringKind::PTR_INT_EQ, LoweringKind::PTR_INT_NE: {
+            // A pointer is compared to the integer 0 only: any other integer is no property of the program
+            const bool pointerIsLhs = this.isPointerNode(frame, node.lhs);
+            if (pointerIsLhs ? rhs : lhs).bits != 0l {
+                return this.unsupported(SirKind::PRIM_BINARY, span);
+            }
+            out = makeConstBool(((pointerIsLhs ? lhs : rhs).bits == 0l) == (lowering == LoweringKind::PTR_INT_EQ));
+            return true;
+        }
+        case LoweringKind::FN_EQ, LoweringKind::FN_NE: { return this.unsupported(SirKind::PRIM_BINARY, span); }
+        default: {}
     }
     const FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
     const FoldType rhsType = getFoldType(*this.env.types, this.typeOf(frame, node.rhs));
@@ -469,6 +718,54 @@ f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
     return true;
 }
 
+f<bool> Evaluator.isPointerNode(Frame& frame, SirId id) {
+    const TypeKind kind = getKind(*this.env.types, this.valueTypeOf(this.typeOf(frame, id)).id);
+    return kind == TypeKind::PTR || kind == TypeKind::STRING;
+}
+
+// `ptr + n`, `n + ptr`, `ptr - n` and the compound forms: the integer is scaled by the size of the pointee
+f<bool> Evaluator.evalPointerArithmetic(Frame& frame, const PrimBinaryNode& node, LoweringKind lowering, const ConstValue& lhs, const ConstValue& rhs, ConstValue& out) {
+    const bool pointerIsRhs = lowering == LoweringKind::INT_PTR_ADD;
+    const SirId pointerNode = pointerIsRhs ? node.rhs : node.lhs;
+    const SirId integerNode = pointerIsRhs ? node.lhs : node.rhs;
+    unsigned long elementSize = 0ul;
+    if !this.getPointeeSize(this.typeOf(frame, pointerNode), node.header.span, elementSize) {
+        return false;
+    }
+    long count = this.readIndex(frame, integerNode, pointerIsRhs ? lhs : rhs);
+    if lowering == LoweringKind::PTR_SUB || lowering == LoweringKind::PTR_SUB_ASSIGN {
+        count = -count;
+    }
+    ConstPointer moved;
+    if !this.movePointer(decodePointer((pointerIsRhs ? rhs : lhs).bits), count * cast<long>(elementSize), node.header.span, moved) {
+        return false;
+    }
+    out = ConstValue(ConstKind::LONG, encodePointer(moved));
+    return true;
+}
+
+// The bytes of a string up to its terminator
+f<bool> Evaluator.readCString(const ConstPointer& start, const Span& span, String& out) {
+    ConstPointer current = start;
+    out = String();
+    while true {
+        unsigned long byteValue = 0ul;
+        const MemResult read = this.memory.readInt(current, 1ul, byteValue);
+        if read != MemResult::OK {
+            return this.failMemory(read, span);
+        }
+        if byteValue == 0ul {
+            return true;
+        }
+        out += String(cast<char>(cast<int>(byteValue)));
+        current = current.advance(1ul);
+        if !this.step(span) {
+            return false;
+        }
+    }
+    return true;
+}
+
 f<bool> Evaluator.evalCast(Frame& frame, SirId id, ConstValue& out) {
     const CastNode& node = frame.body.store.getCast(id);
     switch node.kind {
@@ -484,13 +781,23 @@ f<bool> Evaluator.evalCast(Frame& frame, SirId id, ConstValue& out) {
             out = folded.value;
             return true;
         }
+        case ConvKind::PTR_TO_PTR, ConvKind::STRING_TO_CHAR_PTR, ConvKind::CHAR_PTR_TO_STRING: { return this.evalExpr(frame, node.expr, out); }
+        case ConvKind::ARRAY_DECAY: {
+            // The array of a known size turns into the pointer to its first element
+            ConstPointer array;
+            if !this.evalRefTarget(frame, node.expr, array) {
+                return false;
+            }
+            out = ConstValue(ConstKind::LONG, encodePointer(array));
+            return true;
+        }
         default: { return this.unsupported(SirKind::CAST, node.header.span); }
     }
 }
 
 f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
     const AssignNode& node = frame.body.store.getAssign(id);
-    const QualType lhsType = this.typeOf(frame, node.lhs);
+    const QualType lhsType = this.valueTypeOf(this.typeOf(frame, node.lhs));
     if this.isAggregateType(lhsType) {
         // The value is built aside first, because the right side may read the place (`a = f(a)`)
         if node.kind != AssignKind::STORE && node.kind != AssignKind::MEMCPY {
@@ -529,6 +836,24 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
 f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
     const SirStore& store = frame.body.store;
     const SirHeader* header = getSirHeader(store, id);
+    if this.isReferenceType(header.valueType) {
+        // The value of a reference is the value of its referent
+        const QualType referent = this.valueTypeOf(header.valueType);
+        ConstPointer target;
+        if !this.evalRefTarget(frame, id, target) {
+            return false;
+        }
+        if this.isScalarType(referent) {
+            ConstValue value;
+            return this.readScalar(target, referent, header.span, value) && this.writeScalar(dest, referent, header.span, value);
+        }
+        unsigned long size = 0ul;
+        if !this.getSize(referent, header.span, size) {
+            return false;
+        }
+        const MemResult copied = this.memory.transfer(dest, target, size);
+        return copied == MemResult::OK || this.failMemory(copied, header.span);
+    }
     if this.isScalarType(header.valueType) {
         ConstValue value;
         return this.evalExpr(frame, id, value) && this.writeScalar(dest, header.valueType, header.span, value);
@@ -549,7 +874,7 @@ f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
             return this.evalInto(frame, node.expr, dest) && this.runCleanups(frame, node.cleanups, header.span);
         }
         case SirKind::CALL: { return this.evalCallInto(frame, id, dest); }
-        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX: {
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF: {
             // A bitwise copy of the value of a place. A value that needs a copy constructor is copied by an explicit call
             unsigned long size = 0ul;
             ConstPointer place;
@@ -624,10 +949,19 @@ f<bool> Evaluator.evalIncDec(Frame& frame, SirId id, ConstValue& out) {
     if !this.evalPlace(frame, node.place, place) || !this.readScalar(place, placeType, node.header.span, old) {
         return false;
     }
-    const FoldUnaryOp op = this.env.rules.get(node.opRule).op == OpKind::PREFIX_PLUS_PLUS || this.env.rules.get(node.opRule).op == OpKind::POSTFIX_PLUS_PLUS ?
-        FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT;
+    const bool increment = this.env.rules.get(node.opRule).op == OpKind::PREFIX_PLUS_PLUS || this.env.rules.get(node.opRule).op == OpKind::POSTFIX_PLUS_PLUS;
     const FoldType foldType = getFoldType(*this.env.types, placeType);
-    const ConstValue updated = foldUnary(op, old, foldType, foldType);
+    ConstValue updated = foldUnary(increment ? FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT, old, foldType, foldType);
+    if this.isPointerNode(frame, node.place) {
+        // A pointer moves by the size of its pointee
+        unsigned long elementSize = 0ul;
+        ConstPointer moved;
+        if !this.getPointeeSize(placeType, node.header.span, elementSize) ||
+            !this.movePointer(decodePointer(old.bits), (increment ? 1l : -1l) * cast<long>(elementSize), node.header.span, moved) {
+            return false;
+        }
+        updated = ConstValue(ConstKind::LONG, encodePointer(moved));
+    }
     if !this.writeScalar(place, placeType, node.header.span, updated) {
         return false;
     }
@@ -639,7 +973,7 @@ f<bool> Evaluator.evalCall(Frame& frame, SirId id, ConstValue& out) {
     const CallNode& node = frame.body.store.getCall(id);
     const FunctionInstance& callee = this.env.functions.get(node.callee);
     // The value of a call that returns an aggregate has no scalar: it is built in memory, and discarded here
-    if isTypeId(callee.returnType.id) && !this.isScalarType(callee.returnType) {
+    if isTypeId(callee.returnType.id) && this.isAggregateType(callee.returnType) {
         unsigned long size = 0ul;
         ConstPointer temp;
         if !this.getSize(callee.returnType, node.header.span, size) || !this.allocateTemp(size, node.header.span, temp) {
@@ -668,12 +1002,22 @@ f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest,
     bool ok = true;
     for unsigned int i = 0u; i < node.args.count && ok; i++ {
         const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(node.args, i));
-        if arg.passing != ArgPassing::BY_VALUE {
+        if arg.passing != ArgPassing::BY_VALUE && arg.passing != ArgPassing::BY_REF {
             ok = this.unsupported(SirKind::ARG, arg.header.span);
             break;
         }
         unsigned long size = 0ul;
         ConstPointer slot;
+        if arg.passing == ArgPassing::BY_REF {
+            // The callee gets the address of the argument
+            ConstPointer target;
+            ok = this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, arg.header.span, slot);
+            if ok {
+                args.pushBack(slot);
+                ok = this.bindReference(frame, arg.expr, this.valueTypeOf(this.typeOf(frame, arg.expr)), arg.header.span, target) && this.storePointer(slot, target, arg.header.span);
+            }
+            continue;
+        }
         ok = this.getSize(this.typeOf(frame, arg.expr), arg.header.span, size) && this.allocateTemp(size, arg.header.span, slot);
         if ok {
             args.pushBack(slot);
@@ -733,7 +1077,8 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
     Frame frame;
     frame.body = body;
     frame.returnDest = dest;
-    frame.returnsAggregate = isTypeId(function.returnType.id) && !this.isScalarType(function.returnType);
+    frame.returnsAggregate = isTypeId(function.returnType.id) && this.isAggregateType(function.returnType);
+    frame.returnsReference = isTypeId(function.returnType.id) && this.isReferenceType(function.returnType);
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         frame.locals.pushBack(ConstPointer());
     }
@@ -743,6 +1088,9 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
     // The memory of the frame ends with it
     for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
         this.memory.release(frame.locals.get(i));
+    }
+    for unsigned long i = 0ul; i < frame.temps.getSize(); i++ {
+        this.memory.release(frame.temps.get(i));
     }
     if !ok {
         return false;
@@ -873,12 +1221,40 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
     }
 }
 
+/**
+ * The address that a reference is bound to: the place of a variable, a field, an element, a dereference or the referent of a reference-returning call. Any other
+ * value is built in a temporary that lives as long as the frame (a `const` reference to a literal)
+ */
+f<bool> Evaluator.bindReference(Frame& frame, SirId expr, const QualType& referent, const Span& span, ConstPointer& target) {
+    const SirKind kind = frame.body.store.getKind(expr);
+    const bool isPlace = kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF ||
+        ((kind == SirKind::CALL || kind == SirKind::TERNARY) && this.isReferenceType(this.typeOf(frame, expr)));
+    if isPlace {
+        return this.evalRefTarget(frame, expr, target);
+    }
+    unsigned long size = 0ul;
+    if !this.getSize(referent, span, size) || !this.allocateTemp(size, span, target) {
+        return false;
+    }
+    frame.temps.pushBack(target);
+    return this.evalInto(frame, expr, target);
+}
+
 f<bool> Evaluator.execDecl(Frame& frame, SirId id) {
     const DeclNode& node = frame.body.store.getDecl(id);
     if node.kind != InitKind::DIRECT && node.kind != InitKind::ZERO {
         return this.unsupported(SirKind::DECL, node.header.span);
     }
     const QualType localType = frame.body.locals.get(node.local.index).valueType;
+    if this.isReferenceType(localType) {
+        // The memory of a reference variable holds the address of its referent
+        ConstPointer target;
+        if node.kind == InitKind::DIRECT && !this.bindReference(frame, node.init, this.valueTypeOf(localType), node.header.span, target) {
+            return false;
+        }
+        return this.declareLocal(frame, node.local, node.header.span) && (node.kind == InitKind::ZERO ||
+            this.storePointer(frame.locals.get(node.local.index), target, node.header.span));
+    }
     if this.isAggregateType(localType) {
         // The value is built in the memory of the variable. The initializer cannot read the variable, which is not in scope there
         if !this.declareLocal(frame, node.local, node.header.span) {
@@ -907,7 +1283,14 @@ f<bool> Evaluator.execReturn(Frame& frame, SirId id, Completion& completion) {
     }
     if isSirId(node.value) {
         // An aggregate is built in the memory of the caller, a scalar is passed on as a value
-        if frame.returnsAggregate {
+        if frame.returnsReference {
+            // A reference is returned as the address of its referent
+            ConstPointer target;
+            if !this.evalRefTarget(frame, node.value, target) {
+                return false;
+            }
+            frame.value = ConstValue(ConstKind::LONG, encodePointer(target));
+        } else if frame.returnsAggregate {
             if !this.evalInto(frame, node.value, frame.returnDest) {
                 return false;
             }

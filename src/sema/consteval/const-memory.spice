@@ -287,3 +287,21 @@ public f<MemResult> ConstMemory.transfer(const ConstPointer& target, const Const
     }
     return MemResult::OK;
 }
+
+/**
+ * Allocate memory that holds the bytes already, which are all written. The text of a string literal is such an allocation
+ *
+ * @param allocated The pointer to the start of the allocation
+ */
+public f<MemResult> ConstMemory.allocateWith(AllocKind kind, const Vector<byte>& data, ConstPointer& allocated) {
+    const MemResult status = this.allocate(kind, data.getSize(), allocated);
+    if status != MemResult::OK {
+        return status;
+    }
+    ConstAllocation& allocation = this.allocations.get(allocated.allocation);
+    for unsigned long i = 0ul; i < data.getSize(); i++ {
+        allocation.bytes[i] = data.get(i);
+        allocation.written[i] = cast<byte>(1);
+    }
+    return MemResult::OK;
+}
