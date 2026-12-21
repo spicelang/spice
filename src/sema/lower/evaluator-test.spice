@@ -77,6 +77,7 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
     env.layout = layoutPtr;
     ICalleeBodies* calleesPtr = &callees;
     env.bodies = calleesPtr;
+    env.resolved = &run.sema.resolved;
     Evaluator evaluator = Evaluator(env, limits);
     const EvalStatus status = evaluator.evaluateCall(findFunction(run, name), args, value);
     detail = evaluator.detail;
@@ -792,5 +793,31 @@ f<bool> testEvaluatorPassesCapturingLambdasDown() {
     assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
     assert value.asInt() == 30;
     assert liveBytes == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReadsConstGlobals() {
+    ConstValue value;
+    assert evaluate("const int BASE = 40;\nconst double HALF = 0.5;\nf<int> run() {\n    return BASE + cast<int>(HALF * 4.0);\n}\n", "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 42;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorKeepsWritesToGlobalsAcrossCalls() {
+    const String source = String("int COUNTER = 3;\nint* NOTHING;\nf<int> bump() {\n    COUNTER += 5;\n    return COUNTER;\n}\n") +
+        "f<int> run() {\n    bump();\n    COUNTER++;\n    return bump() * 10 + (NOTHING == nil<int*> ? 1 : 0);\n}\n";
+    ConstValue value;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 14 * 10 + 1;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReadsStringGlobals() {
+    ConstValue value;
+    assert evaluate("const string GREETING = \"hey\";\nf<int> run() {\n    return cast<int>(GREETING[1]);\n}\n", "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 101;
     return true;
 }
