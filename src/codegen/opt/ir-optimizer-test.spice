@@ -63,7 +63,7 @@ f<bool> testLinkTimePipelines() {
     assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::Os, TargetSanitizer::MEMORY, false)) == "lto<O2>,msan<eager-checks>";
     // The ThinLTO code generator runs the post-link pipeline, so the sanitizer pass goes after the thin pre-link pipeline. Coverage is not supported with LTO
     assert joined(getPipeline(PipelineStage::THIN_PRE_LINK, TargetOptLevel::O2, TargetSanitizer::NONE, false)) == "thinlto-pre-link<O2>";
-    assert joined(getPipeline(PipelineStage::THIN_PRE_LINK, TargetOptLevel::O3, TargetSanitizer::ADDRESS, false)) == "thinlto-pre-link<O3>,asan<use-after-scope>";
+    assert joined(getPipeline(PipelineStage::THIN_PRE_LINK, TargetOptLevel::O3, TargetSanitizer::ADDRESS, false)) == "thinlto-pre-link<O3>,asan<use-after-scope>,assign-guid";
     assert joined(getPipeline(PipelineStage::THIN_PRE_LINK, TargetOptLevel::O0, TargetSanitizer::NONE, false)) == "thinlto-pre-link<O0>";
     return true;
 }

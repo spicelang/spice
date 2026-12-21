@@ -93,6 +93,10 @@ public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, 
         case PipelineStage::THIN_PRE_LINK: {
             pipeline.pushBack("thinlto-pre-link<" + levelName + ">");
             addSanitizerPasses(pipeline, sanitizer);
+            // The pre-link pipeline assigns the GUIDs of the globals, which the module summary needs. A sanitizer pass adds globals afterwards, so they are assigned again
+            if sanitizer != TargetSanitizer::NONE {
+                pipeline.pushBack(String("assign-guid"));
+            }
         }
         case PipelineStage::POST_LINK: {
             pipeline.pushBack("lto<" + levelName + ">");
