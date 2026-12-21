@@ -4,6 +4,10 @@
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/evaluator";
 import "@/sema/lower/body-query";
+import "@/sema/lower/drop-elaboration";
+import "@/base/id";
+import "@/sema/model/decl-id";
+import "@/sema/sir/sir-ids";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
 
@@ -35,4 +39,29 @@ public f<BodyAvailability> BodyQueryCallees.require(FunctionInstanceId instance,
         case RequireResult::CYCLE: { return BodyAvailability::CYCLE; }
         default: { return BodyAvailability::ERROR; }
     }
+}
+
+/**
+ * @inheritDoc
+ */
+public f<BodyAvailability> BodyQueryCallees.requireLambda(SirBodyId lambda, SirBody*& body) {
+    SirBody& found = this.bodies.get(lambda);
+    if found.hasErrors || !isSirId(found.root) {
+        return BodyAvailability::ERROR;
+    }
+    elaborateBodyDrops(*this.sema, found);
+    body = &found;
+    return BodyAvailability::READY;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<bool> BodyQueryCallees.resolveFunction(DeclId decl, FunctionInstanceId& instance) {
+    const InstanceTable& instances = this.sema.instances;
+    if instances.getInstanceCount(decl) != 1ul {
+        return false;
+    }
+    instance = Id<FunctionInstance>(instances.getInstanceIndex(decl, 0ul));
+    return true;
 }
