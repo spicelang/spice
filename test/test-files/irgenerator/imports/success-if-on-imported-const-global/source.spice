@@ -1,0 +1,13 @@
+import "source1";
+
+f<int> main() {
+    if VERBOSE {
+        undefinedFunction();
+    }
+    if ENABLED {
+        printf("enabled\n");
+    } else {
+        undefinedFunction();
+    }
+    printf("CALLS %d\n", CALLS);
+}

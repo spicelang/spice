@@ -1,0 +1,5 @@
+fast spice
+limit 10
+ref 5
+ptr 5, mutable 6
+same 1 1

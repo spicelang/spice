@@ -166,7 +166,10 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     }
     outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
     outExpr.divZeroNode = src.divZeroNode;
-    if src.isConstant {
+    if src.isConstant && is(store, srcNoRef, TypeKind::STRING) && is(store, dstNoRef, TypeKind::PTR) {
+        // The constant of a string is its offset in the pool, which is no pointer value: the address is known at runtime only
+        outExpr.isConstantWithoutValue = true;
+    } else if src.isConstant {
         // The value of a constant is converted to the destination type. A double that does not fit into an integer has no value, the cast is evaluated at runtime
         const FoldResult converted = foldCast(this.ctx.consts.get(src.constant), getFoldType(store, srcNoRef), getFoldType(store, dstNoRef));
         if converted.unfoldable {

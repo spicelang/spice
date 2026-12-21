@@ -1,0 +1,31 @@
+const bool DEBUG = false;
+const bool FAST = true;
+const int LIMIT = 5;
+const string NAME = "spice";
+int COUNTER = 1;
+
+p show(const int& value) {
+    printf("ref %d\n", value);
+}
+
+f<int> main() {
+    // The dead branch is not checked: the function does not exist
+    if DEBUG {
+        undefinedFunction();
+    } else if FAST && !DEBUG {
+        printf("fast %s\n", NAME);
+    }
+    if LIMIT > 3 && COUNTER == 1 {
+        printf("limit %d\n", LIMIT * 2);
+    }
+    // A place stays a place
+    const int* ptr = &LIMIT;
+    show(LIMIT);
+    printf("ptr %d, mutable %d\n", *ptr, COUNTER + LIMIT);
+    // The pointer of a string constant is no compile-time value, and its identity stays
+    unsafe {
+        const string* namePtr = &NAME;
+        printf("same %d %d\n", cast<char*>(NAME) == cast<char*>(NAME), cast<char*>(NAME) == cast<char*>(*namePtr));
+    }
+    return DEBUG ? 1 : 0;
+}

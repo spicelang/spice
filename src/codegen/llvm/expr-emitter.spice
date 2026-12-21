@@ -27,6 +27,7 @@ import "@/sema/model/decls";
 import "@/sema/model/ops-enums";
 import "@/sema/model/instances";
 import "@/sema/model/ops-rule";
+import "@/sema/model/resolved";
 import "@/sema/sir/asm-constraints";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
@@ -269,7 +270,24 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
         res.ptr = emitExtFunctionPointer(*this.fnCtx, node.global);
         return res;
     }
-    return this.makeVariableResult(this.getGlobalAddress(node.global, node.header.valueType), node.header.valueType);
+    ExprResult res = this.makeVariableResult(this.getGlobalAddress(node.global, node.header.valueType), node.header.valueType);
+    // The value of a `const` global that the checker folds: no load, the address stays for `&X`, a reference and a method call
+    const ResolvedTables* resolved = this.fnCtx.model.resolved;
+    if node.header.valueType.quals.isConst() && resolved != nil<const ResolvedTables*> && resolved.hasGlobalInit(node.global) {
+        const TypeKind valueKind = this.fnCtx.store.get(node.header.valueType.id).kind;
+        const GlobalInit& init = resolved.getGlobalInit(node.global);
+        const bool isFolded = valueKind == TypeKind::INT || valueKind == TypeKind::SHORT || valueKind == TypeKind::LONG || valueKind == TypeKind::BYTE ||
+            valueKind == TypeKind::CHAR || valueKind == TypeKind::BOOL || valueKind == TypeKind::DOUBLE || valueKind == TypeKind::STRING;
+        if isFolded && valueKind == TypeKind::STRING {
+            // The stored pointer of the global, so the string data keeps its identity. A global of another module has no initializer here: it is loaded
+            if this.fnCtx.unit.hasGlobalInitializer(node.global) {
+                res.value = this.fnCtx.unit.getGlobalInitializer(node.global);
+            }
+        } else if isFolded {
+            res.value = emitConstValue(*this.fnCtx.unit, *this.fnCtx.store, node.header.valueType, init.value, init.text, this.fnCtx.getLine(node.header.span));
+        }
+    }
+    return res;
 }
 
 /**

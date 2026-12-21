@@ -8,13 +8,11 @@ source_filename = "source.spice"
 define dso_local noundef i32 @main() #0 {
   %str = alloca ptr, align 8
   store ptr @anon.string.0, ptr %str, align 8
-  %1 = load i16, ptr @SYSCALL_WRITE, align 2
-  %2 = zext i16 %1 to i64
+  %1 = load ptr, ptr %str, align 8
+  %2 = ptrtoint ptr %1 to i64
   %3 = load ptr, ptr %str, align 8
-  %4 = ptrtoint ptr %3 to i64
-  %5 = load ptr, ptr %str, align 8
-  %6 = call i64 @_Z12getRawLengthPKc(ptr %5)
-  %7 = call i64 asm sideeffect "svc 0\0A", "={x0},{x8},0,{x1},{x2},~{memory},~{dirflag},~{fpsr},~{flags}"(i64 %2, i64 1, i64 %4, i64 %6)
+  %4 = call i64 @_Z12getRawLengthPKc(ptr %3)
+  %5 = call i64 asm sideeffect "svc 0\0A", "={x0},{x8},0,{x1},{x2},~{memory},~{dirflag},~{fpsr},~{flags}"(i64 64, i64 1, i64 %2, i64 %4)
   ret i32 0
 }
 
