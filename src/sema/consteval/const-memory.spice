@@ -1,0 +1,243 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+/**
+ * The abstract memory of the compile-time interpreter. A pointer is an allocation and an offset, never a host address. Every access is checked, so an error of
+ * the evaluated program (undefined behavior at runtime) is a result of the access and no crash of the compiler:
+ *
+ * - the null pointer is the allocation 0, and it is never valid;
+ * - an access outside of the allocation, to a freed allocation or to bytes that were never written is an error;
+ * - an allocation of the kind `STATIC` is read-only;
+ * - scalars are stored in little-endian byte order (the targets of the compiler are little-endian);
+ * - the total size of the live allocations is limited.
+ */
+
+public type AllocKind enum {
+    STACK, // A local, a temp or an argument of a frame
+    HEAP, // Memory of `malloc`, `new` and the runtime allocation functions
+    STATIC, // Read-only memory: promoted heap memory and the data of constants
+    STRING // The text of a string literal: read-only
+}
+
+public type MemResult enum {
+    OK,
+    NULL_DEREF, // The access goes through the null pointer
+    OUT_OF_BOUNDS, // The access starts or ends outside of the allocation, or the allocation does not exist
+    USE_AFTER_FREE, // The allocation is freed already
+    UNINITIALIZED, // A byte that is read was never written
+    READ_ONLY, // A write to a `STATIC` or `STRING` allocation
+    INVALID_FREE, // The free of a pointer that is no start of a `HEAP` allocation, or the second free of one
+    LIMIT // The allocation exceeds the limit of the total size
+}
+
+/**
+ * A pointer value: the allocation it points into and the byte offset in it. The allocation 0 is the null pointer
+ */
+public type ConstPointer struct {
+    public unsigned int allocation
+    public unsigned long offset
+}
+
+public p ConstPointer.ctor(unsigned int allocation = 0u, unsigned long offset = 0ul) {
+    this.allocation = allocation;
+    this.offset = offset;
+}
+
+public const f<bool> ConstPointer.isNull() {
+    return this.allocation == 0u;
+}
+
+/**
+ * A pointer that moves by a number of bytes. It is not checked, a move outside of the allocation is an error of the access
+ */
+public const f<ConstPointer> ConstPointer.advance(unsigned long bytes) {
+    return ConstPointer(this.allocation, this.offset + bytes);
+}
+
+public type ConstAllocation struct {
+    public AllocKind kind
+    public Vector<byte> bytes
+    public Vector<byte> written // One entry per byte of `bytes`: 1 if the byte was written
+    public bool live
+}
+
+public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
+    this.kind = kind;
+    this.bytes = Vector<byte>(size, cast<byte>(0));
+    this.written = Vector<byte>(size, cast<byte>(0));
+    this.live = true;
+}
+
+public type ConstMemory struct {
+    Vector<ConstAllocation> allocations // The entry 0 is a placeholder for the null pointer
+    unsigned long liveBytes
+    unsigned long limit
+}
+
+/**
+ * @param limit The most bytes that the live allocations may have in total
+ */
+public p ConstMemory.ctor(unsigned long limit = 268435456ul) {
+    this.allocations = Vector<ConstAllocation>();
+    this.allocations.pushBack(ConstAllocation(AllocKind::STATIC, 0ul));
+    this.liveBytes = 0ul;
+    this.limit = limit;
+}
+
+public const f<unsigned long> ConstMemory.getLiveBytes() {
+    return this.liveBytes;
+}
+
+/**
+ * Allocate memory, which no byte of is written yet
+ *
+ * @param kind The kind of the allocation
+ * @param size The size in bytes
+ * @param allocated The pointer to the start of the allocation
+ * @return OK, or LIMIT if the live allocations would exceed the limit
+ */
+public f<MemResult> ConstMemory.allocate(AllocKind kind, unsigned long size, ConstPointer& allocated) {
+    if size > this.limit || this.liveBytes > this.limit - size {
+        return MemResult::LIMIT;
+    }
+    this.allocations.pushBack(ConstAllocation(kind, size));
+    this.liveBytes += size;
+    allocated = ConstPointer(cast<unsigned int>(this.allocations.getSize() - 1ul), 0ul);
+    return MemResult::OK;
+}
+
+/**
+ * Free a `HEAP` allocation. The pointer has to point to its start
+ */
+public f<MemResult> ConstMemory.free(const ConstPointer& pointer) {
+    if pointer.isNull() {
+        return MemResult::OK; // free(nil) does nothing, like at runtime
+    }
+    if cast<unsigned long>(pointer.allocation) >= this.allocations.getSize() {
+        return MemResult::INVALID_FREE;
+    }
+    ConstAllocation& allocation = this.allocations.get(pointer.allocation);
+    if allocation.kind != AllocKind::HEAP || !allocation.live || pointer.offset != 0ul {
+        return MemResult::INVALID_FREE;
+    }
+    allocation.live = false;
+    this.liveBytes -= allocation.bytes.getSize();
+    return MemResult::OK;
+}
+
+/**
+ * Find the allocation of an access and check the range
+ *
+ * @param allocation Receives the allocation, if the result is OK
+ */
+f<MemResult> ConstMemory.checkRange(const ConstPointer& pointer, unsigned long size, ConstAllocation*& allocation) {
+    if pointer.isNull() {
+        return MemResult::NULL_DEREF;
+    }
+    if cast<unsigned long>(pointer.allocation) >= this.allocations.getSize() {
+        return MemResult::OUT_OF_BOUNDS;
+    }
+    ConstAllocation& found = this.allocations.get(pointer.allocation);
+    if !found.live {
+        return MemResult::USE_AFTER_FREE;
+    }
+    const unsigned long length = found.bytes.getSize();
+    if size > length || pointer.offset > length - size {
+        return MemResult::OUT_OF_BOUNDS;
+    }
+    allocation = &found;
+    return MemResult::OK;
+}
+
+/**
+ * Write bytes. Writing to read-only memory is an error
+ */
+public f<MemResult> ConstMemory.write(const ConstPointer& pointer, const Vector<byte>& data) {
+    ConstAllocation* allocation = nil<ConstAllocation*>;
+    const MemResult checked = this.checkRange(pointer, data.getSize(), allocation);
+    if checked != MemResult::OK {
+        return checked;
+    }
+    if allocation.kind == AllocKind::STATIC || allocation.kind == AllocKind::STRING {
+        return MemResult::READ_ONLY;
+    }
+    for unsigned long i = 0ul; i < data.getSize(); i++ {
+        allocation.bytes[pointer.offset + i] = data.get(i);
+        allocation.written[pointer.offset + i] = cast<byte>(1);
+    }
+    return MemResult::OK;
+}
+
+/**
+ * Read bytes. Every byte has to be written
+ *
+ * @param out Receives the bytes
+ */
+public f<MemResult> ConstMemory.read(const ConstPointer& pointer, unsigned long size, Vector<byte>& out) {
+    ConstAllocation* allocation = nil<ConstAllocation*>;
+    const MemResult checked = this.checkRange(pointer, size, allocation);
+    if checked != MemResult::OK {
+        return checked;
+    }
+    for unsigned long i = 0ul; i < size; i++ {
+        if allocation.written.get(pointer.offset + i) == cast<byte>(0) {
+            return MemResult::UNINITIALIZED;
+        }
+    }
+    out.clear();
+    for unsigned long i = 0ul; i < size; i++ {
+        out.pushBack(allocation.bytes.get(pointer.offset + i));
+    }
+    return MemResult::OK;
+}
+
+/**
+ * Write the low `size` bytes of a value in little-endian order
+ */
+public f<MemResult> ConstMemory.writeInt(const ConstPointer& pointer, unsigned long size, unsigned long value) {
+    assert size <= 8ul;
+    Vector<byte> data;
+    for unsigned long i = 0ul; i < size; i++ {
+        data.pushBack(cast<byte>(cast<int>((value >> (i * 8ul)) & 255ul)));
+    }
+    return this.write(pointer, data);
+}
+
+/**
+ * Read `size` bytes as an unsigned little-endian value. The caller sign-extends
+ */
+public f<MemResult> ConstMemory.readInt(const ConstPointer& pointer, unsigned long size, unsigned long& value) {
+    assert size <= 8ul;
+    Vector<byte> data;
+    const MemResult status = this.read(pointer, size, data);
+    if status != MemResult::OK {
+        return status;
+    }
+    value = 0ul;
+    for unsigned long i = 0ul; i < size; i++ {
+        value |= cast<unsigned long>(cast<int>(data.get(i))) << (i * 8ul);
+    }
+    return MemResult::OK;
+}
+
+/**
+ * Fill bytes with a value, like `memset`
+ */
+public f<MemResult> ConstMemory.fill(const ConstPointer& pointer, byte value, unsigned long size) {
+    Vector<byte> data = Vector<byte>(size, value);
+    return this.write(pointer, data);
+}
+
+/**
+ * Copy bytes between two ranges, like `memmove`: the ranges may overlap. Bytes that were never written stay unwritten in the target
+ */
+public f<MemResult> ConstMemory.copy(const ConstPointer& target, const ConstPointer& source, unsigned long size) {
+    Vector<byte> data;
+    const MemResult status = this.read(source, size, data);
+    if status != MemResult::OK {
+        return status;
+    }
+    return this.write(target, data);
+}
