@@ -399,8 +399,8 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
     if !this.step(header.span) {
         return false;
     }
-    // The value of an expression of a reference type is the value of its referent
-    if this.isReferenceType(header.valueType) {
+    // The value of an expression of a reference type is the value of its referent. An assignment to a reference stores through it
+    if this.isReferenceType(header.valueType) && store.getKind(id) != SirKind::ASSIGN {
         ConstPointer target;
         return this.evalRefTarget(frame, id, target) && this.readScalar(target, header.valueType, header.span, out);
     }
@@ -411,6 +411,11 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
         }
         case SirKind::STRING_LIT: { return this.evalStringLit(frame, id, out); }
         case SirKind::NEW_CALL: { return this.evalNewCall(frame, id, out); }
+        case SirKind::CTOR_CALL: {
+            // A call of a constructor on an object that exists: `this.ctor(1)`
+            return this.evalCtorCall(frame, id, ConstPointer());
+        }
+        case SirKind::OP_OVERLOAD_CALL: { return this.evalOverloadValue(frame, id, out); }
         case SirKind::ADDR_OF: {
             ConstPointer target;
             if !this.evalRefTarget(frame, store.getAddrOf(id).place, target) {
@@ -512,6 +517,18 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             }
             ConstValue pointer;
             if !this.evalCallWith(frame, id, ConstPointer(), pointer) {
+                return false;
+            }
+            out = decodePointer(pointer.bits);
+            return true;
+        }
+        case SirKind::OP_OVERLOAD_CALL: {
+            // An overloaded operator that returns a reference (the subscript) gives the address of its referent
+            if !this.isReferenceType(header.valueType) {
+                return this.unsupported(SirKind::OP_OVERLOAD_CALL, header.span);
+            }
+            ConstValue pointer;
+            if !this.evalOverloadCall(frame, id, ConstPointer(), pointer) {
                 return false;
             }
             out = decodePointer(pointer.bits);
@@ -882,6 +899,11 @@ f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
             return this.evalInto(frame, node.expr, dest) && this.runCleanups(frame, node.cleanups, header.span);
         }
         case SirKind::CALL: { return this.evalCallInto(frame, id, dest); }
+        case SirKind::CTOR_CALL: { return this.evalCtorCall(frame, id, dest); }
+        case SirKind::OP_OVERLOAD_CALL: {
+            ConstValue ignored;
+            return this.evalOverloadCall(frame, id, dest, ignored);
+        }
         case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF: {
             // A bitwise copy of the value of a place. A value that needs a copy constructor is copied by an explicit call
             unsigned long size = 0ul;
@@ -1000,44 +1022,173 @@ f<bool> Evaluator.evalCallInto(Frame& frame, SirId id, const ConstPointer& dest)
     return this.evalCallWith(frame, id, dest, ignored);
 }
 
-// The arguments are built in memory of the caller, which the callee copies into its parameters
 f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest, ConstValue& out) {
     const CallNode& node = frame.body.store.getCall(id);
+    // The receiver of a method call is the object: a variable, a field, an element, or a pointer or a reference to one
+    ConstPointer receiver;
     if isSirId(node.receiver) {
-        return this.unsupported(SirKind::CALL, node.header.span);
+        TypeId receiverType = noTypeId();
+        if !this.evalStructBase(frame, node.receiver, node.header.span, receiver, receiverType) {
+            return false;
+        }
     }
     Vector<ConstPointer> args;
-    bool ok = true;
-    for unsigned int i = 0u; i < node.args.count && ok; i++ {
-        const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(node.args, i));
+    bool ok = this.evalArgs(frame, node.args, args);
+    ok = ok && this.call(node.callee, args, dest, out, node.header.span, receiver);
+    this.releaseAll(args);
+    return ok;
+}
+
+// The arguments are built in memory of the caller, which the callee copies into its parameters. A reference parameter gets the address of its argument
+f<bool> Evaluator.evalArgs(Frame& frame, const SirRange& range, Vector<ConstPointer>& args) {
+    for unsigned int i = 0u; i < range.count; i++ {
+        const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(range, i));
         if arg.passing != ArgPassing::BY_VALUE && arg.passing != ArgPassing::BY_REF {
-            ok = this.unsupported(SirKind::ARG, arg.header.span);
-            break;
+            return this.unsupported(SirKind::ARG, arg.header.span);
         }
-        unsigned long size = 0ul;
         ConstPointer slot;
         if arg.passing == ArgPassing::BY_REF {
-            // The callee gets the address of the argument
             ConstPointer target;
-            ok = this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, arg.header.span, slot);
-            if ok {
-                args.pushBack(slot);
-                ok = this.bindReference(frame, arg.expr, this.valueTypeOf(this.typeOf(frame, arg.expr)), arg.header.span, target) && this.storePointer(slot, target, arg.header.span);
+            if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, arg.header.span, slot) {
+                return false;
+            }
+            args.pushBack(slot);
+            if !this.bindReference(frame, arg.expr, this.valueTypeOf(this.typeOf(frame, arg.expr)), arg.header.span, target) || !this.storePointer(slot, target, arg.header.span) {
+                return false;
             }
             continue;
         }
-        ok = this.getSize(this.typeOf(frame, arg.expr), arg.header.span, size) && this.allocateTemp(size, arg.header.span, slot);
-        if ok {
-            args.pushBack(slot);
-            ok = this.evalInto(frame, arg.expr, slot);
+        unsigned long size = 0ul;
+        if !this.getSize(this.typeOf(frame, arg.expr), arg.header.span, size) || !this.allocateTemp(size, arg.header.span, slot) {
+            return false;
+        }
+        args.pushBack(slot);
+        if !this.evalInto(frame, arg.expr, slot) {
+            return false;
         }
     }
-    ok = ok && this.call(node.callee, args, dest, out, node.header.span);
-    for unsigned long i = 0ul; i < args.getSize(); i++ {
-        this.memory.release(args.get(i));
+    return true;
+}
+
+p Evaluator.releaseAll(const Vector<ConstPointer>& slots) {
+    for unsigned long i = 0ul; i < slots.getSize(); i++ {
+        this.memory.release(slots.get(i));
     }
+}
+
+/**
+ * Call a constructor on memory: the receiver is the address of the object, which the constructor builds
+ */
+f<bool> Evaluator.callConstructor(FunctionInstanceId ctor, const ConstPointer& object, const Vector<ConstPointer>& args, const Span& span) {
+    ConstValue ignored;
+    return this.call(ctor, args, ConstPointer(), ignored, span, object);
+}
+
+// The value of an operator call that gives a scalar, or a result that is discarded
+f<bool> Evaluator.evalOverloadValue(Frame& frame, SirId id, ConstValue& out) {
+    const OpOverloadCallNode& node = frame.body.store.getOpOverloadCall(id);
+    const FunctionInstance& function = this.env.functions.get(node.fnInstance);
+    if isTypeId(function.returnType.id) && this.isAggregateType(function.returnType) {
+        unsigned long size = 0ul;
+        ConstPointer temp;
+        if !this.getSize(function.returnType, node.header.span, size) || !this.allocateTemp(size, node.header.span, temp) {
+            return false;
+        }
+        const bool ok = this.evalOverloadCall(frame, id, temp, out);
+        this.memory.release(temp);
+        return ok;
+    }
+    return this.evalOverloadCall(frame, id, ConstPointer(), out);
+}
+
+f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest) {
+    const CtorCallNode& node = frame.body.store.getCtorCall(id);
+    ConstPointer object = dest;
+    if isSirId(node.targetPlace) {
+        TypeId objectType = noTypeId();
+        if !this.evalStructBase(frame, node.targetPlace, node.header.span, object, objectType) {
+            return false;
+        }
+    }
+    if object.isNull() {
+        return this.unsupported(SirKind::CTOR_CALL, node.header.span);
+    }
+    Vector<ConstPointer> args;
+    const bool ok = this.evalArgs(frame, node.args, args) && this.callConstructor(node.ctorFn, object, args, node.header.span);
+    this.releaseAll(args);
     return ok;
 }
+
+// A call of an overloaded operator: the operands are the arguments, in the way that the parameters take them. A value that an operand names (a variable, a field,
+// an element) is read after all operands were visited, like the code generation does, so a later operand can change it. The operands of the subscript are
+// visited and resolved one by one
+f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& dest, ConstValue& out) {
+    const OpOverloadCallNode& node = frame.body.store.getOpOverloadCall(id);
+    const FunctionInstance& function = this.env.functions.get(node.fnInstance);
+    if cast<unsigned long>(node.operands.count) != function.paramTypes.getSize() {
+        return this.unsupported(SirKind::OP_OVERLOAD_CALL, node.header.span);
+    }
+    Vector<ConstPointer> args;
+    Vector<ConstPointer> sources; // The place that a by-value operand reads, null if the slot holds the value already
+    for unsigned long i = 0ul; i < function.paramTypes.getSize(); i++ {
+        args.pushBack(ConstPointer());
+        sources.pushBack(ConstPointer());
+    }
+    bool ok = true;
+    for unsigned int step = 0u; step < node.operands.count && ok; step++ {
+        const unsigned int index = node.rhsFirst ? node.operands.count - 1u - step : step;
+        SirId operand = frame.body.store.getChild(node.operands, index);
+        if frame.body.store.getKind(operand) == SirKind::ARG {
+            // The copy that a by-value parameter owns is made by the copy constructor of the argument, which is not evaluated yet
+            if isFunctionInstanceId(frame.body.store.getArg(operand).ctorFn) {
+                ok = this.unsupported(SirKind::ARG, node.header.span);
+                break;
+            }
+            operand = frame.body.store.getArg(operand).expr;
+        }
+        const QualType paramType = function.paramTypes.get(index);
+        ConstPointer slot;
+        unsigned long size = 0ul;
+        ok = this.getSize(paramType, node.header.span, size) && this.allocateTemp(size, node.header.span, slot);
+        if !ok {
+            break;
+        }
+        args[index] = slot;
+        if this.isReferenceType(paramType) {
+            ConstPointer target;
+            ok = this.bindReference(frame, operand, this.valueTypeOf(paramType), node.header.span, target) && this.storePointer(slot, target, node.header.span);
+        } else if node.visitsFirst && this.isValuePlace(frame, operand) {
+            ok = this.evalRefTarget(frame, operand, sources[index]);
+        } else {
+            ok = this.evalInto(frame, operand, slot);
+        }
+    }
+    for unsigned long i = 0ul; i < args.getSize() && ok; i++ {
+        if !sources.get(i).isNull() {
+            unsigned long size = 0ul;
+            ok = this.getSize(function.paramTypes.get(i), node.header.span, size);
+            if ok {
+                const MemResult copied = this.memory.transfer(args.get(i), sources.get(i), size);
+                ok = copied == MemResult::OK || this.failMemory(copied, node.header.span);
+            }
+        }
+    }
+    ok = ok && this.call(node.fnInstance, args, dest, out, node.header.span);
+    // A procedure yields true
+    if ok && !isTypeId(function.returnType.id) {
+        out = makeConstBool(true);
+    }
+    this.releaseAll(args);
+    return ok;
+}
+
+// Whether the expression names a value that lives in memory, which a later node can change: a variable, a field, an element, a dereference or a reference that a call returns
+f<bool> Evaluator.isValuePlace(Frame& frame, SirId expr) {
+    const SirKind kind = frame.body.store.getKind(expr);
+    return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF ||
+        ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL) && this.isReferenceType(this.typeOf(frame, expr)));
+}
+
 f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = frame.body.store.getChild(cleanups, i);
@@ -1046,6 +1197,11 @@ f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span
                 const LocalId local = frame.body.store.getLifetimeEnd(cleanup).local;
                 this.memory.release(frame.locals.get(local.index));
                 frame.locals[local.index] = ConstPointer();
+            }
+            case SirKind::DROP: {
+                if !this.dropPlace(frame, frame.body.store.getDrop(cleanup), span) {
+                    return false;
+                }
             }
             case SirKind::FREE: {
                 if !this.freeHeapPlace(frame, frame.body.store.getFree(cleanup).heapPlace, span) {
@@ -1056,6 +1212,24 @@ f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span
         }
     }
     return true;
+}
+
+/**
+ * Run the destructor on the object that a variable, a field or an element holds. A variable that is not constructed has nothing to destruct
+ */
+f<bool> Evaluator.dropPlace(Frame& frame, const DropNode& node, const Span& span) {
+    const SirKind kind = frame.body.store.getKind(node.place);
+    if kind != SirKind::LOCAL_REF && kind != SirKind::FIELD_ACCESS && kind != SirKind::INDEX {
+        return this.unsupported(kind, span);
+    }
+    if kind == SirKind::LOCAL_REF && frame.locals.get(frame.body.store.getLocalRef(node.place).local.index).isNull() {
+        return true;
+    }
+    ConstPointer object;
+    if !this.evalPlace(frame, node.place, object) {
+        return false;
+    }
+    return this.callConstructor(node.dtorFn, object, Vector<ConstPointer>(), span);
 }
 
 /**
@@ -1092,13 +1266,10 @@ f<bool> Evaluator.freeHeapPlace(Frame& frame, SirId heapPlace, const Span& span)
 
 /**
  * `__new<T>(args)` allocates a `T` on the heap, `__placement_new<T>(ptr, args)` builds it in the memory behind the pointer. The value is the argument or the zero
- * default of the type. A constructor needs a call with a receiver, which is not evaluated yet
+ * default of the type. With a constructor, it builds the object
  */
 f<bool> Evaluator.evalNewCall(Frame& frame, SirId id, ConstValue& out) {
     const NewCallNode& node = frame.body.store.getNewCall(id);
-    if isFunctionInstanceId(node.ctorFn) {
-        return this.unsupported(SirKind::NEW_CALL, node.header.span);
-    }
     const QualType pointee = QualType(this.env.types.get(node.header.valueType.id).inner, node.header.valueType.quals);
     unsigned long size = 0ul;
     if !this.getSize(pointee, node.header.span, size) {
@@ -1117,7 +1288,15 @@ f<bool> Evaluator.evalNewCall(Frame& frame, SirId id, ConstValue& out) {
             return this.failMemory(allocated, node.header.span);
         }
     }
-    if node.args.count > 0u {
+    if isFunctionInstanceId(node.ctorFn) {
+        // The constructor builds the object in the memory
+        Vector<ConstPointer> args;
+        const bool built = this.evalArgs(frame, node.args, args) && this.callConstructor(node.ctorFn, target, args, node.header.span);
+        this.releaseAll(args);
+        if !built {
+            return false;
+        }
+    } else if node.args.count > 0u {
         if !this.evalInto(frame, frame.body.store.getArg(frame.body.store.getChild(node.args, 0u)).expr, target) {
             return false;
         }
@@ -1147,7 +1326,8 @@ f<bool> Evaluator.declareLocal(Frame& frame, LocalId local, const Span& span) {
 /**
  * Evaluate a call of a function with scalar parameters and result
  */
-f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out, const Span& span) {
+f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out, const Span& span,
+    const ConstPointer& receiver = ConstPointer()) {
     if this.depth >= this.limits.callDepth {
         return this.fail(EvalStatus::LIMIT, String("The call depth limit of the evaluation is exceeded"), span);
     }
@@ -1169,7 +1349,7 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
         frame.locals.pushBack(ConstPointer());
     }
     this.depth++;
-    const bool ok = this.runCall(frame, function, args, span);
+    const bool ok = this.runCall(frame, function, args, receiver, span);
     this.depth--;
     // The memory of the frame ends with it
     for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
@@ -1192,16 +1372,20 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
     return true;
 }
 
-f<bool> Evaluator.runCall(Frame& frame, const FunctionInstance& function, const Vector<ConstPointer>& args, const Span& span) {
+f<bool> Evaluator.runCall(Frame& frame, const FunctionInstance& function, const Vector<ConstPointer>& args, const ConstPointer& receiver, const Span& span) {
     SirBody& body = *frame.body;
-    if body.thisLocal != noLocalId() || body.root == noSirId() {
+    if body.root == noSirId() || function.isVirtual || (body.thisLocal != noLocalId()) == receiver.isNull() {
         return this.unsupported(SirKind::CALL, span);
+    }
+    // The receiver of a method is a pointer to its object, which the local `this` holds
+    if body.thisLocal != noLocalId() && (!this.declareLocal(frame, body.thisLocal, span) || !this.storePointer(frame.locals.get(body.thisLocal.index), receiver, span)) {
+        return false;
     }
     // The parameters are the locals that are marked as such, in the order of the declaration. `result` is a local of its own
     unsigned long param = 0ul;
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         const LocalId local = Id<LocalTag>(cast<unsigned int>(i));
-        if !body.locals.get(i).isParam || body.locals.get(i).isResult {
+        if !body.locals.get(i).isParam || body.locals.get(i).isResult || local == body.thisLocal {
             continue;
         }
         if param >= args.getSize() {
@@ -1296,6 +1480,26 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
             return this.runCleanups(frame, node.cleanups, header.span);
         }
         case SirKind::RETURN: { return this.execReturn(frame, id, completion); }
+        case SirKind::ZERO_INIT: {
+            // The zero default of a field, in the preamble of a constructor
+            const ZeroInitNode& node = store.getZeroInit(id);
+            unsigned long size = 0ul;
+            ConstPointer place;
+            if !this.evalPlace(frame, node.place, place) || !this.getSize(this.valueTypeOf(this.typeOf(frame, node.place)), header.span, size) {
+                return false;
+            }
+            const MemResult filled = this.memory.fill(place, cast<byte>(0), size);
+            return filled == MemResult::OK || this.failMemory(filled, header.span);
+        }
+        case SirKind::DEFAULT_VALUE_INIT: {
+            // The value that the declaration of a field has, evaluated in the constructor. A default that folded to a constant has no expression
+            const DefaultValueInitNode& node = store.getDefaultValueInit(id);
+            ConstPointer place;
+            if !isSirId(node.value) || !this.evalPlace(frame, node.place, place) {
+                return isSirId(node.value) ? false : this.unsupported(SirKind::DEFAULT_VALUE_INIT, header.span);
+            }
+            return this.evalInto(frame, node.value, place);
+        }
         case SirKind::ASSERT: {
             ConstValue cond;
             if !this.evalExpr(frame, store.getAssert(id).cond, cond) {
@@ -1312,10 +1516,7 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
  * value is built in a temporary that lives as long as the frame (a `const` reference to a literal)
  */
 f<bool> Evaluator.bindReference(Frame& frame, SirId expr, const QualType& referent, const Span& span, ConstPointer& target) {
-    const SirKind kind = frame.body.store.getKind(expr);
-    const bool isPlace = kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF ||
-        ((kind == SirKind::CALL || kind == SirKind::TERNARY) && this.isReferenceType(this.typeOf(frame, expr)));
-    if isPlace {
+    if this.isValuePlace(frame, expr) {
         return this.evalRefTarget(frame, expr, target);
     }
     unsigned long size = 0ul;
@@ -1326,10 +1527,37 @@ f<bool> Evaluator.bindReference(Frame& frame, SirId expr, const QualType& refere
     return this.evalInto(frame, expr, target);
 }
 
+// A variable that a constructor builds: the constructor, the copy or the move constructor runs on its memory
+f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
+    const DeclNode& node = frame.body.store.getDecl(id);
+    if !isFunctionInstanceId(node.ctorFn) {
+        return this.unsupported(SirKind::DECL, node.header.span);
+    }
+    // The arguments are built before the variable, so they cannot read it
+    Vector<ConstPointer> args;
+    bool ok = true;
+    if node.kind == InitKind::CTOR {
+        ok = this.evalArgs(frame, node.args, args);
+    } else if node.kind != InitKind::DEFAULT {
+        // The copy and the move constructor take the object that they copy from by reference
+        ConstPointer source;
+        ConstPointer slot;
+        ok = this.evalRefTarget(frame, node.init, source) && this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, node.header.span, slot);
+        if ok {
+            args.pushBack(slot);
+            ok = this.storePointer(slot, source, node.header.span);
+        }
+    }
+    ok = ok && this.declareLocal(frame, node.local, node.header.span) &&
+        this.callConstructor(node.ctorFn, frame.locals.get(node.local.index), args, node.header.span);
+    this.releaseAll(args);
+    return ok;
+}
+
 f<bool> Evaluator.execDecl(Frame& frame, SirId id) {
     const DeclNode& node = frame.body.store.getDecl(id);
-    if node.kind != InitKind::DIRECT && node.kind != InitKind::ZERO {
-        return this.unsupported(SirKind::DECL, node.header.span);
+    if node.kind == InitKind::CTOR || node.kind == InitKind::DEFAULT || node.kind == InitKind::COPY || node.kind == InitKind::MOVE {
+        return this.execConstructedDecl(frame, id);
     }
     const QualType localType = frame.body.locals.get(node.local.index).valueType;
     if this.isReferenceType(localType) {
