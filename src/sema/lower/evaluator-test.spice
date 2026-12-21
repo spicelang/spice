@@ -219,7 +219,7 @@ f<bool> testEvaluatorStopsAtTheCallDepthLimit() {
 f<bool> testEvaluatorRejectsWhatItCannotRun() {
     ConstValue value;
     String detail;
-    assert evaluate("f<int> unsupported() {\n    f<int>() lambda = f<int>() { return 1; };\n    return lambda();\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
+    assert evaluate("ext f<int> abs(int x);\nf<int> unsupported() {\n    return abs(-1);\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
     assert !detail.isEmpty();
     return true;
 }
@@ -713,5 +713,84 @@ f<bool> testEvaluatorReportsUninitializedSourcesOfReferenceAssignments() {
     ConstValue value;
     String detail;
     assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::UNDEFINED_BEHAVIOR;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsAFunctionPointer() {
+    const String source = String("f<int> twice(int x) {\n    return x * 2;\n}\n") + "f<int> run() {\n    f<int>(int) fn = twice;\n    return fn(21);\n}\n";
+    ConstValue value;
+    String detail;
+    const EvalStatus status = evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail);
+    assert status == EvalStatus::OK;
+    assert value.asInt() == 42;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorPassesFunctionPointersOn() {
+    const String source = String("f<int> inc(int x) {\n    return x + 1;\n}\nf<int> dec(int x) {\n    return x - 1;\n}\n") + "f<int> apply(f<int>(int) fn, int x) {\n    return fn(fn(x));\n}\n" + "f<int> run() {\n    f<int>(int) chosen = 3 > 2 ? inc : dec;\n    return apply(chosen, 10) * 10 + apply(dec, 10);\n}\n";
+    ConstValue value;
+    String detail;
+    const EvalStatus status = evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail);
+    assert status == EvalStatus::OK;
+    assert value.asInt() == 128;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsAProcedurePointer() {
+    const String source = String("p bump(int& x) {\n    x += 5;\n}\n") + "f<int> run() {\n    int v = 1;\n    p(int&) fn = bump;\n    fn(v);\n    fn(v);\n    return v;\n}\n";
+    ConstValue value;
+    String detail;
+    const EvalStatus status = evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail);
+    assert status == EvalStatus::OK;
+    assert value.asInt() == 11;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsALambdaWithoutCaptures() {
+    const String source = String("f<int> run() {\n    f<int>(int, int) add = f<int>(int a, int b) {\n        return a + b;\n    };\n    return add(40, 2);\n}\n");
+    ConstValue value;
+    String detail;
+    const EvalStatus status = evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail);
+    assert status == EvalStatus::OK;
+    assert value.asInt() == 42;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReadsAndWritesCapturedVariables() {
+    const String source = String("f<int> run() {\n    int base = 100;\n    int calls = 0;\n    f<int>(int) fn = f<int>(int x) {\n        calls++;\n        return base + x;\n    };\n") + "    const int first = fn(1);\n    const int second = fn(2);\n    return first + second + calls;\n}\n";
+    ConstValue value;
+    String detail;
+    const EvalStatus status = evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail);
+    assert status == EvalStatus::OK;
+    assert value.asInt() == 205;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorRunsLambdasInsideLambdas() {
+    const String source = String("f<int> run() {\n    int offset = 3;\n    f<int>(int) outer = f<int>(int x) {\n        f<int>(int) inner = f<int>(int y) {\n            return y * 2 + offset;\n        };\n        return inner(x) + offset;\n    };\n    return outer(10);\n}\n");
+    ConstValue value;
+    String detail;
+    const EvalStatus status = evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail);
+    assert status == EvalStatus::OK;
+    assert value.asInt() == 26;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorPassesCapturingLambdasDown() {
+    const String source = String("f<int> apply(f<int>(int) fn, int x) {\n    return fn(x) + fn(x + 1);\n}\n") +
+        "f<int> run() {\n    int k = 10;\n    return apply(f<int>(int x) {\n        return x * k;\n    }, 1);\n}\n";
+    ConstValue value;
+    unsigned long liveBytes = 1ul;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert value.asInt() == 30;
+    assert liveBytes == 0ul;
     return true;
 }
