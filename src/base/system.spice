@@ -246,9 +246,7 @@ public f<bool> isAllowedLinkerFlagCommand(const String& flag, String& program) {
     if tokens.isEmpty() {
         return true;
     }
-    // Via a local, since the stage0 compiler leaks the previous value of 'program' when it is assigned from a call result directly
-    const String first = tokens.front();
-    program = first;
+    program = tokens.front();
     return isAllowedLinkerFlagProgram(program);
 }
 
