@@ -148,6 +148,13 @@ public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
     this.depth = 0u;
 }
 
+/**
+ * @return The bytes of the live allocations, which are the ones of the frames that run and the heap memory that nobody freed
+ */
+public const f<unsigned long> Evaluator.getLiveBytes() {
+    return this.memory.getLiveBytes();
+}
+
 public const f<unsigned long> Evaluator.getSteps() {
     return this.steps;
 }
@@ -403,6 +410,7 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
             return true;
         }
         case SirKind::STRING_LIT: { return this.evalStringLit(frame, id, out); }
+        case SirKind::NEW_CALL: { return this.evalNewCall(frame, id, out); }
         case SirKind::ADDR_OF: {
             ConstPointer target;
             if !this.evalRefTarget(frame, store.getAddrOf(id).place, target) {
@@ -1030,20 +1038,98 @@ f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest,
     }
     return ok;
 }
-// Run the cleanups of a scope: the end of the lifetime of a variable. A drop or a free has no evaluation for the scalars that this version evaluates
 f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = frame.body.store.getChild(cleanups, i);
-        if frame.body.store.getKind(cleanup) != SirKind::LIFETIME_END {
-            return this.unsupported(frame.body.store.getKind(cleanup), span);
+        switch frame.body.store.getKind(cleanup) {
+            case SirKind::LIFETIME_END: {
+                const LocalId local = frame.body.store.getLifetimeEnd(cleanup).local;
+                this.memory.release(frame.locals.get(local.index));
+                frame.locals[local.index] = ConstPointer();
+            }
+            case SirKind::FREE: {
+                if !this.freeHeapPlace(frame, frame.body.store.getFree(cleanup).heapPlace, span) {
+                    return false;
+                }
+            }
+            default: { return this.unsupported(frame.body.store.getKind(cleanup), span); }
         }
-        const LocalId local = frame.body.store.getLifetimeEnd(cleanup).local;
-        this.memory.release(frame.locals.get(local.index));
-        frame.locals[local.index] = ConstPointer();
     }
     return true;
 }
 
+/**
+ * Free the memory that a heap pointer owns and clear the pointer. A variable that is not constructed or holds no value owns nothing
+ */
+f<bool> Evaluator.freeHeapPlace(Frame& frame, SirId heapPlace, const Span& span) {
+    if frame.body.store.getKind(heapPlace) != SirKind::LOCAL_REF && frame.body.store.getKind(heapPlace) != SirKind::FIELD_ACCESS {
+        return this.unsupported(frame.body.store.getKind(heapPlace), span);
+    }
+    if frame.body.store.getKind(heapPlace) == SirKind::LOCAL_REF && frame.locals.get(frame.body.store.getLocalRef(heapPlace).local.index).isNull() {
+        return true;
+    }
+    ConstPointer slot;
+    if !this.evalPlace(frame, heapPlace, slot) {
+        return false;
+    }
+    unsigned long bits = 0ul;
+    const MemResult read = this.memory.readInt(slot, 8ul, bits);
+    if read == MemResult::UNINITIALIZED {
+        return true;
+    }
+    if read != MemResult::OK {
+        return this.failMemory(read, span);
+    }
+    const ConstPointer owned = decodePointer(cast<long>(bits));
+    if owned.isNull() {
+        return true;
+    }
+    if this.memory.free(owned) != MemResult::OK {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A free of memory that is not owned: a second free, or no heap memory"), span);
+    }
+    return this.storePointer(slot, ConstPointer(), span);
+}
+
+/**
+ * `__new<T>(args)` allocates a `T` on the heap, `__placement_new<T>(ptr, args)` builds it in the memory behind the pointer. The value is the argument or the zero
+ * default of the type. A constructor needs a call with a receiver, which is not evaluated yet
+ */
+f<bool> Evaluator.evalNewCall(Frame& frame, SirId id, ConstValue& out) {
+    const NewCallNode& node = frame.body.store.getNewCall(id);
+    if isFunctionInstanceId(node.ctorFn) {
+        return this.unsupported(SirKind::NEW_CALL, node.header.span);
+    }
+    const QualType pointee = QualType(this.env.types.get(node.header.valueType.id).inner, node.header.valueType.quals);
+    unsigned long size = 0ul;
+    if !this.getSize(pointee, node.header.span, size) {
+        return false;
+    }
+    ConstPointer target;
+    if isSirId(node.placement) {
+        ConstValue pointer;
+        if !this.evalExpr(frame, node.placement, pointer) {
+            return false;
+        }
+        target = decodePointer(pointer.bits);
+    } else {
+        const MemResult allocated = this.memory.allocate(AllocKind::HEAP, size, target);
+        if allocated != MemResult::OK {
+            return this.failMemory(allocated, node.header.span);
+        }
+    }
+    if node.args.count > 0u {
+        if !this.evalInto(frame, frame.body.store.getArg(frame.body.store.getChild(node.args, 0u)).expr, target) {
+            return false;
+        }
+    } else {
+        const MemResult filled = this.memory.fill(target, cast<byte>(0), size);
+        if filled != MemResult::OK {
+            return this.failMemory(filled, node.header.span);
+        }
+    }
+    out = ConstValue(ConstKind::LONG, encodePointer(target));
+    return true;
+}
 f<bool> Evaluator.declareLocal(Frame& frame, LocalId local, const Span& span) {
     // A declaration that runs again (the body of a loop) starts a new lifetime
     this.memory.release(frame.locals.get(local.index));
