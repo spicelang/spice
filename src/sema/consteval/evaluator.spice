@@ -82,7 +82,9 @@ public type EvalEnv struct {
     public OpRuleTable* rules
     public ConstPool* consts
     public IdVec<FunctionInstance>* functions
+    public IdVec<StructInstance>* structs
     public ITargetLayout* layout
+    public IAggregateShapes* shapes
     public ICalleeBodies* bodies
 }
 
@@ -110,12 +112,15 @@ type Frame struct {
     Vector<ConstPointer> locals
     ConstValue value
     bool hasValue
+    ConstPointer returnDest // Where a function that returns an aggregate builds its result: the memory of the caller
+    bool returnsAggregate
     SirId jumpTarget // The loop that a `break` or `continue` goes to
 }
 
 p Frame.ctor() {
     this.body = nil<SirBody*>;
     this.hasValue = false;
+    this.returnsAggregate = false;
     this.jumpTarget = noSirId();
 }
 
@@ -153,9 +158,28 @@ public const f<unsigned long> Evaluator.getSteps() {
  */
 public f<EvalStatus> Evaluator.evaluateCall(FunctionInstanceId instance, const Vector<ConstValue>& args, ConstValue& value) {
     this.status = EvalStatus::OK;
-    if !this.call(instance, args, value, Span()) {
-        assert this.status != EvalStatus::OK;
+    const FunctionInstance& function = this.env.functions.get(instance);
+    // The arguments live in the memory of the evaluation, like the ones of a call in a body
+    Vector<ConstPointer> argPointers;
+    bool ok = true;
+    for unsigned long i = 0ul; i < args.getSize() && ok; i++ {
+        const QualType paramType = function.paramTypes.get(i);
+        unsigned long size = 0ul;
+        ConstPointer slot;
+        ok = i < function.paramTypes.getSize() && this.getSize(paramType, Span(), size) && this.allocateTemp(size, Span(), slot);
+        if ok {
+            argPointers.pushBack(slot);
+            ok = this.writeScalar(slot, paramType, Span(), args.get(i));
+        }
     }
+    if ok && isTypeId(function.returnType.id) && !this.isScalarType(function.returnType) {
+        ok = this.fail(EvalStatus::UNSUPPORTED, String("The result of the call is no scalar"), Span());
+    }
+    ok = ok && this.call(instance, argPointers, ConstPointer(), value, Span());
+    for unsigned long i = 0ul; i < argPointers.getSize(); i++ {
+        this.memory.release(argPointers.get(i));
+    }
+    assert ok || this.status != EvalStatus::OK;
     return this.status;
 }
 
@@ -200,10 +224,9 @@ f<bool> isScalarKind(TypeKind kind) {
     }
 }
 
-// The size of a scalar in memory
+// The size of a scalar in memory. A reference is no scalar: its value is the address of its referent
 f<bool> Evaluator.getScalarSize(const QualType& valueType, const Span& span, unsigned long& size) {
-    const QualType plain = removeReferenceWrapper(*this.env.types, valueType);
-    const TypeKind kind = getKind(*this.env.types, plain.id);
+    const TypeKind kind = getKind(*this.env.types, valueType.id);
     if !isScalarKind(kind) {
         return this.fail(EvalStatus::UNSUPPORTED, String("A value of a type other than a scalar cannot be evaluated at compile time"), span);
     }
@@ -212,6 +235,36 @@ f<bool> Evaluator.getScalarSize(const QualType& valueType, const Span& span, uns
     return true;
 }
 
+f<bool> Evaluator.isScalarType(const QualType& valueType) {
+    return isScalarKind(getKind(*this.env.types, valueType.id));
+}
+
+// A struct or an array of a known size, which memory holds as its bytes
+f<bool> Evaluator.isAggregateType(const QualType& valueType) {
+    const TypeNode& node = this.env.types.get(valueType.id);
+    return node.kind == TypeKind::STRUCT || (node.kind == TypeKind::ARRAY && node.arraySize != ARRAY_SIZE_UNKNOWN);
+}
+
+/**
+ * The size of a value of the type in memory, for the scalars and the aggregates that the evaluation supports
+ */
+f<bool> Evaluator.getSize(const QualType& valueType, const Span& span, unsigned long& size) {
+    if this.isScalarType(valueType) {
+        return this.getScalarSize(valueType, span, size);
+    }
+    ScalarLayout layout;
+    if !this.isAggregateType(valueType) || !getTypeLayout(this.env.layout, this.env.shapes, *this.env.types, valueType.id, layout) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("A value of this type cannot be evaluated at compile time"), span);
+    }
+    size = layout.size;
+    return true;
+}
+
+// Memory that lives until it is released: the arguments and the temporary copies of a call or an assignment
+f<bool> Evaluator.allocateTemp(unsigned long size, const Span& span, ConstPointer& slot) {
+    const MemResult allocated = this.memory.allocate(AllocKind::STACK, size, slot);
+    return allocated == MemResult::OK || this.failMemory(allocated, span);
+}
 f<bool> Evaluator.readScalar(const ConstPointer& place, const QualType& valueType, const Span& span, ConstValue& out) {
     unsigned long size = 0ul;
     if !this.getScalarSize(valueType, span, size) {
@@ -257,7 +310,7 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
             out = this.env.consts.get(store.getConst(id).value);
             return true;
         }
-        case SirKind::LOCAL_REF: {
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX: {
             ConstPointer place;
             return this.evalPlace(frame, id, place) && this.readScalar(place, header.valueType, header.span, out);
         }
@@ -316,23 +369,77 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
     }
 }
 
-/**
- * Evaluate a place: the address of the memory that it denotes
- */
 f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
     const SirStore& store = frame.body.store;
     const SirHeader* header = getSirHeader(store, id);
-    if store.getKind(id) != SirKind::LOCAL_REF {
-        return this.unsupported(store.getKind(id), header.span);
+    switch store.getKind(id) {
+        case SirKind::LOCAL_REF: {
+            const LocalId local = store.getLocalRef(id).local;
+            out = frame.locals.get(local.index);
+            if out.isNull() {
+                return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A variable is used outside of its lifetime"), header.span);
+            }
+            return true;
+        }
+        case SirKind::FIELD_ACCESS: { return this.evalFieldPlace(frame, id, out); }
+        case SirKind::INDEX: { return this.evalIndexPlace(frame, id, out); }
+        default: { return this.unsupported(store.getKind(id), header.span); }
     }
-    const LocalId local = store.getLocalRef(id).local;
-    out = frame.locals.get(local.index);
-    if out.isNull() {
-        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A variable is used outside of its lifetime"), header.span);
+}
+
+// The field of a struct that is a place: the offset of the path of the elements is added to the address of the struct
+f<bool> Evaluator.evalFieldPlace(Frame& frame, SirId id, ConstPointer& out) {
+    const FieldAccessNode& node = frame.body.store.getFieldAccess(id);
+    const QualType baseType = this.typeOf(frame, node.base);
+    if getKind(*this.env.types, baseType.id) != TypeKind::STRUCT {
+        return this.unsupported(SirKind::FIELD_ACCESS, node.header.span);
     }
+    ConstPointer base;
+    if !this.evalPlace(frame, node.base, base) {
+        return false;
+    }
+    Vector<unsigned long> path;
+    for unsigned int i = 0u; i < node.fieldPath.count; i++ {
+        path.pushBack(cast<unsigned long>(frame.body.store.getFieldIndex(node.fieldPath, i).index));
+    }
+    unsigned long offset = 0ul;
+    if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, baseType.id, path, offset) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), node.header.span);
+    }
+    out = base.advance(offset);
     return true;
 }
 
+// The element of an array of a known size. An index outside of the array is undefined behavior, whether the program checks it or not
+f<bool> Evaluator.evalIndexPlace(Frame& frame, SirId id, ConstPointer& out) {
+    const IndexNode& node = frame.body.store.getIndex(id);
+    const QualType baseType = this.typeOf(frame, node.base);
+    if !this.isAggregateType(baseType) || getKind(*this.env.types, baseType.id) != TypeKind::ARRAY {
+        return this.unsupported(SirKind::INDEX, node.header.span);
+    }
+    ConstPointer base;
+    ConstValue indexValue;
+    if !this.evalPlace(frame, node.base, base) || !this.evalExpr(frame, node.index, indexValue) {
+        return false;
+    }
+    const TypeNode& arrayNode = this.env.types.get(baseType.id);
+    unsigned long elementSize = 0ul;
+    if !this.getSize(QualType(arrayNode.inner, baseType.quals), node.header.span, elementSize) {
+        return false;
+    }
+    const FoldType indexType = getFoldType(*this.env.types, this.typeOf(frame, node.index));
+    long index = indexValue.bits;
+    if indexType.kind == ConstKind::INT && indexType.isSigned {
+        index = cast<long>(indexValue.asInt());
+    } else if indexType.kind == ConstKind::SHORT && indexType.isSigned {
+        index = cast<long>(indexValue.asShort());
+    }
+    if index < 0l || cast<unsigned long>(index) >= arrayNode.arraySize {
+        return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An index outside of the array"), node.header.span);
+    }
+    out = base.advance(cast<unsigned long>(index) * elementSize);
+    return true;
+}
 f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
     const PrimBinaryNode& node = frame.body.store.getPrimBinary(id);
     const Span span = node.header.span;
@@ -383,6 +490,27 @@ f<bool> Evaluator.evalCast(Frame& frame, SirId id, ConstValue& out) {
 
 f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
     const AssignNode& node = frame.body.store.getAssign(id);
+    const QualType lhsType = this.typeOf(frame, node.lhs);
+    if this.isAggregateType(lhsType) {
+        // The value is built aside first, because the right side may read the place (`a = f(a)`)
+        if node.kind != AssignKind::STORE && node.kind != AssignKind::MEMCPY {
+            return this.unsupported(SirKind::ASSIGN, node.header.span);
+        }
+        unsigned long size = 0ul;
+        ConstPointer temp;
+        if !this.getSize(lhsType, node.header.span, size) || !this.allocateTemp(size, node.header.span, temp) {
+            return false;
+        }
+        ConstPointer place;
+        bool ok = this.evalInto(frame, node.rhs, temp) && this.evalPlace(frame, node.lhs, place);
+        if ok {
+            const MemResult copied = this.memory.transfer(place, temp, size);
+            ok = copied == MemResult::OK || this.failMemory(copied, node.header.span);
+        }
+        this.memory.release(temp);
+        out = ConstValue();
+        return ok;
+    }
     if node.kind != AssignKind::STORE {
         return this.unsupported(SirKind::ASSIGN, node.header.span);
     }
@@ -391,9 +519,103 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
     if !this.evalExpr(frame, node.rhs, out) || !this.evalPlace(frame, node.lhs, place) {
         return false;
     }
-    return this.writeScalar(place, this.typeOf(frame, node.lhs), node.header.span, out);
+    return this.writeScalar(place, lhsType, node.header.span, out);
 }
 
+/**
+ * Evaluate an expression and build its value in the memory at `dest`: a scalar is written, an aggregate is built field by field, element by element or copied
+ * from the place that it names
+ */
+f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
+    const SirStore& store = frame.body.store;
+    const SirHeader* header = getSirHeader(store, id);
+    if this.isScalarType(header.valueType) {
+        ConstValue value;
+        return this.evalExpr(frame, id, value) && this.writeScalar(dest, header.valueType, header.span, value);
+    }
+    if !this.step(header.span) {
+        return false;
+    }
+    switch store.getKind(id) {
+        case SirKind::STRUCT_LIT: { return this.evalStructLit(frame, id, dest); }
+        case SirKind::ARRAY_LIT: { return this.evalArrayLit(frame, id, dest); }
+        case SirKind::TERNARY: {
+            const TernaryNode& node = store.getTernary(id);
+            ConstValue cond;
+            return this.evalExpr(frame, node.cond, cond) && this.evalInto(frame, cond.asBool() ? node.thenExpr : node.elseExpr, dest);
+        }
+        case SirKind::EXPR_SCOPE: {
+            const ExprScopeNode& node = store.getExprScope(id);
+            return this.evalInto(frame, node.expr, dest) && this.runCleanups(frame, node.cleanups, header.span);
+        }
+        case SirKind::CALL: { return this.evalCallInto(frame, id, dest); }
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX: {
+            // A bitwise copy of the value of a place. A value that needs a copy constructor is copied by an explicit call
+            unsigned long size = 0ul;
+            ConstPointer place;
+            if !this.getSize(header.valueType, header.span, size) || !this.evalPlace(frame, id, place) {
+                return false;
+            }
+            const MemResult copied = this.memory.transfer(dest, place, size);
+            return copied == MemResult::OK || this.failMemory(copied, header.span);
+        }
+        default: { return this.unsupported(store.getKind(id), header.span); }
+    }
+}
+
+f<bool> Evaluator.evalArrayLit(Frame& frame, SirId id, const ConstPointer& dest) {
+    const ArrayLitNode& node = frame.body.store.getArrayLit(id);
+    const TypeNode& arrayNode = this.env.types.get(node.header.valueType.id);
+    if arrayNode.kind != TypeKind::ARRAY || arrayNode.arraySize != cast<unsigned long>(node.elements.count) || cast<unsigned long>(node.elements.count) != node.actualSize {
+        return this.unsupported(SirKind::ARRAY_LIT, node.header.span);
+    }
+    unsigned long elementSize = 0ul;
+    if !this.getSize(QualType(arrayNode.inner, node.header.valueType.quals), node.header.span, elementSize) {
+        return false;
+    }
+    for unsigned int i = 0u; i < node.elements.count; i++ {
+        if !this.evalInto(frame, frame.body.store.getChild(node.elements, i), dest.advance(cast<unsigned long>(i) * elementSize)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A literal with values: the fields are built in the order of the declaration. Without values it is the default of the struct, which is zero for the scalars
+f<bool> Evaluator.evalStructLit(Frame& frame, SirId id, const ConstPointer& dest) {
+    const StructLitNode& node = frame.body.store.getStructLit(id);
+    const QualType structType = node.header.valueType;
+    const StructInstance& instance = this.env.structs.get(node.structInstance);
+    const bool hasVTablePtr = this.env.shapes.hasVTablePtr(structType.id);
+    // A struct with a vtable has a pointer in its memory, which has no value at compile time
+    if hasVTablePtr || !instance.interfaceTypes.isEmpty() {
+        return this.unsupported(SirKind::STRUCT_LIT, node.header.span);
+    }
+    unsigned long size = 0ul;
+    if !this.getSize(structType, node.header.span, size) {
+        return false;
+    }
+    if node.fieldInits.count == 0u {
+        const MemResult filled = this.memory.fill(dest, cast<byte>(0), size);
+        return filled == MemResult::OK || this.failMemory(filled, node.header.span);
+    }
+    for unsigned int i = 0u; i < node.fieldInits.count; i++ {
+        const FieldInitNode& fieldInit = frame.body.store.getFieldInit(frame.body.store.getChild(node.fieldInits, i));
+        if isFunctionInstanceId(fieldInit.ctorFn) {
+            return this.unsupported(SirKind::FIELD_INIT, fieldInit.header.span);
+        }
+        Vector<unsigned long> path;
+        path.pushBack(cast<unsigned long>(i)); // The fields are the elements of the struct, as no interface and no vtable pointer come first
+        unsigned long offset = 0ul;
+        if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, structType.id, path, offset) {
+            return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), fieldInit.header.span);
+        }
+        if !this.evalInto(frame, fieldInit.expr, dest.advance(offset)) {
+            return false;
+        }
+    }
+    return true;
+}
 f<bool> Evaluator.evalIncDec(Frame& frame, SirId id, ConstValue& out) {
     const IncDecNode& node = frame.body.store.getIncDec(id);
     const QualType placeType = this.typeOf(frame, node.place);
@@ -415,24 +637,55 @@ f<bool> Evaluator.evalIncDec(Frame& frame, SirId id, ConstValue& out) {
 
 f<bool> Evaluator.evalCall(Frame& frame, SirId id, ConstValue& out) {
     const CallNode& node = frame.body.store.getCall(id);
+    const FunctionInstance& callee = this.env.functions.get(node.callee);
+    // The value of a call that returns an aggregate has no scalar: it is built in memory, and discarded here
+    if isTypeId(callee.returnType.id) && !this.isScalarType(callee.returnType) {
+        unsigned long size = 0ul;
+        ConstPointer temp;
+        if !this.getSize(callee.returnType, node.header.span, size) || !this.allocateTemp(size, node.header.span, temp) {
+            return false;
+        }
+        const bool ok = this.evalCallInto(frame, id, temp);
+        this.memory.release(temp);
+        out = ConstValue();
+        return ok;
+    }
+    return this.evalCallWith(frame, id, ConstPointer(), out);
+}
+
+f<bool> Evaluator.evalCallInto(Frame& frame, SirId id, const ConstPointer& dest) {
+    ConstValue ignored;
+    return this.evalCallWith(frame, id, dest, ignored);
+}
+
+// The arguments are built in memory of the caller, which the callee copies into its parameters
+f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest, ConstValue& out) {
+    const CallNode& node = frame.body.store.getCall(id);
     if isSirId(node.receiver) {
         return this.unsupported(SirKind::CALL, node.header.span);
     }
-    Vector<ConstValue> args;
-    for unsigned int i = 0u; i < node.args.count; i++ {
+    Vector<ConstPointer> args;
+    bool ok = true;
+    for unsigned int i = 0u; i < node.args.count && ok; i++ {
         const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(node.args, i));
         if arg.passing != ArgPassing::BY_VALUE {
-            return this.unsupported(SirKind::ARG, arg.header.span);
+            ok = this.unsupported(SirKind::ARG, arg.header.span);
+            break;
         }
-        ConstValue value;
-        if !this.evalExpr(frame, arg.expr, value) {
-            return false;
+        unsigned long size = 0ul;
+        ConstPointer slot;
+        ok = this.getSize(this.typeOf(frame, arg.expr), arg.header.span, size) && this.allocateTemp(size, arg.header.span, slot);
+        if ok {
+            args.pushBack(slot);
+            ok = this.evalInto(frame, arg.expr, slot);
         }
-        args.pushBack(value);
     }
-    return this.call(node.callee, args, out, node.header.span);
+    ok = ok && this.call(node.callee, args, dest, out, node.header.span);
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        this.memory.release(args.get(i));
+    }
+    return ok;
 }
-
 // Run the cleanups of a scope: the end of the lifetime of a variable. A drop or a free has no evaluation for the scalars that this version evaluates
 f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span& span) {
     for unsigned int i = 0u; i < cleanups.count; i++ {
@@ -447,27 +700,24 @@ f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span
     return true;
 }
 
-// Make the memory of a local, which is not written yet
 f<bool> Evaluator.declareLocal(Frame& frame, LocalId local, const Span& span) {
     // A declaration that runs again (the body of a loop) starts a new lifetime
     this.memory.release(frame.locals.get(local.index));
     unsigned long size = 0ul;
-    if !this.getScalarSize(frame.body.locals.get(local.index).valueType, span, size) {
+    if !this.getSize(frame.body.locals.get(local.index).valueType, span, size) {
         return false;
     }
     ConstPointer place;
-    const MemResult allocated = this.memory.allocate(AllocKind::STACK, size, place);
-    if allocated != MemResult::OK {
-        return this.failMemory(allocated, span);
+    if !this.allocateTemp(size, span, place) {
+        return false;
     }
     frame.locals[local.index] = place;
     return true;
 }
-
 /**
  * Evaluate a call of a function with scalar parameters and result
  */
-f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstValue>& args, ConstValue& out, const Span& span) {
+f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out, const Span& span) {
     if this.depth >= this.limits.callDepth {
         return this.fail(EvalStatus::LIMIT, String("The call depth limit of the evaluation is exceeded"), span);
     }
@@ -482,6 +732,8 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstValue>& ar
     const FunctionInstance& function = this.env.functions.get(instance);
     Frame frame;
     frame.body = body;
+    frame.returnDest = dest;
+    frame.returnsAggregate = isTypeId(function.returnType.id) && !this.isScalarType(function.returnType);
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         frame.locals.pushBack(ConstPointer());
     }
@@ -499,12 +751,14 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstValue>& ar
         if !frame.hasValue {
             return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("The function ends without a return value"), span);
         }
-        out = frame.value;
+        if !frame.returnsAggregate {
+            out = frame.value;
+        }
     }
     return true;
 }
 
-f<bool> Evaluator.runCall(Frame& frame, const FunctionInstance& function, const Vector<ConstValue>& args, const Span& span) {
+f<bool> Evaluator.runCall(Frame& frame, const FunctionInstance& function, const Vector<ConstPointer>& args, const Span& span) {
     SirBody& body = *frame.body;
     if body.thisLocal != noLocalId() || body.root == noSirId() {
         return this.unsupported(SirKind::CALL, span);
@@ -519,8 +773,13 @@ f<bool> Evaluator.runCall(Frame& frame, const FunctionInstance& function, const 
         if param >= args.getSize() {
             return this.fail(EvalStatus::ERROR, String("The call has fewer arguments than the function has parameters"), span);
         }
-        if !this.declareLocal(frame, local, span) || !this.writeScalar(frame.locals.get(i), body.locals.get(i).valueType, span, args.get(param)) {
+        unsigned long size = 0ul;
+        if !this.declareLocal(frame, local, span) || !this.getSize(body.locals.get(i).valueType, span, size) {
             return false;
+        }
+        const MemResult copied = this.memory.transfer(frame.locals.get(i), args.get(param), size);
+        if copied != MemResult::OK {
+            return this.failMemory(copied, span);
         }
         param++;
     }
@@ -619,6 +878,14 @@ f<bool> Evaluator.execDecl(Frame& frame, SirId id) {
     if node.kind != InitKind::DIRECT && node.kind != InitKind::ZERO {
         return this.unsupported(SirKind::DECL, node.header.span);
     }
+    const QualType localType = frame.body.locals.get(node.local.index).valueType;
+    if this.isAggregateType(localType) {
+        // The value is built in the memory of the variable. The initializer cannot read the variable, which is not in scope there
+        if !this.declareLocal(frame, node.local, node.header.span) {
+            return false;
+        }
+        return node.kind == InitKind::ZERO || this.evalInto(frame, node.init, frame.locals.get(node.local.index));
+    }
     // The initializer is evaluated before the variable exists, so it cannot read it
     ConstValue value;
     if node.kind == InitKind::DIRECT && !this.evalExpr(frame, node.init, value) {
@@ -639,7 +906,12 @@ f<bool> Evaluator.execReturn(Frame& frame, SirId id, Completion& completion) {
         return this.unsupported(SirKind::RETURN, node.header.span);
     }
     if isSirId(node.value) {
-        if !this.evalExpr(frame, node.value, frame.value) {
+        // An aggregate is built in the memory of the caller, a scalar is passed on as a value
+        if frame.returnsAggregate {
+            if !this.evalInto(frame, node.value, frame.returnDest) {
+                return false;
+            }
+        } else if !this.evalExpr(frame, node.value, frame.value) {
             return false;
         }
         frame.hasValue = true;
@@ -647,7 +919,16 @@ f<bool> Evaluator.execReturn(Frame& frame, SirId id, Completion& completion) {
         // The value of a function that returns without one is its `result` variable
         for unsigned long i = 0ul; i < frame.body.locals.getSize(); i++ {
             if frame.body.locals.get(i).isResult && !frame.locals.get(i).isNull() {
-                if !this.readScalar(frame.locals.get(i), frame.body.locals.get(i).valueType, node.header.span, frame.value) {
+                if frame.returnsAggregate {
+                    unsigned long size = 0ul;
+                    if !this.getSize(frame.body.locals.get(i).valueType, node.header.span, size) {
+                        return false;
+                    }
+                    const MemResult copied = this.memory.transfer(frame.returnDest, frame.locals.get(i), size);
+                    if copied != MemResult::OK {
+                        return this.failMemory(copied, node.header.span);
+                    }
+                } else if !this.readScalar(frame.locals.get(i), frame.body.locals.get(i).valueType, node.header.span, frame.value) {
                     return false;
                 }
                 frame.hasValue = true;
