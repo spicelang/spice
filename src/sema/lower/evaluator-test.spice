@@ -490,3 +490,71 @@ f<bool> testEvaluatorMovesHeapPointers() {
     assert live == 0ul;
     return true;
 }
+
+const string COUNTER = "type Counter struct {\n    int value\n    int step\n}\n\np Counter.ctor(int start) {\n    this.value = start;\n    this.step = 2;\n}\n\np Counter.bump() {\n    this.value += this.step;\n}\n\nf<int> Counter.get() {\n    return this.value;\n}\n\n";
+
+f<String> counterProgram(const string body) {
+    return String(COUNTER) + String(body);
+}
+
+#[test]
+f<bool> testEvaluatorRunsConstructorsAndMethods() {
+    const String source = counterProgram("f<int> run() {\n    Counter c = Counter(5);\n    c.bump();\n    c.bump();\n    return c.get();\n}\n");
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 9;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsMethodsThroughPointersAndReferences() {
+    const String source = counterProgram("f<int> bumpTwice(Counter& counter) {\n    counter.bump();\n    counter.bump();\n    return counter.get();\n}\n\nf<int> run() {\n    Counter c = Counter(1);\n    Counter* ptr = &c;\n    ptr.bump();\n    return bumpTwice(c) * 10 + ptr.get();\n}\n");
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 7 * 10 + 7;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCopiesObjectsThatHaveConstructors() {
+    const String source = counterProgram("f<int> run() {\n    Counter c = Counter(1);\n    Counter d = c;\n    d.bump();\n    return c.get() * 10 + d.get();\n}\n");
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 13;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorRunsDestructorsAtTheEndOfTheScope() {
+    const string source = "type Guard struct {\n    int* counter\n}\n\np Guard.ctor(int* counter) {\n    this.counter = counter;\n}\n\np Guard.dtor() {\n    *this.counter += 1;\n}\n\nf<int> run() {\n    int drops = 0;\n    {\n        Guard first = Guard(&drops);\n        Guard second = Guard(&drops);\n    }\n    for int i = 0; i < 3; i++ {\n        Guard inLoop = Guard(&drops);\n        if i == 1 { continue; }\n    }\n    return drops;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 5;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsOverloadedOperators() {
+    const string source = "type Vec struct {\n    int x\n    int y\n}\n\nf<Vec> operator+(const Vec& a, const Vec& b) {\n    return Vec{a.x + b.x, a.y + b.y};\n}\n\nf<bool> operator==(const Vec& a, const Vec& b) {\n    return a.x == b.x && a.y == b.y;\n}\n\nf<int> run() {\n    Vec a = Vec{1, 2};\n    Vec b = Vec{10, 20};\n    Vec c = a + b + b;\n    return (c == Vec{21, 42}) ? c.x * 100 + c.y : -1;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 2142;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorBuildsObjectsOnTheHeapWithConstructors() {
+    const String source = counterProgram("f<int> run() {\n    heap Counter* c = __new<Counter>(4);\n    c.bump();\n    return c.get();\n}\n");
+    ConstValue value;
+    String detail;
+    unsigned long live = 1ul;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &live) == EvalStatus::OK;
+    assert value.asInt() == 6;
+    assert live == 0ul;
+    return true;
+}
