@@ -603,10 +603,21 @@ p DropElaborator.visitNode(SirId id) {
 public p elaborateDrops(SemaContext& sema, SirBodyTable& bodies) {
     for unsigned long i = 0ul; i < bodies.getCount(); i++ {
         SirBody& body = bodies.get(Id<SirBodyTag>(cast<unsigned int>(i)));
-        if body.hasErrors || !isSirId(body.root) {
-            continue;
-        }
-        DropElaborator elaborator = DropElaborator(&sema, &body);
-        elaborator.run();
+        elaborateBodyDrops(sema, body);
     }
+}
+
+/**
+ * Elaborate the drops of one body, once: a body that is elaborated already (on demand by `BodyQuery`) is left as it is
+ *
+ * @param sema The compilation
+ * @param body The checked body, which receives the cleanups
+ */
+public p elaborateBodyDrops(SemaContext& sema, SirBody& body) {
+    if body.dropsElaborated || body.hasErrors || !isSirId(body.root) {
+        return;
+    }
+    body.dropsElaborated = true;
+    DropElaborator elaborator = DropElaborator(&sema, &body);
+    elaborator.run();
 }

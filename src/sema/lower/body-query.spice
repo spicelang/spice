@@ -1,0 +1,80 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/collect/sema-context";
+import "@/sema/lower/drop-elaboration";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+
+/**
+ * What a request for the body of an instance found out
+ */
+public type RequireResult enum {
+    READY, // The body is checked and its drops are elaborated
+    CYCLE, // The body is being checked further up the chain: it needs the value that the caller computes
+    ERROR // The instance has no body that can be used: it has a hard error, errors or no checkable body at all. A diagnostic was reported already if there is one to report
+}
+
+/**
+ * Checks bodies that are not checked yet. The pipeline implements it, because it knows the syntax of the module of an instance
+ */
+public type IBodyHost interface {
+    /**
+     * Check the body of the instance now, in the context of its own module. The instance is not checked yet and not being checked
+     *
+     * @param instance The instance
+     * @return Whether the instance has a body that can be checked. False reports no diagnostic
+     */
+    public f<bool> checkInstanceNow(FunctionInstanceId instance);
+
+    /**
+     * @return Whether a hard error was reported by a check so far
+     */
+    public f<bool> hasHardError();
+}
+
+/**
+ * The demand-driven check of bodies: `require` returns the body of an instance, and checks it first if the rounds of the modules (`ModuleRounds`) did not reach it
+ * yet. The rounds stay the default order, a request is the exception. Both go through the same state of the instance (`alreadyTypeChecked`, `checking`), so a body
+ * is checked once, whoever asks first. The compile-time evaluation uses it to run a callee.
+ *
+ * Not covered yet: the lambdas of a body and the implicit members, which `sema/lower` lowers for the whole program at the end.
+ */
+public type BodyQuery struct {
+    SemaContext* sema
+    SirBodyTable* bodies
+    IBodyHost* host
+}
+
+public p BodyQuery.ctor(SemaContext* sema, SirBodyTable* bodies, IBodyHost* host) {
+    this.sema = sema;
+    this.bodies = bodies;
+    this.host = host;
+}
+
+/**
+ * Make sure that the body of the instance is checked and its drops are elaborated
+ *
+ * @param instance The instance
+ */
+public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
+    if this.sema.analysis.functionState(instance).checking {
+        return RequireResult::CYCLE;
+    }
+    if !this.sema.analysis.functionState(instance).alreadyTypeChecked {
+        if !this.host.checkInstanceNow(instance) || this.host.hasHardError() {
+            return RequireResult::ERROR;
+        }
+    }
+    const SirBodyId bodyId = this.sema.instances.functions.get(instance).body;
+    if bodyId == noSirBodyId() {
+        return RequireResult::ERROR;
+    }
+    SirBody& body = this.bodies.get(bodyId);
+    if body.hasErrors || !isSirId(body.root) {
+        return RequireResult::ERROR;
+    }
+    elaborateBodyDrops(*this.sema, body);
+    return RequireResult::READY;
+}

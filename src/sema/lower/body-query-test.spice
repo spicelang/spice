@@ -1,0 +1,116 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/id";
+import "@/sema/lower/body-query";
+import "@/sema/check/call-checker-test";
+import "@/sema/model/instances";
+
+// Tests of the demand-driven check of bodies: a body that nobody checked yet is checked when it is required, once, and a request from inside of the check of the
+// same body is a cycle.
+
+// The instance of the function with the name. The tests declare one function of each name
+f<FunctionInstanceId> findFunction(CallRun& run, const string name) {
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(i));
+        if String(run.interner.get(run.sema.decls.get(run.sema.instances.functions.get(id).decl).name)) == String(name) {
+            return id;
+        }
+    }
+    assert false;
+    return Id<FunctionInstance>(0u);
+}
+
+// The host of the requests: the run checks the body in its own module
+type RunHost struct : IBodyHost {
+    CallRun* run
+}
+
+p RunHost.ctor(CallRun* run) {
+    this.run = run;
+}
+
+f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
+    return this.run.checkInstanceNow(instance);
+}
+
+f<bool> RunHost.hasHardError() {
+    return this.run.hasHardError();
+}
+
+const string CALLER_AND_CALLEE = "f<int> callee() {\n    return 1;\n}\n\nf<int> caller() {\n    return callee() + 1;\n}\n";
+
+// An instance that the passes did not check is checked by the request, and only that one
+#[test]
+f<bool> testRequireChecksAnInstanceOnDemand() {
+    CallRun run = CallRun(String(CALLER_AND_CALLEE), false, false);
+    assert run.isClean();
+    const FunctionInstanceId callee = findFunction(run, "callee");
+    const FunctionInstanceId caller = findFunction(run, "caller");
+    assert !isSirBodyId(run.sema.instances.functions.get(callee).body) || run.bodies.getCount() == 0ul;
+    RunHost runHost = RunHost(&run);
+    IBodyHost* host = &runHost;
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    assert query.require(callee) == RequireResult::READY;
+    assert run.sema.analysis.functionState(callee).alreadyTypeChecked && !run.sema.analysis.functionState(caller).alreadyTypeChecked;
+    assert isSirBodyId(run.sema.instances.functions.get(callee).body) && run.bodies.getCount() == 1ul;
+    assert run.isClean();
+    return true;
+}
+
+// A second request does not check the body again
+#[test]
+f<bool> testRequireChecksOnce() {
+    CallRun run = CallRun(String(CALLER_AND_CALLEE), false, false);
+    const FunctionInstanceId callee = findFunction(run, "callee");
+    RunHost runHost = RunHost(&run);
+    IBodyHost* host = &runHost;
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    assert query.require(callee) == RequireResult::READY;
+    const SirBodyId first = run.sema.instances.functions.get(callee).body;
+    assert query.require(callee) == RequireResult::READY;
+    assert run.sema.instances.functions.get(callee).body == first && run.bodies.getCount() == 1ul;
+    return true;
+}
+
+// A request for an instance that the passes checked already finds its body
+#[test]
+f<bool> testRequireFindsAnInstanceThatIsChecked() {
+    CallRun run = CallRun(String(CALLER_AND_CALLEE));
+    const unsigned long count = run.bodies.getCount();
+    RunHost runHost = RunHost(&run);
+    IBodyHost* host = &runHost;
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    assert query.require(findFunction(run, "caller")) == RequireResult::READY;
+    assert run.bodies.getCount() == count;
+    return true;
+}
+
+// An instance that is being checked is a cycle
+#[test]
+f<bool> testRequireOfAnInstanceInCheckIsACycle() {
+    CallRun run = CallRun(String(CALLER_AND_CALLEE), false, false);
+    const FunctionInstanceId callee = findFunction(run, "callee");
+    RunHost runHost = RunHost(&run);
+    IBodyHost* host = &runHost;
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    run.sema.analysis.functionState(callee).checking = true;
+    assert query.require(callee) == RequireResult::CYCLE;
+    assert !run.sema.analysis.functionState(callee).alreadyTypeChecked && run.bodies.getCount() == 0ul;
+    return true;
+}
+
+// A body with an error is an error result, and the error is reported once
+#[test]
+f<bool> testRequireOfABodyWithAnErrorIsAnError() {
+    CallRun run = CallRun(String("f<int> broken() {\n    return missing;\n}\n"), false, false);
+    const FunctionInstanceId broken = findFunction(run, "broken");
+    RunHost runHost = RunHost(&run);
+    IBodyHost* host = &runHost;
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    assert query.require(broken) == RequireResult::ERROR;
+    const unsigned long messages = run.messageCount();
+    assert messages > 0ul;
+    assert query.require(broken) == RequireResult::ERROR && run.messageCount() == messages;
+    return true;
+}
