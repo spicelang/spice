@@ -121,3 +121,28 @@ f<bool> testMemoryLimitCountsLiveBytes() {
     assert memory.allocate(AllocKind::HEAP, 0xFFFFFFFFFFFFFFFFul, first) == MemResult::LIMIT;
     return true;
 }
+
+#[test]
+f<bool> testMemoryTransferKeepsUnwrittenBytesUnwritten() {
+    ConstMemory memory;
+    ConstPointer source;
+    ConstPointer target;
+    assert memory.allocate(AllocKind::STACK, 8ul, source) == MemResult::OK;
+    assert memory.allocate(AllocKind::STACK, 8ul, target) == MemResult::OK;
+    // Like a struct { byte, int }: the bytes 1 to 3 are padding that nobody wrote
+    assert memory.writeInt(source, 1ul, 1ul) == MemResult::OK;
+    assert memory.writeInt(source.advance(4ul), 4ul, 42ul) == MemResult::OK;
+    // A read-based copy fails on the padding, the transfer does not
+    assert memory.copy(target, source, 8ul) == MemResult::UNINITIALIZED;
+    assert memory.transfer(target, source, 8ul) == MemResult::OK;
+    unsigned long value = 0ul;
+    assert memory.readInt(target, 1ul, value) == MemResult::OK && value == 1ul;
+    assert memory.readInt(target.advance(4ul), 4ul, value) == MemResult::OK && value == 42ul;
+    assert memory.readInt(target.advance(1ul), 1ul, value) == MemResult::UNINITIALIZED;
+    // Overlapping ranges, and read-only targets
+    assert memory.transfer(source.advance(4ul), source, 4ul) == MemResult::OK;
+    ConstPointer text;
+    assert memory.allocate(AllocKind::STRING, 8ul, text) == MemResult::OK;
+    assert memory.transfer(text, source, 8ul) == MemResult::READ_ONLY;
+    return true;
+}

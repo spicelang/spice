@@ -256,3 +256,34 @@ public p ConstMemory.release(const ConstPointer& pointer) {
         this.liveBytes -= allocation.bytes.getSize();
     }
 }
+
+/**
+ * Copy the bytes of an aggregate, with their state: a byte that was never written (padding, a field that nobody wrote) stays unwritten in the target, so the copy
+ * of a struct does not fail on its padding. The ranges may overlap
+ */
+public f<MemResult> ConstMemory.transfer(const ConstPointer& target, const ConstPointer& source, unsigned long size) {
+    ConstAllocation* from = nil<ConstAllocation*>;
+    const MemResult sourceStatus = this.checkRange(source, size, from);
+    if sourceStatus != MemResult::OK {
+        return sourceStatus;
+    }
+    Vector<byte> data;
+    Vector<byte> written;
+    for unsigned long i = 0ul; i < size; i++ {
+        data.pushBack(from.bytes.get(source.offset + i));
+        written.pushBack(from.written.get(source.offset + i));
+    }
+    ConstAllocation* to = nil<ConstAllocation*>;
+    const MemResult targetStatus = this.checkRange(target, size, to);
+    if targetStatus != MemResult::OK {
+        return targetStatus;
+    }
+    if to.kind == AllocKind::STATIC || to.kind == AllocKind::STRING {
+        return MemResult::READ_ONLY;
+    }
+    for unsigned long i = 0ul; i < size; i++ {
+        to.bytes[target.offset + i] = data.get(i);
+        to.written[target.offset + i] = written.get(i);
+    }
+    return MemResult::OK;
+}

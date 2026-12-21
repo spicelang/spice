@@ -10,6 +10,7 @@ import "@/sema/consteval/evaluator";
 import "@/sema/lower/body-query";
 import "@/sema/model/const-value";
 import "@/sema/model/instances";
+import "@/sema/model/model-env";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 import "@/sema/lower/body-query-callees";
@@ -67,6 +68,10 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
     env.rules = &run.ops;
     env.consts = &run.consts;
     env.functions = &run.sema.instances.functions;
+    env.structs = &run.sema.instances.structs;
+    ModelEnv model = ModelEnv(&run.sema.types, &run.sema.decls, &run.sema.instances);
+    IAggregateShapes* shapes = &model;
+    env.shapes = shapes;
     ITargetLayout* layoutPtr = &layout;
     env.layout = layoutPtr;
     ICalleeBodies* calleesPtr = &callees;
@@ -212,5 +217,109 @@ f<bool> testEvaluatorRejectsWhatItCannotRun() {
     String detail;
     assert evaluate("f<int> unsupported() {\n    string text = \"x\";\n    return 1;\n}\n", "unsupported", Vector<ConstValue>(), value, detail) == EvalStatus::UNSUPPORTED;
     assert !detail.isEmpty();
+    return true;
+}
+
+const string POINT = "type Point struct {\n    int x\n    int y\n}\n\n";
+
+#[test]
+f<bool> testEvaluatorBuildsStructsAndReadsFields() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\nf<int> run() {\n    Point pt = Point{3, 4};\n    pt.y += 10;\n    return pt.x * 100 + pt.y;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 314;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorAssignsFieldsOfALocalStruct() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\nf<int> run() {\n    Point pt;\n    pt.x = 5;\n    pt.y = 6;\n    return pt.x + pt.y;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 11;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsAReadOfAnUninitializedField() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\nf<int> run() {\n    Point pt;\n    pt.x = 5;\n    return pt.y;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCopiesStructsWithPadding() {
+    // { byte, int } has three bytes of padding that nobody wrote
+    const string source = "type Padded struct {\n    byte tag\n    int value\n}\n\nf<int> run() {\n    Padded a = Padded{cast<byte>(1), 40};\n    Padded b = a;\n    b.value += 2;\n    return b.value + cast<int>(b.tag);\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 43;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorEvaluatesNestedStructs() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\ntype Line struct {\n    Point from\n    Point to\n}\n\nf<int> run() {\n    Line l = Line{Point{1, 2}, Point{10, 20}};\n    l.to.x -= l.from.x;\n    return l.to.x + l.to.y + l.from.y;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 31;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorSumsAnArray() {
+    const string source = "f<int> run() {\n    int[5] values = [1, 2, 3, 4, 5];\n    int total = 0;\n    for int i = 0; i < 5; i++ {\n        total += values[i];\n    }\n    return total;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 15;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorWritesArrayElements() {
+    const string source = "f<int> run(int n) {\n    int[8] squares;\n    for int i = 0; i < 8; i++ {\n        squares[i] = i * i;\n    }\n    return squares[n];\n}\n";
+    Vector<ConstValue> args;
+    args.pushBack(makeConstInt(7));
+    ConstValue value;
+    assert evaluate(source, "run", args, value) == EvalStatus::OK;
+    assert value.asInt() == 49;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsAnIndexOutsideOfAnArray() {
+    const string source = "f<int> run(int n) {\n    int[3] values = [1, 2, 3];\n    return values[n];\n}\n";
+    Vector<ConstValue> args;
+    args.pushBack(makeConstInt(3));
+    ConstValue value;
+    assert evaluate(source, "run", args, value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    args.clear();
+    args.pushBack(makeConstInt(-1));
+    assert evaluate(source, "run", args, value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    args.clear();
+    args.pushBack(makeConstInt(2));
+    assert evaluate(source, "run", args, value) == EvalStatus::OK && value.asInt() == 3;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorHandsStructsToAndFromFunctions() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\nf<Point> shifted(Point pt, int by) {\n    Point moved = Point{pt.x + by, pt.y + by};\n    return moved;\n}\n\nf<int> run() {\n    Point a = Point{1, 2};\n    Point b = shifted(a, 10);\n    return b.x * 100 + b.y + a.x;\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 1113;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorAssignsWholeStructsAndArrays() {
+    const string source = "type Point struct {\n    int x\n    int y\n}\n\nf<int> run() {\n    Point a = Point{1, 2};\n    Point b = Point{3, 4};\n    a = b;\n    b.x = 100;\n    int[2] first = [5, 6];\n    int[2] second = [7, 8];\n    first = second;\n    second[0] = 0;\n    return a.x + a.y + first[0] + first[1];\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail) == EvalStatus::OK;
+    assert value.asInt() == 3 + 4 + 7 + 8;
     return true;
 }
