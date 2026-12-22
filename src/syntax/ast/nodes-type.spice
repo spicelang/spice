@@ -48,6 +48,7 @@ public type DataTypeNode struct {
     public AstHeader header
     public NodeId qualifierLst // QUALIFIER_LST (optional)
     public NodeId baseDataType // BASE_DATA_TYPE
+    public ChildRange sizeExprs // EXPR
     public SmallVec<TypeModifier> tmQueue
     public bool isParamType
     public bool isGlobalType
@@ -59,6 +60,7 @@ public p DataTypeNode.ctor() {
     this.header = AstHeader(AstNodeKind::DATA_TYPE);
     this.qualifierLst = noNodeId();
     this.baseDataType = noNodeId();
+    this.sizeExprs = ChildRange();
     this.isParamType = false;
     this.isGlobalType = false;
     this.isFieldType = false;

@@ -1,0 +1,7 @@
+f<int> zero() {
+    return 0;
+}
+
+f<int> main() {
+    int[1l + 2l] x;
+}

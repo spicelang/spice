@@ -107,12 +107,12 @@ public type IGlobalEvaluation interface {
     public p requireGlobal(DeclId global, const Span& span);
 
     /**
-     * Evaluate an expression of a constant context that is no initializer of a global, like a case label
+     * Evaluate an expression of a constant context that is no initializer of a global, like a case label or the size of an array
      *
      * @param module The module of the expression
      * @param node The expression
      * @param valueType Receives the type of the value
-     * @param value Receives the value, which is a scalar
+     * @param value Receives the value of a scalar, which the caller has to check for by the type
      * @return Whether there is a value. An error was reported otherwise
      */
     public f<bool> evaluateConstant(ModuleId module, NodeId node, QualType& valueType, ConstValue& value);

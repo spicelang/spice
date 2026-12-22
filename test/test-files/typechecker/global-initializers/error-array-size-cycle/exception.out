@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:9:
+Cycle in the compile-time evaluation: The function is being checked already: the evaluation needs its own result
+
+2  int[size()] x;
+       ^^^^^^

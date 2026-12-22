@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:6:9:
+Wrong data type for operator: Expected a size of type int
+
+6  int[1l + 2l] x;
+       ^^^^^^^

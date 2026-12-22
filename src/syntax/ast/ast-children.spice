@@ -60,6 +60,7 @@ p collectDataTypeChildren(const AstStore& store, NodeId id, Vector<NodeId>& out)
     const DataTypeNode& node = store.getDataType(id);
     pushChild(out, node.qualifierLst);
     pushChild(out, node.baseDataType);
+    pushChildRange(store, out, node.sizeExprs);
 }
 
 p collectTypeLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {

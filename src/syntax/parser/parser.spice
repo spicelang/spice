@@ -49,6 +49,7 @@ public f<NodeId> parse(const SourceManager& sourceManager, TokenStream& stream, 
     exprs = ExprParser(&state, &lookahead, &literals, &types, &attrs, &stmts);
     stmts = StmtParser(&state, &lookahead, &types, &exprs);
     attrs = AttrParser(&state, &exprs);
+    types.exprs = &exprs;
     decls = DeclParser(&state, &lookahead, &literals, &types, &attrs, &stmts, &exprs);
 
     const NodeId entry = decls.parseEntry();

@@ -12,6 +12,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-type";
 import "@/syntax/lexer/token";
+import "@/syntax/parser/expr-parser";
 import "@/syntax/parser/lookahead";
 import "@/syntax/parser/parser-state";
 
@@ -20,6 +21,7 @@ import "@/syntax/parser/parser-state";
  */
 public type TypeParser struct {
     ParserState* state = nil<ParserState*>
+    public ExprParser* exprs = nil<ExprParser*> // For the size of an array, which may be any expression
 }
 
 public p TypeParser.ctor(ParserState* state) {
@@ -86,7 +88,7 @@ f<NodeId> TypeParser.parseQualifier() {
 }
 
 /**
- * dataType: qualifierLst? baseDataType (MUL | BITWISE_AND | LOGICAL_AND | LBRACKET (INT_LIT | TYPE_IDENTIFIER)? RBRACKET)*
+ * dataType: qualifierLst? baseDataType (MUL | BITWISE_AND | LOGICAL_AND | LBRACKET assignExpr? RBRACKET)*
  *
  * @return DATA_TYPE
  */
@@ -110,41 +112,50 @@ f<NodeId> TypeParser.parseDataTypeAtThisLevel() {
         node.qualifierLst = this.parseQualifierLst();
     }
     node.baseDataType = this.parseBaseDataType();
+    Vector<NodeId> sizeExprs;
 
     // Parse the type modifiers. If a '>' of a split '>>' token is still pending, it closes the enclosing generic list first,
     // so the following modifiers belong to the enclosing data type (e.g. the '&' in 'Vector<Vector<int>>&')
     while this.state.pendingGreaters == 0u && !this.state.failed {
         if this.state.currentTokenIs(TokenType::MUL) { // Pointer
             this.state.expect(TokenType::MUL);
-            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_PTR, false, 0u, noSymbol()));
+            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_PTR, false, 0u, noSymbol(), false));
         } else if this.state.currentTokenIs(TokenType::BITWISE_AND) { // Reference
             this.state.expect(TokenType::BITWISE_AND);
-            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_REF, false, 0u, noSymbol()));
+            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_REF, false, 0u, noSymbol(), false));
         } else if this.state.currentTokenIs(TokenType::LOGICAL_AND) { // Rvalue reference. The lexer reads '&&' as one token
             this.state.expect(TokenType::LOGICAL_AND);
-            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_RVALUE_REF, false, 0u, noSymbol()));
+            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_RVALUE_REF, false, 0u, noSymbol(), false));
         } else if this.state.currentTokenIs(TokenType::LBRACKET) { // Array
             this.state.expect(TokenType::LBRACKET);
             bool hasSize = false;
             unsigned int hardcodedSize = 0u;
             Symbol sizeVarName = noSymbol();
-            if this.state.currentTokenIs(TokenType::INT_LIT) {
+            bool hasSizeExpr = false;
+            // A literal and the name of a global are read without evaluating anything
+            const bool isLone = this.state.tokenAt(1l) == TokenType::RBRACKET;
+            if isLone && this.state.currentTokenIs(TokenType::INT_LIT) {
                 hasSize = true;
                 const String sizeStr = this.state.currentText();
                 hardcodedSize = cast<unsigned int>(toInt(sizeStr.getRaw()));
                 this.state.expect(TokenType::INT_LIT);
-            } else if this.state.currentTokenIs(TokenType::TYPE_IDENTIFIER) {
+            } else if isLone && this.state.currentTokenIs(TokenType::TYPE_IDENTIFIER) {
                 hasSize = true;
                 sizeVarName = this.state.intern(this.state.getIdentifier(true));
                 this.state.expect(TokenType::TYPE_IDENTIFIER);
+            } else if !this.state.currentTokenIs(TokenType::RBRACKET) {
+                hasSize = true;
+                hasSizeExpr = true;
+                sizeExprs.pushBack(this.exprs.parseAssignExpr());
             }
             this.state.expect(TokenType::RBRACKET);
-            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_ARRAY, hasSize, hardcodedSize, sizeVarName));
+            node.tmQueue.pushBack(TypeModifier(TypeModifierType::TYPE_ARRAY, hasSize, hardcodedSize, sizeVarName, hasSizeExpr));
         } else {
             break;
         }
     }
 
+    node.sizeExprs = this.state.store.addChildren(sizeExprs);
     return this.state.store.addDataType(node, this.state.finishSpan(start));
 }
 

@@ -1,0 +1,9 @@
+f<int> two() {
+    return 2;
+}
+
+type S struct {
+    int[two()] values
+}
+
+f<int> main() {}

@@ -37,7 +37,7 @@ enum PostfixUnaryOp: OP_NONE OP_SUBSCRIPT OP_MEMBER_ACCESS OP_PLUS_PLUS OP_MINUS
 enum PrimitiveValueType: TYPE_NONE TYPE_DOUBLE TYPE_INT TYPE_SHORT TYPE_LONG TYPE_CHAR TYPE_STRING TYPE_BOOL
 
 # One type modifier of a data type: pointer, reference, rvalue reference or array, with the hardcoded size of an array
-struct TypeModifier: TypeModifierType kind, bool hasSize, unsigned int hardcodedSize, Symbol sizeVarName
+struct TypeModifier: TypeModifierType kind, bool hasSize, unsigned int hardcodedSize, Symbol sizeVarName, bool hasSizeExpr
 
 node ENTRY misc
   list modAttrs: MOD_ATTR
@@ -75,6 +75,7 @@ node BASE_DATA_TYPE type
 node DATA_TYPE type
   child qualifierLst?: QUALIFIER_LST
   child baseDataType: BASE_DATA_TYPE
+  list sizeExprs: EXPR
   field tmQueue: SmallVec<TypeModifier>
   field isParamType: bool
   field isGlobalType: bool
