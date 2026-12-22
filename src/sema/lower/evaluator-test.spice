@@ -57,8 +57,9 @@ f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
 
 // Evaluate `main`-less source: the function with the name is called with the arguments
 f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail, EvalLimits limits = EvalLimits(),
-    unsigned long* liveBytes = nil<unsigned long*>) {
-    CallRun run = CallRun(String(source), true, false);
+    unsigned long* liveBytes = nil<unsigned long*>, bool checkBodies = false) {
+    // The vtables are filled by the check of the struct definitions, which a check of bodies on demand does not visit
+    CallRun run = CallRun(String(source), true, checkBodies);
     assert run.isClean();
     RunHost runHost = RunHost(&run);
     IBodyHost* host = &runHost;
@@ -939,5 +940,39 @@ f<bool> testEvaluatorWritesThroughReferencesToCastPointers() {
     ConstValue value;
     assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
     assert value.asInt() == 1;
+    return true;
+}
+
+const string SHAPES = "type Shape interface {\n    f<int> area();\n    f<int> twice();\n}\n\ntype Named interface {\n    f<int> id();\n}\n\nf<int> Shape.twice() {\n    return this.area() * 2;\n}\n\ntype Square struct : Shape, Named {\n    int side\n}\n\nf<int> Square.area() {\n    return this.side * this.side;\n}\n\nf<int> Square.id() {\n    return 7 + this.side;\n}\n\nf<int> measure(Shape& shape) {\n    return shape.area() * 1000 + shape.twice();\n}\n\nf<int> name(Named* named) {\n    return named.id();\n}\n\n";
+
+#[test]
+f<bool> testEvaluatorDispatchesVirtualCalls() {
+    const String source = String(SHAPES) + "f<int> run() {\n    Square square;\n    square.side = 4;\n    Square copy = square;\n    copy.side = 1;\n    return measure(square) * 100 + name(&copy) * 10 + square.twice();\n}\n";
+    ConstValue value;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), nil<unsigned long*>, true) == EvalStatus::OK;
+    assert value.asInt() == 16032 * 100 + 80 + 32;
+    return true;
+}
+
+const string UNIONS = "type Data union {\n    int number\n    double real\n}\n\ntype Holder struct {\n    Data data\n}\n\n";
+
+#[test]
+f<bool> testEvaluatorReadsAndWritesUnions() {
+    const String source = String(UNIONS) + "f<int> run() {\n    Data d;\n    d.number = 5;\n    Data copy = d;\n    d.real = 2.5;\n    d.real = d.real * 2.0;\n    Holder holder;\n    holder.data.number = 1;\n    return copy.number * 100 + cast<int>(d.real) * 10 + holder.data.number;\n}\n";
+    ConstValue value;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 551;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsAnInactiveUnionField() {
+    const string[2] bodies = ["    return d.number;\n", "    d.real = 1.0;\n    return d.number;\n"];
+    for unsigned long i = 0ul; i < 2ul; i++ {
+        const String source = String(UNIONS) + "f<int> run() {\n    Data d;\n" + bodies[i] + "}\n";
+        ConstValue value;
+        assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value) == EvalStatus::ASSERTION;
+    }
     return true;
 }
