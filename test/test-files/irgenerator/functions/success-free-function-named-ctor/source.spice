@@ -1,0 +1,19 @@
+type T dyn;
+
+// Only a method with this name is a constructor
+f<int> ctor() {
+    return 1;
+}
+
+p ctor(int value) {
+    printf("ctor %d\n", value);
+}
+
+f<T> ctor<T>(T value, T addition) {
+    return value + addition;
+}
+
+f<int> main() {
+    ctor(ctor());
+    printf("%d\n", ctor<int>(3, 4));
+}
