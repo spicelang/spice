@@ -155,8 +155,10 @@ f<int> main() {
 ```
 
 In the declaration of a struct field, a parameter, a return type or a global variable, the size has to be a literal or the
-name of a constant with a literal value. The same applies to a size inside of template arguments, like in
-`Vector<int[SIZE]>`, if the expression contains more than names, literals and parentheses.
+name of a constant with a literal value.
+
+Inside of template arguments, not every expression is accepted yet. `Vector<int[BASE * 2]>` works, but
+`Vector<int[BASE + 1]>` and `Vector<int[cast<int>(2)]>` are parser errors. Put such a size into a constant first.
 
 ## What can be evaluated
 
