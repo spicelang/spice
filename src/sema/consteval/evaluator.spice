@@ -3,6 +3,7 @@
 // Std imports
 import "std/data/unordered-map";
 import "std/data/vector";
+import "std/type/types";
 
 // Own imports
 import "@/base/id";
@@ -41,10 +42,9 @@ import "@/source/span";
  * The compile-time interpreter: a tree walker over the checked and lowered SIR of a body. It evaluates on the abstract memory (`ConstMemory`), so an operation that
  * is undefined behavior at runtime is an error of the evaluation, and the compiler never crashes or hangs on it.
  *
- * What it evaluates so far: the scalars (integers, `bool`, `char`, `byte`, `double`, enums) in locals, the operators and casts of the fold (the evaluation calls the
- * same functions as the constant folding of the type checker), `if`, `while`, `do while`, `for`, `break`, `continue`, `return`, `assert`, and calls of functions
- * with scalar parameters and result. Every other node is an error `UNSUPPORTED` that names the node. The check is dynamic: a node that the evaluation does not reach
- * does not matter.
+ * It evaluates the scalars, structs, unions, arrays, pointers and references, the heap, function and lambda values, global variables, the calls of functions and
+ * methods (virtual ones included) and the external functions of `IntrinsicKind`. The operators and casts call the same functions as the constant folding of the type
+ * checker. Every other node is an error `UNSUPPORTED` that names the node. The check is dynamic: a node that the evaluation does not reach does not matter.
  */
 
 /**
@@ -367,7 +367,7 @@ f<bool> Evaluator.isScalarType(const QualType& valueType) {
 // A struct or an array of a known size, which memory holds as its bytes
 f<bool> Evaluator.isAggregateType(const QualType& valueType) {
     const TypeNode& node = this.env.types.get(valueType.id);
-    return node.kind == TypeKind::STRUCT || (node.kind == TypeKind::ARRAY && node.arraySize != ARRAY_SIZE_UNKNOWN) || this.isFunctionType(valueType);
+    return node.kind == TypeKind::STRUCT || node.kind == TypeKind::UNION || node.kind == TypeKind::INTERFACE || (node.kind == TypeKind::ARRAY && node.arraySize != ARRAY_SIZE_UNKNOWN) || this.isFunctionType(valueType);
 }
 
 // A function or a procedure as a value takes 16 bytes: the code, and the captures of a lambda
@@ -479,7 +479,7 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
             out = this.env.consts.get(store.getConst(id).value);
             return true;
         }
-        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF, SirKind::CAPTURE_REF, SirKind::GLOBAL_REF: {
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF, SirKind::CAPTURE_REF, SirKind::GLOBAL_REF: {
             ConstPointer place;
             return this.evalPlace(frame, id, place) && this.readScalar(place, header.valueType, header.span, out);
         }
@@ -578,6 +578,7 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
                 this.loadPointer(slot, header.span, out);
         }
         case SirKind::FIELD_ACCESS: { return this.evalFieldPlace(frame, id, out); }
+        case SirKind::UNION_FIELD_ACCESS: { return this.evalUnionFieldPlace(frame, id, out); }
         case SirKind::INDEX: { return this.evalIndexPlace(frame, id, out); }
         case SirKind::DEREF: {
             ConstValue pointer;
@@ -688,13 +689,14 @@ f<bool> Evaluator.evalStructBase(Frame& frame, SirId base, const Span& span, Con
     const QualType baseType = this.typeOf(frame, base);
     const TypeNode& node = this.env.types.get(baseType.id);
     switch node.kind {
-        case TypeKind::STRUCT: {
+        case TypeKind::STRUCT, TypeKind::UNION, TypeKind::INTERFACE: {
             structType = baseType.id;
             return this.evalPlace(frame, base, out);
         }
         case TypeKind::REF, TypeKind::PTR: {
             structType = node.inner;
-            if getKind(*this.env.types, structType) != TypeKind::STRUCT {
+            const TypeKind pointeeKind = getKind(*this.env.types, structType);
+            if pointeeKind != TypeKind::STRUCT && pointeeKind != TypeKind::UNION && pointeeKind != TypeKind::INTERFACE {
                 return this.unsupported(SirKind::FIELD_ACCESS, span);
             }
             if node.kind == TypeKind::REF {
@@ -1066,7 +1068,7 @@ f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
             ConstValue ignored;
             return this.evalOverloadCall(frame, id, dest, ignored);
         }
-        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF, SirKind::CAPTURE_REF: {
+        case SirKind::LOCAL_REF, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS, SirKind::INDEX, SirKind::DEREF, SirKind::CAPTURE_REF: {
             // A bitwise copy of the value of a place. A value that needs a copy constructor is copied by an explicit call
             unsigned long size = 0ul;
             ConstPointer place;
@@ -1329,7 +1331,7 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
         case BodyAvailability::READY: {}
         default: { return this.fail(EvalStatus::ERROR, String("The lambda has no body that can be evaluated"), span); }
     }
-    return this.callBody(body, returnType, false, args, dest, out, span, ConstPointer(), decodePointer(cast<long>(captures)));
+    return this.callBody(body, returnType, args, dest, out, span, ConstPointer(), decodePointer(cast<long>(captures)));
 }
 
 /**
@@ -1617,7 +1619,7 @@ f<bool> Evaluator.isValuePlace(Frame& frame, SirId expr) {
         const CastNode& node = frame.body.store.getCast(expr);
         return node.kind == ConvKind::PTR_TO_PTR && this.isValuePlace(frame, node.expr);
     }
-    return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF || kind == SirKind::CAPTURE_REF ||
+    return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::UNION_FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF || kind == SirKind::CAPTURE_REF ||
         kind == SirKind::GLOBAL_REF ||
         ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::FN_PTR_CALL || kind == SirKind::BUILTIN) && this.isReferenceType(this.typeOf(frame, expr)));
 }
@@ -1797,25 +1799,26 @@ f<bool> Evaluator.declareLocal(Frame& frame, LocalId local, const Span& span) {
  */
 f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out, const Span& span,
     const ConstPointer& receiver = ConstPointer()) {
+    FunctionInstanceId target = instance;
+    ConstPointer self = receiver;
+    if !receiver.isNull() && !this.resolveMethod(instance, receiver, span, target, self) {
+        return false;
+    }
     SirBody* body = nil<SirBody*>;
-    switch this.env.bodies.require(instance, body) {
+    switch this.env.bodies.require(target, body) {
         case BodyAvailability::CYCLE: {
             return this.fail(EvalStatus::CYCLE, String("The function is being checked already: the evaluation needs its own result"), span);
         }
         case BodyAvailability::ERROR: { return this.fail(EvalStatus::ERROR, String("The function has no body that can be evaluated"), span); }
         default: {}
     }
-    const FunctionInstance& function = this.env.functions.get(instance);
-    // Only a call through an interface goes through the vtable: a struct calls the methods of its interfaces directly. A default method that a struct inherits
-    // needs its `this` moved to the part of the interface, which is not done yet
-    const bool isDynamic = (function.isVirtual && getKind(*this.env.types, function.thisType.id) == TypeKind::INTERFACE) || isFunctionInstanceId(function.defaultMethod);
-    return this.callBody(body, function.returnType, isDynamic, args, dest, out, span, receiver, ConstPointer());
+    return this.callBody(body, this.env.functions.get(target).returnType, args, dest, out, span, self, ConstPointer());
 }
 
 /**
  * Run a body: the one of a function, or the one of a lambda, which reads its captured variables through `captures`
  */
-f<bool> Evaluator.callBody(SirBody* body, const QualType& returnType, bool isVirtual, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out,
+f<bool> Evaluator.callBody(SirBody* body, const QualType& returnType, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out,
     const Span& span, const ConstPointer& receiver, const ConstPointer& captures) {
     if this.depth >= this.limits.callDepth {
         return this.fail(EvalStatus::LIMIT, String("The call depth limit of the evaluation is exceeded"), span);
@@ -1830,7 +1833,7 @@ f<bool> Evaluator.callBody(SirBody* body, const QualType& returnType, bool isVir
         frame.locals.pushBack(ConstPointer());
     }
     this.depth++;
-    const bool ok = this.runCall(frame, returnType, isVirtual, args, receiver, span);
+    const bool ok = this.runCall(frame, returnType, args, receiver, span);
     this.depth--;
     // The memory of the frame ends with it
     for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
@@ -1853,10 +1856,10 @@ f<bool> Evaluator.callBody(SirBody* body, const QualType& returnType, bool isVir
     return true;
 }
 
-f<bool> Evaluator.runCall(Frame& frame, const QualType& returnType, bool isVirtual, const Vector<ConstPointer>& args, const ConstPointer& receiver,
+f<bool> Evaluator.runCall(Frame& frame, const QualType& returnType, const Vector<ConstPointer>& args, const ConstPointer& receiver,
     const Span& span) {
     SirBody& body = *frame.body;
-    if body.root == noSirId() || isVirtual || (body.thisLocal != noLocalId()) == receiver.isNull() {
+    if body.root == noSirId() || (body.thisLocal != noLocalId()) == receiver.isNull() {
         return this.unsupported(SirKind::CALL, span);
     }
     // The receiver of a method is a pointer to its object, which the local `this` holds
@@ -1985,6 +1988,9 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
             if !(isReference ? this.evalFieldSlot(frame, node.place, place) : this.evalPlace(frame, node.place, place)) || !this.getSize(placeType, header.span, size) {
                 return false;
             }
+            if getKind(*this.env.types, placeType.id) == TypeKind::UNION {
+                return this.storeUnionDefault(place, placeType, header.span);
+            }
             const MemResult filled = this.memory.fill(place, cast<byte>(0), size);
             return filled == MemResult::OK || this.failMemory(filled, header.span);
         }
@@ -2002,22 +2008,189 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
     }
 }
 
-// Only a virtual call reads a vtable pointer, and those are not evaluated yet, so a zero stands for it. The slot has to be written, because the copy and the move
-// constructors copy it
+// A vtable pointer is no address here, but a token that names the struct and the segment: only a virtual call reads it
 f<bool> Evaluator.execVtableStore(Frame& frame, SirId id) {
     const VtableStoreNode& node = frame.body.store.getVtableStore(id);
     // The target is the struct itself, which `this` points to, or the implicit field of an interface
     ConstPointer place;
-    TypeId structType = noTypeId();
-    if frame.body.store.getKind(node.target) == SirKind::LOCAL_REF {
-        if !this.evalStructBase(frame, node.target, node.header.span, place, structType) {
-            return false;
-        }
-    } else if !this.evalPlace(frame, node.target, place) {
+    if !this.evalVtableSlot(frame, node.target, node.header.span, place) {
         return false;
     }
-    const MemResult written = this.memory.writeInt(place, 8ul, 0ul);
+    // The copy and the move constructor take the pointer of the struct that they copy or move from
+    if isSirId(node.source) {
+        ConstPointer source;
+        if !this.evalVtableSlot(frame, node.source, node.header.span, source) {
+            return false;
+        }
+        const MemResult copied = this.memory.transfer(place, source, 8ul);
+        return copied == MemResult::OK || this.failMemory(copied, node.header.span);
+    }
+    const unsigned long token = (cast<unsigned long>(node.structInstance.index + 1u) << 32ul) | cast<unsigned long>(node.segment);
+    const MemResult written = this.memory.writeInt(place, 8ul, token);
     return written == MemResult::OK || this.failMemory(written, node.header.span);
+}
+
+f<bool> Evaluator.evalVtableSlot(Frame& frame, SirId expr, const Span& span, ConstPointer& slot) {
+    if frame.body.store.getKind(expr) == SirKind::LOCAL_REF {
+        TypeId structType = noTypeId();
+        return this.evalStructBase(frame, expr, span, slot, structType);
+    }
+    return this.evalPlace(frame, expr, slot);
+}
+
+// Where the subobject of an interface of a struct starts
+f<bool> Evaluator.getInterfaceOffset(const StructInstance& instance, unsigned long index, const Span& span, unsigned long& offset) {
+    Vector<unsigned long> path;
+    path.pushBack(index);
+    if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, instance.typeId, path, offset) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the interface is unknown"), span);
+    }
+    return true;
+}
+
+// The position of the interface among the ones that the struct declares
+f<bool> Evaluator.findInterfaceIndex(const StructInstance& instance, TypeId interfaceType, const Span& span, unsigned long& index) {
+    for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
+        if instance.interfaceTypes.get(i).id == interfaceType {
+            index = i;
+            return true;
+        }
+    }
+    return this.fail(EvalStatus::UNSUPPORTED, String("A call of a method of an interface that the struct does not declare itself"), span);
+}
+
+/**
+ * The function that a method call runs, and the `this` that it gets. A call through an interface takes the method of the struct whose vtable pointer the object
+ * holds. A default method that a struct inherits takes the part of the interface of the struct as `this`
+ *
+ * @param instance The method that the call names
+ * @param receiver The object of the call
+ * @param target Receives the method to run
+ * @param self Receives its `this`
+ */
+f<bool> Evaluator.resolveMethod(FunctionInstanceId instance, const ConstPointer& receiver, const Span& span, FunctionInstanceId& target, ConstPointer& self) {
+    target = instance;
+    self = receiver;
+    const FunctionInstance& function = this.env.functions.get(instance);
+    const bool isVirtualCall = function.isVirtual && getKind(*this.env.types, function.thisType.id) == TypeKind::INTERFACE;
+    if !isVirtualCall && !isFunctionInstanceId(function.defaultMethod) {
+        return true;
+    }
+
+    // A virtual call: the object says which struct it is and which part of it the pointer is at
+    if isVirtualCall {
+        unsigned long token = 0ul;
+        const MemResult read = this.memory.readInt(receiver, 8ul, token);
+        if read != MemResult::OK {
+            return this.failMemory(read, span);
+        }
+        const unsigned long structIndex = token >> 32ul;
+        if structIndex == 0ul || structIndex > this.env.instances.structs.size() {
+            return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A virtual call on an object without a vtable pointer"), span);
+        }
+        const StructInstance& owner = this.env.instances.structs.get(Id<StructInstance>(cast<unsigned int>(structIndex - 1ul)));
+        unsigned long segmentOffset = 0ul;
+        unsigned long index = 0ul;
+        unsigned long interfaceOffset = 0ul;
+        if !this.getInterfaceOffset(owner, token & 4294967295ul, span, segmentOffset) || !this.findInterfaceIndex(owner, function.thisType.id, span, index) ||
+            !this.getInterfaceOffset(owner, index, span, interfaceOffset) {
+            return false;
+        }
+        if index >= owner.interfaceMethods.getSize() || function.vtableIndex >= owner.interfaceMethods.get(index).getSize() {
+            return this.fail(EvalStatus::UNSUPPORTED, String("The method is not in the vtable of the struct"), span);
+        }
+        const ConstPointer object = ConstPointer(receiver.allocation, receiver.offset - segmentOffset);
+        target = owner.interfaceMethods.get(index).get(function.vtableIndex);
+        const FunctionInstance& method = this.env.functions.get(target);
+        self = object;
+        if isFunctionInstanceId(method.defaultMethod) {
+            target = method.defaultMethod;
+            self = object.advance(interfaceOffset);
+        }
+        return true;
+    }
+
+    // A default method that is called on the struct itself
+    StructInstanceId ownerId;
+    if !this.env.instances.findStruct(function.thisType.id, ownerId) {
+        return this.unsupported(SirKind::CALL, span);
+    }
+    const StructInstance& owner = this.env.instances.structs.get(ownerId);
+    unsigned long index = 0ul;
+    unsigned long offset = 0ul;
+    if !this.findInterfaceIndex(owner, this.env.functions.get(function.defaultMethod).thisType.id, span, index) || !this.getInterfaceOffset(owner, index, span, offset) {
+        return false;
+    }
+    target = function.defaultMethod;
+    self = receiver.advance(offset);
+    return true;
+}
+
+// The memory of a field of a union. A direct assignment of the field sets the tag of the union, every other access checks it, like at runtime
+f<bool> Evaluator.evalUnionFieldPlace(Frame& frame, SirId id, ConstPointer& out) {
+    const UnionFieldAccessNode& node = frame.body.store.getUnionFieldAccess(id);
+    const Span& span = node.header.span;
+    ConstPointer base;
+    TypeId unionType = noTypeId();
+    if !this.evalStructBase(frame, node.base, span, base, unionType) {
+        return false;
+    }
+    AggregateLayout layout;
+    if !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, unionType, layout) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the union is unknown"), span);
+    }
+    // The tag 0 stands for no field, the tag of a field is its index plus one
+    const unsigned long tag = cast<unsigned long>(node.fieldIndex.index) + 1ul;
+    if !node.tagCheck {
+        const MemResult written = this.memory.writeInt(base, 4ul, tag);
+        if written != MemResult::OK {
+            return this.failMemory(written, span);
+        }
+    } else {
+        unsigned long current = 0ul;
+        const MemResult read = this.memory.readInt(base, 4ul, current);
+        if read != MemResult::OK {
+            return this.failMemory(read, span);
+        }
+        if current != tag {
+            return this.fail(EvalStatus::ASSERTION, String("Active field mismatch on union field access"), span);
+        }
+    }
+    out = base.advance(layout.offsets.get(2ul));
+    return true;
+}
+
+// The value that a union without an initializer starts with: its default field, if it has one, else no field and zeros
+f<bool> Evaluator.storeUnionDefault(const ConstPointer& place, const QualType& unionType, const Span& span) {
+    unsigned long size = 0ul;
+    AggregateLayout layout;
+    UnionInstanceId instanceId;
+    if !this.getSize(unionType, span, size) || !this.env.instances.findUnion(unionType.id, instanceId) ||
+        !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, unionType.id, layout) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the union is unknown"), span);
+    }
+    const MemResult filled = this.memory.fill(place, cast<byte>(0), size);
+    if filled != MemResult::OK {
+        return this.failMemory(filled, span);
+    }
+    const UnionInstance& instance = this.env.instances.unions.get(instanceId);
+    const unsigned long index = instance.defaultFieldIndex;
+    if index == ULONG_MAX_VALUE {
+        return true;
+    }
+    const ConstId defaultConst = instance.getDefaultConst(this.env.decls.getUnion(instance.decl).fields.get(index), index);
+    if defaultConst == noConstId() {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The default value of the union field is no constant"), span);
+    }
+    ConstValue value = this.env.consts.get(defaultConst);
+    if value.kind == ConstKind::STRING && !this.getStringLiteral(Id<StringTag>(cast<unsigned int>(value.bits)), span, value) {
+        return false;
+    }
+    const MemResult written = this.memory.writeInt(place, 4ul, index + 1ul);
+    if written != MemResult::OK {
+        return this.failMemory(written, span);
+    }
+    return this.writeScalar(place.advance(layout.offsets.get(2ul)), instance.fieldTypes.get(index), span, value);
 }
 
 // The value that the declaration of a field has, stored by the preamble of a constructor: the expression that the checker made in the constructor, else the
@@ -2142,7 +2315,11 @@ f<bool> Evaluator.execDecl(Frame& frame, SirId id) {
         if !this.declareLocal(frame, node.local, node.header.span) {
             return false;
         }
-        return node.kind == InitKind::ZERO || this.evalInto(frame, node.init, frame.locals.get(node.local.index));
+        if node.kind == InitKind::ZERO {
+            // A union starts with its default in every build mode, the other aggregates are written by the program
+            return getKind(*this.env.types, localType.id) != TypeKind::UNION || this.storeUnionDefault(frame.locals.get(node.local.index), localType, node.header.span);
+        }
+        return this.evalInto(frame, node.init, frame.locals.get(node.local.index));
     }
     // The initializer is evaluated before the variable exists, so it cannot read it
     ConstValue value;

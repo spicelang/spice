@@ -1,0 +1,60 @@
+// TEST: --eval-function run
+type Shape interface {
+    f<int> area();
+    f<int> twice();
+}
+
+type Named interface {
+    f<int> id();
+}
+
+f<int> Shape.twice() {
+    return this.area() * 2;
+}
+
+type Square struct : Shape, Named {
+    int side
+}
+
+f<int> Square.area() {
+    return this.side * this.side;
+}
+
+f<int> Square.id() {
+    return 7 + this.side;
+}
+
+f<int> measure(Shape& shape) {
+    return shape.area() * 1000 + shape.twice();
+}
+
+f<int> name(Named* named) {
+    return named.id();
+}
+
+type Data union {
+    int number
+    double real
+}
+
+type Setting union {
+    int limit = 42
+    double ratio
+}
+
+f<int> run() {
+    Square square;
+    square.side = 4;
+    Square copy = square;
+    copy.side = 1;
+
+    Data data;
+    data.number = 5;
+    Data dataCopy = data;
+    data.real = 2.5;
+
+    Setting setting;
+
+    result = measure(square) * 1000 + name(&copy) * 100 + square.twice();
+    result += dataCopy.number + cast<int>(data.real * 2.0) * 10 + setting.limit * 100;
+}
