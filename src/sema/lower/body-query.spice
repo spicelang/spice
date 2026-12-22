@@ -7,6 +7,7 @@ import "@/sema/lower/implicit-members";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 /**
@@ -36,6 +37,14 @@ public type IBodyHost interface {
      * @param aggregate The type of the struct or union. Any other type is left alone
      */
     public p prepareDefaults(TypeId aggregate);
+
+    /**
+     * Run the check of a struct, if the passes over its module did not reach it yet: it instantiates what the implicit members of the struct call
+     *
+     * @param structType The type of the struct
+     * @param isCopy Whether the member that is asked for is the copy constructor
+     */
+    public p prepareImplicitMember(TypeId structType, bool isCopy);
 }
 
 /**
@@ -72,6 +81,11 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
     // The lowering of a constructor takes the default values of the fields
     this.prepareDefaults(this.sema.instances.functions.get(instance).thisType.id);
     // An implicit member has its body from the lowering of the structs, and no check of its own
+    const FunctionInstance& function = this.sema.instances.functions.get(instance);
+    if function.implicitDefault && !isSirBodyId(function.body) && isTypeId(function.thisType.id) {
+        const bool isCopy = function.paramTypes.getSize() == 1ul && isConstRef(this.sema.types, function.paramTypes.get(0ul));
+        this.host.prepareImplicitMember(function.thisType.id, isCopy);
+    }
     this.lower(instance);
     const bool hasBody = this.sema.instances.functions.get(instance).body != noSirBodyId();
     if !hasBody && !this.sema.analysis.functionState(instance).alreadyTypeChecked && !this.host.checkInstanceNow(instance) {

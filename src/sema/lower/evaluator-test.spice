@@ -58,6 +58,8 @@ f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
 
 public p RunHost.prepareDefaults(TypeId _aggregate) {}
 
+public p RunHost.prepareImplicitMember(TypeId _structType, bool _isCopy) {}
+
 // Evaluate `main`-less source: the function with the name is called with the arguments
 f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail, EvalLimits limits = EvalLimits(),
     unsigned long* liveBytes = nil<unsigned long*>, bool checkBodies = false) {

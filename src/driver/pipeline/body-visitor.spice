@@ -15,6 +15,7 @@ import "@/sema/check/body-checker";
 import "@/sema/lower/body-query";
 import "@/sema/check/call-services";
 import "@/sema/check/module-rounds";
+import "@/sema/check/struct-checker";
 import "@/sema/collect/sema-context";
 import "@/sema/model/const-pool";
 import "@/sema/model/decl-id";
@@ -129,6 +130,27 @@ public p BodyVisitor.prepareDefaults(TypeId aggregate) {
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
     bodyChecker.prepareFieldDefaults(decl);
     this.hardError = this.hardError || bodyChecker.hardErrorReported;
+}
+
+/**
+ * @inheritDoc
+ */
+public p BodyVisitor.prepareImplicitMember(TypeId structType, bool isCopy) {
+    StructInstanceId structId;
+    if !this.sema.instances.findStruct(structType, structId) {
+        return;
+    }
+    const DeclId decl = this.sema.instances.structs.get(structId).decl;
+    if !isDeclId(decl) || !isNodeId(this.sema.decls.get(decl).node) {
+        return;
+    }
+    const NodeId def = this.sema.decls.get(decl).node;
+    const ModuleId module = this.sema.decls.get(decl).module;
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    StructChecker structs = StructChecker(&syntax.store, this.sema, this.interner, this.sink, module, syntax.file);
+    structs.setRuntimeHooks(this.runtimeHooks);
+    structs.checkInstanceNow(def, structId, isCopy);
+    this.hardError = this.hardError || structs.hardErrorReported;
 }
 
 /**

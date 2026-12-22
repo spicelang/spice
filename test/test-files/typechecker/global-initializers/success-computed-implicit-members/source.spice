@@ -1,0 +1,89 @@
+import "std/data/map";
+import "std/data/set";
+import "std/data/vector";
+
+// The implicit members of these structs call constructors and destructors of generic structs. `main` comes first and reads the globals, so they are evaluated
+// before the checker has reached the structs
+const int PLAIN = plain();
+const int COPIED = copied();
+const int NESTED = nested();
+const int SETS = sets();
+const int BY_VALUE = byValue();
+
+f<int> main() {
+    printf("%d %d %d %d %d\n", PLAIN, COPIED, NESTED, SETS, BY_VALUE);
+    printf("%d %d %d %d %d\n", plain(), copied(), nested(), sets(), byValue());
+}
+
+type T dyn;
+
+type Inner<T> struct {
+    heap T* memory = nil<heap T*>
+    int count = 3
+}
+
+p Inner.ctor() {
+    this.count++;
+}
+
+type Outer<T> struct {
+    Inner<T> inner
+}
+
+type Plain struct {
+    Inner<int> first
+    Inner<long> second
+    Map<int, int> map
+}
+
+type Wrapper struct {
+    Plain plain
+    Vector<int> numbers
+}
+
+f<int> plain() {
+    Plain value;
+    value.map.upsert(1, 5);
+    return value.first.count + value.second.count * 10 + value.map.get(1) * 100;
+}
+
+f<int> copied() {
+    Wrapper a;
+    a.numbers.pushBack(7);
+    a.plain.map.upsert(2, 9);
+    Wrapper b = a;
+    b.numbers.pushBack(8);
+    b.plain.map.upsert(2, 1);
+    return a.plain.map.get(2) * 100 + b.plain.map.get(2) * 10 + cast<int>(a.numbers.getSize() + b.numbers.getSize());
+}
+
+f<int> nested() {
+    Outer<Outer<int>> outer;
+    Outer<Outer<int>> copy = outer;
+    return copy.inner.count;
+}
+
+type Sets struct {
+    Set<int> left
+    Map<int, Vector<int>> lists
+}
+
+f<int> sets() {
+    Sets s;
+    s.left.insert(4);
+    Vector<int> list;
+    list.pushBack(6);
+    s.lists.upsert(1, list);
+    return cast<int>(s.left.contains(4)) * 10 + s.lists.get(1).get(0ul);
+}
+
+f<Wrapper> makeWrapper() {
+    Wrapper w;
+    w.numbers.pushBack(3);
+    return w;
+}
+
+f<int> byValue() {
+    Wrapper w = makeWrapper();
+    return w.numbers.get(0ul) + cast<int>(w.plain.first.count);
+}
