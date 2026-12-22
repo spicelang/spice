@@ -1,0 +1,48 @@
+// A union in a computed value is made of its tag and the bytes of its payload
+type Point struct {
+    int x
+    int y
+}
+
+type Number union {
+    int integer
+    double real
+    long big
+    char letter
+    Point point
+    int[3] triple
+}
+
+type Slot struct {
+    bool used
+    Number number
+}
+
+f<Slot[4]> makeSlots() {
+    Slot[4] slots;
+    slots[0].used = true;
+    slots[1].used = true;
+    slots[2].used = true;
+    slots[3].used = true;
+    slots[0].number.integer = -7;
+    slots[1].number.real = 2.5;
+    slots[2].number.point = Point{3, 4};
+    slots[3].number.triple = [1, 2, 3];
+    return slots;
+}
+
+const Slot[4] SLOTS = makeSlots();
+
+f<int> sum() {
+    return SLOTS[0].number.integer * 100 + SLOTS[2].number.point.y * 10 + SLOTS[3].number.triple[2];
+}
+
+const int SUM = sum();
+
+f<int> main() {
+    Slot a = SLOTS[0];
+    Slot b = SLOTS[1];
+    Slot c = SLOTS[2];
+    Slot d = SLOTS[3];
+    printf("%d %.1f %d %d %d %d\n", a.number.integer, b.number.real, c.number.point.x, c.number.point.y, d.number.triple[1], SUM);
+}
