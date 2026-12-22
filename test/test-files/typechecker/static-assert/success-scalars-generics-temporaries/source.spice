@@ -1,0 +1,94 @@
+type T dyn;
+
+type Header struct {
+    int tag
+    long length
+}
+
+type Box struct {
+    String text
+}
+
+const int LIMIT = 16;
+
+f<int> square(int x) {
+    return x * x;
+}
+
+f<String> make(string text) {
+    return String(text);
+}
+
+f<unsigned long> assignStructs() {
+    String a = String("x");
+    String b = String("yyy");
+    a = b;
+    a = a;
+    b = String("zz");
+    Box box;
+    box.text = a;
+    Box other;
+    other = box;
+    return a.getLength() * 100ul + b.getLength() * 10ul + other.text.getLength();
+}
+
+f<unsigned long> temporariesInALoop() {
+    unsigned long total = 0ul;
+    for int i = 0; i < 10; i++ {
+        if i % 2 == 0 && make("abc").getLength() == 3ul {
+            total += String("xy").getLength();
+        }
+    }
+    return total;
+}
+
+static_assert(sizeof<Header>() == 16l, "Header must be 16 bytes");
+static_assert(square(4) == LIMIT, "square");
+static_assert(make("ab").getLength() == 2ul, "temporary of a call");
+static_assert((make("a") + make("b")).getLength() == 2ul, "temporary of an operator");
+static_assert(assignStructs() == 323ul, "struct assignments");
+static_assert(temporariesInALoop() == 10ul, "temporaries in a loop");
+static_assert([1, 2, 3][1] == 2, "array literal");
+
+type Tracked struct {
+    int* drops
+}
+
+p Tracked.ctor(int* drops) {
+    this.drops = drops;
+}
+
+p Tracked.dtor() {
+    unsafe {
+        (*this.drops)++;
+    }
+}
+
+f<Tracked> track(int* drops) {
+    return Tracked(drops);
+}
+
+f<bool> discardsResults() {
+    int drops = 0;
+    track(&drops);
+    Tracked(&drops);
+    return true;
+}
+
+f<bool> checked() {
+    static_assert(true, "inside of a function that is called");
+    return true;
+}
+
+static_assert(discardsResults(), "discarded results");
+static_assert(checked(), "call of a function with a static_assert");
+
+f<int> sizeOf<T>() {
+    static_assert(sizeof<T>() <= 8l, "T is too large");
+    return cast<int>(sizeof<T>());
+}
+
+f<int> main() {
+    static_assert(String("hello").getLength() == 5ul, "string in a body");
+    printf("%d %d\n", sizeOf<int>(), sizeOf<long>());
+}

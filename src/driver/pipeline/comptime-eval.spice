@@ -7,6 +7,8 @@ import "std/type/type-conversion";
 // Own imports
 import "@/base/id";
 import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/evaluator";
 import "@/sema/lower/body-query";
@@ -19,6 +21,12 @@ import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/model/ops-rules";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/source/location";
+import "@/source/source-manager";
+import "@/source/span";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -70,20 +78,9 @@ public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& 
     BodyQuery query = BodyQuery(&sema, &bodies, host);
     BodyQueryCallees callees = BodyQueryCallees(&query, &bodies, &sema, &interner);
     ModelEnv model = ModelEnv(&sema.types, &sema.decls, &sema.instances);
-    EvalEnv env;
-    env.types = &sema.types;
-    env.rules = &ops;
-    env.consts = &consts;
-    env.functions = &sema.instances.functions;
-    env.structs = &sema.instances.structs;
-    env.instances = &sema.instances;
-    env.decls = &sema.decls;
     IAggregateShapes* shapes = &model;
-    env.shapes = shapes;
-    env.layout = layout;
     ICalleeBodies* calleesPtr = &callees;
-    env.bodies = calleesPtr;
-    env.resolved = &sema.resolved;
+    const EvalEnv env = makeEvalEnv(sema, consts, ops, layout, shapes, calleesPtr);
     Evaluator evaluator = Evaluator(env, EvalLimits());
     ConstValue value;
     const EvalStatus status = evaluator.evaluateCall(instance, Vector<ConstValue>(), value);
@@ -93,6 +90,91 @@ public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& 
     }
     printf("%s() = %s\n", name.getRaw(), formatResult(getKind(sema.types, returnType.id), returnType.quals.isUnsigned(), value).getRaw());
     return true;
+}
+
+/**
+ * Evaluate the `static_assert`s of all checked bodies and report the ones that are false or cannot be evaluated. It runs behind the middle end, so every body
+ * is checked and lowered
+ *
+ * @return Whether all of them hold
+ */
+public f<bool> checkStaticAsserts(SemaContext& sema, Interner& interner, SirBodyTable& bodies, ConstPool& consts, OpRuleTable& ops, ITargetLayout* layout,
+    IDiagnosticSink* sink, const SourceManager& sourceManager) {
+    bool ok = true;
+    for unsigned long b = 0ul; b < bodies.getCount(); b++ {
+        SirBody* body = &bodies.get(Id<SirBodyTag>(cast<unsigned int>(b)));
+        if body.hasErrors {
+            continue;
+        }
+        for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
+            const SirId node = makeSirId(i);
+            if body.store.getKind(node) != SirKind::STATIC_ASSERT {
+                continue;
+            }
+            CheckedBodiesHost checkedHost;
+            IBodyHost* host = &checkedHost;
+            BodyQuery query = BodyQuery(&sema, &bodies, host);
+            BodyQueryCallees callees = BodyQueryCallees(&query, &bodies, &sema, &interner);
+            ModelEnv model = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+            IAggregateShapes* shapes = &model;
+            ICalleeBodies* calleesPtr = &callees;
+            const EvalEnv env = makeEvalEnv(sema, consts, ops, layout, shapes, calleesPtr);
+            Evaluator evaluator = Evaluator(env, EvalLimits());
+            const SirId block = body.store.getStaticAssert(node).block;
+            const EvalStatus status = evaluator.evaluateStaticAssert(body, block);
+            if status == EvalStatus::OK {
+                continue;
+            }
+            ok = false;
+            reportStaticAssert(sema, interner, consts, body.store, node, evaluator, status, sink, sourceManager);
+        }
+    }
+    return ok;
+}
+
+p reportStaticAssert(SemaContext& sema, Interner& interner, ConstPool& consts, const SirStore& store, SirId node, const Evaluator& evaluator, EvalStatus status,
+    IDiagnosticSink* sink, const SourceManager& sourceManager) {
+    const Span span = store.getStaticAssert(node).header.span;
+    // The condition itself is false, everything else means that it could not be evaluated
+    const bool isFalse = status == EvalStatus::ASSERTION && evaluator.failedCalls.isEmpty() && evaluator.errorSpan.start == span.start;
+    SemanticErrorType code = SemanticErrorType::COMPTIME_NOT_CONSTANT;
+    if isFalse {
+        code = SemanticErrorType::STATIC_ASSERT_FAILED;
+    } else if status == EvalStatus::UNSUPPORTED {
+        code = SemanticErrorType::COMPTIME_UNSUPPORTED;
+    } else if status == EvalStatus::UNDEFINED_BEHAVIOR {
+        code = SemanticErrorType::COMPTIME_UB;
+    } else if status == EvalStatus::LIMIT {
+        code = SemanticErrorType::COMPTIME_LIMIT;
+    } else if status == EvalStatus::CYCLE {
+        code = SemanticErrorType::COMPTIME_CYCLE;
+    }
+    String message = isFalse ? String(consts.getString(store.getStaticAssert(node).message)) : evaluator.detail;
+    for unsigned long i = 0ul; i < evaluator.failedCalls.getSize(); i++ {
+        const FailedCall& call = evaluator.failedCalls.get(i);
+        const DeclId decl = sema.instances.functions.get(call.callee).decl;
+        const String name = isDeclId(decl) ? String(interner.get(sema.decls.get(decl).name)) : String("?");
+        message += "\nin constant evaluation of '" + name + "' called at " + formatPrettyLocation(sourceManager, call.span);
+    }
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), isFalse ? span : evaluator.errorSpan, message);
+    diagnostic.soft = true; // All of them are reported
+    sink.report(diagnostic.span.file, diagnostic);
+}
+
+f<EvalEnv> makeEvalEnv(SemaContext& sema, ConstPool& consts, OpRuleTable& ops, ITargetLayout* layout, IAggregateShapes* shapes, ICalleeBodies* callees) {
+    EvalEnv env;
+    env.types = &sema.types;
+    env.rules = &ops;
+    env.consts = &consts;
+    env.functions = &sema.instances.functions;
+    env.structs = &sema.instances.structs;
+    env.instances = &sema.instances;
+    env.decls = &sema.decls;
+    env.shapes = shapes;
+    env.layout = layout;
+    env.bodies = callees;
+    env.resolved = &sema.resolved;
+    return env;
 }
 
 f<bool> isPrintableKind(TypeKind kind) {

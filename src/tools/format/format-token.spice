@@ -391,7 +391,8 @@ public f<bool> needsSpace(const FmtToken& left, const FmtToken& right) {
 
     // Opening parentheses. Calls, definitions and function types have no space before, e.g. 'foo(', 'p(' or 'f<int>('
     if rt == TokenType::LPAREN {
-        const bool isCallOrDef = lt == TokenType::IDENTIFIER || lt == TokenType::TYPE_IDENTIFIER || lt == TokenType::MAIN || lt == TokenType::P;
+        const bool isCallOrDef = lt == TokenType::IDENTIFIER || lt == TokenType::TYPE_IDENTIFIER || lt == TokenType::MAIN || lt == TokenType::P ||
+            lt == TokenType::STATIC_ASSERT;
         return !isCallOrDef && !isGenericClose(left) && lt != TokenType::RPAREN && lt != TokenType::RBRACKET;
     }
 

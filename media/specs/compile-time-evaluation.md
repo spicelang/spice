@@ -256,9 +256,10 @@ declaration phase) forces the evaluation through `BodyQuery`. The rules for cycl
 static_assert(sizeof<Header>() == 16l, "Header must be 16 bytes");
 ```
 
-A builtin that is allowed at global scope and in function bodies. The condition is a constant context. A false condition
-is an error (`STATIC_ASSERT_FAILED`) with the message, which must be a string literal. It is added to
-`src/sema/check/builtins.def` and its generated data, and the global-scope form needs a grammar change.
+A statement of its own, not a builtin, which is allowed at global scope and in function bodies. The condition is a
+constant context. A false condition is an error (`STATIC_ASSERT_FAILED`) with the message, which must be a string
+literal. The statement is evaluated behind the middle end, once all bodies are checked and lowered, so it needs no
+demand-driven check, and the code generation skips it.
 
 ### Constant images
 

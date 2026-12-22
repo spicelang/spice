@@ -697,6 +697,12 @@ p SirTextWriter.writeStmt(StringStream& out, SirId id) {
             this.writeExpr(out, this.store.getAssert(id).cond);
             this.writeAttrs(out, id, String(""));
         }
+        case SirKind::STATIC_ASSERT: {
+            out << "static_assert ";
+            const SirId block = this.store.getStaticAssert(id).block;
+            this.writeExpr(out, this.store.getAssert(this.store.getChild(this.store.getBlock(block).statements, 0u)).cond);
+            this.writeAttrs(out, id, String(""));
+        }
         default: { this.writeExpr(out, id); }
     }
     out << "\n";

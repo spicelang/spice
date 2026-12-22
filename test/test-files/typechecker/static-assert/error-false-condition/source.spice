@@ -1,0 +1,5 @@
+static_assert(1 == 2, "one is not two");
+
+f<int> main() {
+    static_assert(2 == 3, "two is not three");
+}

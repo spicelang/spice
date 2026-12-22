@@ -1,0 +1,9 @@
+int COUNTER = 0;
+
+f<int> get() {
+    return COUNTER;
+}
+
+static_assert(get() == 0, "counter");
+
+f<int> main() {}

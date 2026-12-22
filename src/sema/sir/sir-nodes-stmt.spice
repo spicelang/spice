@@ -14,7 +14,7 @@ import "@/sema/sir/sir-node";
  */
 public type BlockNode struct {
     public SirHeader header
-    public SirRange statements // EXPR_STMT or DECL or BLOCK or IF or WHILE or DO_WHILE or FOR or FOREACH or SWITCH or BREAK or CONTINUE or FALLTHROUGH or RETURN or ASSERT or VTABLE_STORE or ZERO_INIT or DEFAULT_VALUE_INIT or HEAP_TRANSFER
+    public SirRange statements // EXPR_STMT or DECL or BLOCK or IF or WHILE or DO_WHILE or FOR or FOREACH or SWITCH or BREAK or CONTINUE or FALLTHROUGH or RETURN or ASSERT or STATIC_ASSERT or VTABLE_STORE or ZERO_INIT or DEFAULT_VALUE_INIT or HEAP_TRANSFER
     public SirRange exitCleanups // DROP or FREE or LIFETIME_END
     public IdRange locals // LocalId
     public bool isUnsafe
@@ -266,6 +266,21 @@ public type AssertNode struct {
 public p AssertNode.ctor() {
     this.header = SirHeader(SirKind::ASSERT);
     this.cond = noSirId();
+    this.message = noStringId();
+}
+
+/**
+ * Node STATIC_ASSERT
+ */
+public type StaticAssertNode struct {
+    public SirHeader header
+    public SirId block // BLOCK
+    public StringId message
+}
+
+public p StaticAssertNode.ctor() {
+    this.header = SirHeader(SirKind::STATIC_ASSERT);
+    this.block = noSirId();
     this.message = noStringId();
 }
 

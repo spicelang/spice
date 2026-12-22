@@ -79,6 +79,7 @@ public type SirStore struct {
     IdVec<FallthroughNode> fallthroughNodes
     IdVec<ReturnNode> returnNodes
     IdVec<AssertNode> assertNodes
+    IdVec<StaticAssertNode> staticAssertNodes
     IdVec<VtableStoreNode> vtableStoreNodes
     IdVec<ZeroInitNode> zeroInitNodes
     IdVec<DefaultValueInitNode> defaultValueInitNodes
@@ -997,6 +998,22 @@ public f<SirId> SirStore.addAssert(AssertNode node, const QualType& valueType, c
 public const f<AssertNode&> SirStore.getAssert(SirId id) {
     assert this.getKind(id) == SirKind::ASSERT;
     return this.assertNodes.get(Id<AssertNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a STATIC_ASSERT node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addStaticAssert(StaticAssertNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::STATIC_ASSERT, cast<unsigned int>(this.staticAssertNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<StaticAssertNode> _nodeId = this.staticAssertNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<StaticAssertNode&> SirStore.getStaticAssert(SirId id) {
+    assert this.getKind(id) == SirKind::STATIC_ASSERT;
+    return this.staticAssertNodes.get(Id<StaticAssertNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
 }
 
 // Add a VTABLE_STORE node. The header is completed here: the id, the type and the span

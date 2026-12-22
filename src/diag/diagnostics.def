@@ -160,6 +160,12 @@ FIELD_NOT_CONSTRUCTED = Struct field not constructed
 HEAP_MOVE_FROM_GLOBAL = Move of a heap pointer out of a global variable
 SWITCH_CASE_DUPLICATE = Duplicate case constant in switch statement
 TEST_ONLY_FUNCTION_CALLED = Test-only function called outside of tests
+STATIC_ASSERT_FAILED = Static assertion failed
+COMPTIME_NOT_CONSTANT = Expression is not constant
+COMPTIME_UNSUPPORTED = Not supported at compile time
+COMPTIME_UB = Undefined behavior at compile time
+COMPTIME_LIMIT = Limit of the compile-time evaluation exceeded
+COMPTIME_CYCLE = Cycle in the compile-time evaluation
 
 [Compiler]
 enum = CompilerErrorType

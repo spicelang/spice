@@ -686,6 +686,16 @@ p writeAssert(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
+p writeStaticAssert(StringStream& out, const SirStore& store, SirId id) {
+    const StaticAssertNode& node = store.getStaticAssert(id);
+    out << "StaticAssert(";
+    out << "block=";
+    writeSirIndex(out, node.block.index);
+    out << ", message=";
+    writeSirIndex(out, node.message.index);
+    out << ")";
+}
+
 p writeVtableStore(StringStream& out, const SirStore& store, SirId id) {
     const VtableStoreNode& node = store.getVtableStore(id);
     out << "VtableStore(";
@@ -798,6 +808,7 @@ public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
         case SirKind::FALLTHROUGH: { writeFallthrough(out, store, id); }
         case SirKind::RETURN: { writeReturn(out, store, id); }
         case SirKind::ASSERT: { writeAssert(out, store, id); }
+        case SirKind::STATIC_ASSERT: { writeStaticAssert(out, store, id); }
         case SirKind::VTABLE_STORE: { writeVtableStore(out, store, id); }
         case SirKind::ZERO_INIT: { writeZeroInit(out, store, id); }
         case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInit(out, store, id); }

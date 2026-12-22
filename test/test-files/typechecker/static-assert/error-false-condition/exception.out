@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:1:1:
+Static assertion failed: one is not two
+
+1  static_assert(1 == 2, "one is not two");
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:4:5:
+Static assertion failed: two is not three
+
+4  static_assert(2 == 3, "two is not three");
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

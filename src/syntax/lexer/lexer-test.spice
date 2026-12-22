@@ -70,12 +70,12 @@ f<String> typeNumber(TokenType tokenType) {
 
 #[test]
 f<bool> testLexerKeywords() {
-    const string[48] words = ["double", "int", "short", "long", "byte", "char", "string", "bool", "dyn", "const", "signed", "unsigned", "inline",
-        "public", "heap", "compose", "f", "p", "if", "else", "switch", "case", "default", "assert", "for", "foreach", "do", "while", "import",
+    const string[49] words = ["double", "int", "short", "long", "byte", "char", "string", "bool", "dyn", "const", "signed", "unsigned", "inline",
+        "public", "heap", "compose", "f", "p", "if", "else", "switch", "case", "default", "assert", "static_assert", "for", "foreach", "do", "while", "import",
         "break", "continue", "fallthrough", "return", "as", "struct", "interface", "union", "type", "enum", "operator", "alias", "unsafe",
         "nil", "main", "ext", "cast", "true", "false"];
-    // The keyword tokens have the values 1 to 48 in this order
-    for int i = 0; i < 48; i++ {
+    // The keyword tokens have the values 1 to 49 in this order
+    for int i = 0; i < 49; i++ {
         LexResult lexed = LexResult(words[i]);
         assert lexed.count() == 2l;
         assert cast<int>(lexed.typeAt(0l)) == i + 1;

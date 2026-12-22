@@ -399,6 +399,13 @@ p writeAssertAttrs(StringStream& out, ISirNames* names, const SirStore& store, S
     }
 }
 
+p writeStaticAssertAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
+    const StaticAssertNode& node = store.getStaticAssert(id);
+    if node.message.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "message") {
+        out << "=" << names.getStringText(node.message);
+    }
+}
+
 p writeVtableStoreAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const VtableStoreNode& node = store.getVtableStore(id);
     if node.structInstance.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "structInstance") {
@@ -475,6 +482,7 @@ public p printSirAttrsTo(StringStream& out, ISirNames* names, const SirStore& st
         case SirKind::FALLTHROUGH: { writeFallthroughAttrs(out, names, store, id, skip, any); }
         case SirKind::RETURN: { writeReturnAttrs(out, names, store, id, skip, any); }
         case SirKind::ASSERT: { writeAssertAttrs(out, names, store, id, skip, any); }
+        case SirKind::STATIC_ASSERT: { writeStaticAssertAttrs(out, names, store, id, skip, any); }
         case SirKind::VTABLE_STORE: { writeVtableStoreAttrs(out, names, store, id, skip, any); }
         case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInitAttrs(out, names, store, id, skip, any); }
         case SirKind::HEAP_TRANSFER: { writeHeapTransferAttrs(out, names, store, id, skip, any); }

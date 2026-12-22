@@ -44,7 +44,7 @@ class GenAstTest(unittest.TestCase):
     def test_real_definition_has_every_kind_once(self):
         d = gen.parse((REPO_ROOT / gen.DEF_PATH).read_text(encoding="utf-8"))
         kinds = [n.kind for n in d.nodes]
-        self.assertEqual(78, len(kinds))
+        self.assertEqual(79, len(kinds))
         self.assertEqual(len(kinds), len(set(kinds)))
 
     def test_real_definition_generates_every_file_with_the_header(self):

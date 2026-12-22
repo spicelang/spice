@@ -182,7 +182,7 @@ public p AnonymousBlockStmtNode.ctor() {
  */
 public type StmtLstNode struct {
     public AstHeader header
-    public ChildRange statements // DECL_STMT or EXPR_STMT or RETURN_STMT or BREAK_STMT or CONTINUE_STMT or FALLTHROUGH_STMT or ASSERT_STMT or UNSAFE_BLOCK or FOR_LOOP or FOREACH_LOOP or WHILE_LOOP or DO_WHILE_LOOP or IF_STMT or SWITCH_STMT or ANONYMOUS_BLOCK_STMT
+    public ChildRange statements // DECL_STMT or EXPR_STMT or RETURN_STMT or BREAK_STMT or CONTINUE_STMT or FALLTHROUGH_STMT or ASSERT_STMT or STATIC_ASSERT_STMT or UNSAFE_BLOCK or FOR_LOOP or FOREACH_LOOP or WHILE_LOOP or DO_WHILE_LOOP or IF_STMT or SWITCH_STMT or ANONYMOUS_BLOCK_STMT
     public Span closingBraceSpan
 }
 
@@ -287,4 +287,19 @@ public type AssertStmtNode struct {
 public p AssertStmtNode.ctor() {
     this.header = AstHeader(AstNodeKind::ASSERT_STMT);
     this.assignExpr = noNodeId();
+}
+
+/**
+ * Node STATIC_ASSERT_STMT
+ */
+public type StaticAssertStmtNode struct {
+    public AstHeader header
+    public NodeId condition // EXPR
+    public NodeId message // CONSTANT
+}
+
+public p StaticAssertStmtNode.ctor() {
+    this.header = AstHeader(AstNodeKind::STATIC_ASSERT_STMT);
+    this.condition = noNodeId();
+    this.message = noNodeId();
 }

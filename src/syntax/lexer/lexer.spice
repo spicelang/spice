@@ -592,6 +592,9 @@ f<TokenType> Lexer.getKeywordTokenType(unsigned int start, unsigned int length) 
         case 11u: {
             if this.isKeyword(start, "fallthrough") { return TokenType::FALLTHROUGH; }
         }
+        case 13u: {
+            if this.isKeyword(start, "static_assert") { return TokenType::STATIC_ASSERT; }
+        }
     }
     return TokenType::IDENTIFIER;
 }

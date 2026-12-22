@@ -69,6 +69,8 @@ f<NodeId> StmtParser.parseStmtLstAtThisLevel() {
             statements.pushBack(this.parseIfStmt());
         } else if t == TokenType::SWITCH {
             statements.pushBack(this.parseSwitchStmt());
+        } else if t == TokenType::STATIC_ASSERT {
+            statements.pushBack(this.parseStaticAssertStmt());
         } else if t == TokenType::ASSERT {
             statements.pushBack(this.parseAssertStmt());
         } else if t == TokenType::UNSAFE {
@@ -424,6 +426,30 @@ f<NodeId> StmtParser.parseFallthroughStmt() {
     node.header.id = this.state.store.reserveNode();
     this.state.expect(TokenType::FALLTHROUGH);
     return this.state.store.addFallthroughStmt(node, this.state.finishSpan(start));
+}
+
+/**
+ * staticAssertStmt: STATIC_ASSERT LPAREN assignExpr COMMA STRING_LIT RPAREN SEMICOLON
+ * It is a statement and a top level definition.
+ *
+ * @return STATIC_ASSERT_STMT
+ */
+public f<NodeId> StmtParser.parseStaticAssertStmt() {
+    const unsigned int start = this.state.startOffset();
+    StaticAssertStmtNode node;
+    node.header.id = this.state.store.reserveNode();
+    this.state.expect(TokenType::STATIC_ASSERT);
+    this.state.expect(TokenType::LPAREN);
+    node.condition = this.exprs.parseAssignExpr();
+    this.state.expect(TokenType::COMMA);
+    // The message is printed when the condition is false, so it has to be a literal
+    if !this.state.currentTokenIs(TokenType::STRING_LIT) {
+        this.state.expect(TokenType::STRING_LIT);
+    }
+    node.message = this.exprs.parseConstant();
+    this.state.expect(TokenType::RPAREN);
+    this.state.expect(TokenType::SEMICOLON);
+    return this.state.store.addStaticAssertStmt(node, this.state.finishSpan(start));
 }
 
 /**

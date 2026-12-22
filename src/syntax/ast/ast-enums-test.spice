@@ -5,7 +5,7 @@ import "@/syntax/ast/ast-enums";
 
 #[test]
 f<bool> testAstNodeKinds() {
-    assert cast<unsigned int>(AstNodeKind::FUNCTION_DATA_TYPE) == 78u;
+    assert cast<unsigned int>(AstNodeKind::FUNCTION_DATA_TYPE) == 79u;
     assert String(getAstNodeKindName(AstNodeKind::ENTRY)) == "EntryNode";
     assert String(getAstNodeKindName(AstNodeKind::FUNCTION_DATA_TYPE)) == "FunctionDataTypeNode";
     return true;

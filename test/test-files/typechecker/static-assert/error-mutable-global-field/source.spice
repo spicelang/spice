@@ -1,0 +1,14 @@
+int COUNTER = 0;
+
+type Holder struct {
+    const int value = COUNTER
+}
+
+f<bool> read() {
+    Holder holder;
+    return holder.value == 0;
+}
+
+static_assert(read(), "field default");
+
+f<int> main() {}

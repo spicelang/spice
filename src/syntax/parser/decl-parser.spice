@@ -110,6 +110,11 @@ p DeclParser.parseTopLevelDef(Vector<NodeId>& modAttrs, Vector<NodeId>& importDe
         return;
     }
 
+    if this.state.currentTokenIs(TokenType::STATIC_ASSERT) {
+        topLevelDefs.pushBack(this.stmts.parseStaticAssertStmt());
+        return;
+    }
+
     // Look past the attribute and the qualifiers. A result of -1 (an attribute that is not closed) is not checked
     long offset = 0l;
     if this.state.tokenAt(0l) == TokenType::FCT_ATTR_PREAMBLE {

@@ -83,6 +83,7 @@ nav = [
     "language/interfaces.md",
     "language/aliases.md",
     "language/generics.md",
+    "language/compile-time.md",
     "language/threads.md",
     "language/number-formats.md",
     "language/operator-overloading.md",

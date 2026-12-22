@@ -1,0 +1,67 @@
+---
+title: Compile-time Evaluation
+---
+
+The compiler can run code while it compiles. Where a value is needed at compile time, it may call functions, build
+structs and use types of the standard library like `String`.
+
+## Static assertions
+
+A `static_assert` checks a condition at compile time. It takes the condition and a message, which has to be a string
+literal. If the condition is false, the compilation fails with the message.
+
+```spice
+type Header struct {
+    int tag
+    long length
+}
+
+f<int> square(int x) {
+    return x * x;
+}
+
+static_assert(sizeof<Header>() == 16l, "Header must be 16 bytes");
+static_assert(square(4) == 16, "square is broken");
+
+f<int> main() {
+    static_assert(String("hello").getLength() == 5ul, "wrong length");
+}
+```
+
+A `static_assert` can stand outside of functions and in function bodies. It generates no code. It is checked behind a
+`return` as well, but not in a branch that the compiler removes, like the body of an `if false`. In a generic function or a
+method of a generic struct it is checked for every set of types that the program uses:
+
+```spice
+type T dyn;
+
+p store<T>(T value) {
+    static_assert(sizeof<T>() <= 8l, "The value does not fit into a slot");
+}
+
+f<int> main() {
+    store<int>(1);
+}
+```
+
+## What can be evaluated
+
+There is no annotation for functions. A function can be called at compile time if the evaluation of this call does not
+reach an operation that only works at runtime. These are:
+
+- calls of external functions, other than these functions of libc: `malloc`, `realloc`, `free`, `memcpy`, `memmove`,
+  `memcmp`, `strlen` and `strcmp`
+- builtins like `printf`, `syscall` or `asm`, atomic and volatile accesses and threads
+- reads and writes of global variables that are not `const`
+
+The check happens while the code is evaluated, so a `printf` in a branch that is not taken does no harm.
+
+The condition of a `static_assert` cannot read the variables of the function around it.
+
+Undefined behavior, like a division by zero or an access out of bounds, is a compile error. The error message shows the
+chain of calls that led to it.
+
+## Limits
+
+The evaluation of one `static_assert` stops with an error after 10 million steps, at a call depth of 512 or if it
+allocates more than 256 MiB.

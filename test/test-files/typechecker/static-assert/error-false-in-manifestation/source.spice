@@ -1,0 +1,10 @@
+type T dyn;
+
+p check<T>() {
+    static_assert(sizeof<T>() == 1l, "bytes only");
+}
+
+f<int> main() {
+    check<byte>();
+    check<int>();
+}

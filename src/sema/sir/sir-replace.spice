@@ -470,6 +470,13 @@ p replaceAssertChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) 
     }
 }
 
+p replaceStaticAssertChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    StaticAssertNode& node = store.getStaticAssert(id);
+    if node.block == oldChild {
+        node.block = newChild;
+    }
+}
+
 p replaceVtableStoreChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
     VtableStoreNode& node = store.getVtableStore(id);
     if node.target == oldChild {
@@ -562,6 +569,7 @@ public p replaceSirChild(SirStore& store, SirId id, SirId oldChild, SirId newChi
         case SirKind::FALLTHROUGH: { replaceFallthroughChild(store, id, oldChild, newChild); }
         case SirKind::RETURN: { replaceReturnChild(store, id, oldChild, newChild); }
         case SirKind::ASSERT: { replaceAssertChild(store, id, oldChild, newChild); }
+        case SirKind::STATIC_ASSERT: { replaceStaticAssertChild(store, id, oldChild, newChild); }
         case SirKind::VTABLE_STORE: { replaceVtableStoreChild(store, id, oldChild, newChild); }
         case SirKind::ZERO_INIT: { replaceZeroInitChild(store, id, oldChild, newChild); }
         case SirKind::DEFAULT_VALUE_INIT: { replaceDefaultValueInitChild(store, id, oldChild, newChild); }

@@ -1,0 +1,10 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:12:
+Undefined behavior at compile time: A division by zero
+in constant evaluation of 'divide' called at ./source.spice:6:12
+in constant evaluation of 'outer' called at ./source.spice:9:15
+
+2  return 10 / a;
+          ^^^^^^

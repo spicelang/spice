@@ -182,6 +182,12 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             progress = this.checkUnionManifestationDefaults(def) || progress;
             continue;
         }
+        if kind == AstNodeKind::STATIC_ASSERT_STMT {
+            if first {
+                this.checkStaticAssert(def);
+            }
+            continue;
+        }
         if kind == AstNodeKind::STRUCT_DEF {
             // The manifestations of a generic struct that a body created since the last pass are checked in this one
             StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
@@ -266,6 +272,43 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultConst = defaultConst;
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultGlobal = defaultGlobal;
     }
+}
+
+/**
+ * A `static_assert` outside of a function: its condition is checked like a default value, in a body of its own, which only the compile-time evaluation runs
+ *
+ * @param def The `STATIC_ASSERT_STMT` node
+ */
+p BodyChecker.checkStaticAssert(NodeId def) {
+    SirBody checked;
+    SemaCallTargets targets = SemaCallTargets(this.sema);
+    ICallTargets* targetsPtr = &targets;
+    TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    resolver.setInstantiator(instantiatorPtr);
+    resolver.setRuntimeHooks(this.runtimeHooks);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
+    IGenericHooks* functionsPtr = &functions;
+    this.calls.matcher.setHooks(functionsPtr);
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IRelationsEnv* envPtr = &env;
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+        &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
+    IExprChecker* exprsPtr = &exprs;
+    ctx.exprs = exprsPtr;
+    ctx.isStdFile = this.isStdFile;
+    ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    StmtChecker stmts = StmtChecker(&ctx);
+    checked.root = stmts.checkStaticAssertStmt(def);
+    checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.incomplete || ctx.errored;
+    checked.temps = ctx.lifetime.getTemps();
+    checked.cleanups = ctx.cleanups;
+    checked.locals = ctx.exportLocals();
+    this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
+    this.bodies.add(checked);
 }
 
 /**

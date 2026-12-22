@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:3:19:
+Expression is not constant: The condition reads a variable
+
+3  static_assert(x == 1, "x");
+                 ^
