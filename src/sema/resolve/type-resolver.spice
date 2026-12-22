@@ -386,9 +386,8 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
     }
     this.sema.analysis.markDeclUsed(entry.decl);
     if isNodeId(this.sema.decls.getGlobal(entry.decl).computedValue) {
-        // Computed values exist once the bodies are checked, which is behind the declarations
-        if this.sema.globals == nil<IGlobalEvaluation*> {
-            this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The size of an array in a declaration cannot be computed yet"));
+        const DeclId global = entry.decl;
+        if !this.canEvaluate(this.sema.decls.get(global).module, this.sema.decls.getGlobal(global).computedValue, span) {
             return false;
         }
         this.sema.globals.requireGlobal(entry.decl, span);
@@ -411,8 +410,7 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
  */
 f<bool> TypeResolver.evaluateArraySize(NodeId sizeExpr, unsigned int& size) {
     const Span span = this.getSpan(sizeExpr);
-    if this.sema.globals == nil<IGlobalEvaluation*> {
-        this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The size of an array in a declaration cannot be computed yet"));
+    if !this.canEvaluate(this.module, sizeExpr, span) {
         return false;
     }
     QualType valueType;
@@ -426,6 +424,16 @@ f<bool> TypeResolver.evaluateArraySize(NodeId sizeExpr, unsigned int& size) {
         return false;
     }
     return this.checkArraySize(value, span, size);
+}
+
+// The bodies are checked behind the declarations, so a declaration can only evaluate what needs none of them
+f<bool> TypeResolver.canEvaluate(ModuleId module, NodeId expr, const Span& span) {
+    if this.sema.globals != nil<IGlobalEvaluation*> && (!this.preparing || this.sema.globals.isDeclarationConstant(module, expr)) {
+        return true;
+    }
+    this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span,
+        String("The size of an array in a declaration can only use literals, operators and constants that are declared before it and need no function call"));
+    return false;
 }
 
 // A size of zero or less is no size

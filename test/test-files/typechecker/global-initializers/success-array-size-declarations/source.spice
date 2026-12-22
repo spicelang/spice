@@ -1,0 +1,39 @@
+// The size of an array in a declaration can use literals, operators and constants, which are evaluated while the declarations are prepared
+import "./lib";
+
+type Color enum { RED, GREEN, BLUE }
+
+const int BASE = 4;
+const int DOUBLED = BASE * 2;
+const int QUAD = DOUBLED * 2;
+const bool BIG = true;
+
+type T dyn;
+
+type S<T> struct {
+    T[BASE * 2] items
+    int[DOUBLED] computed
+    int[cast<int>(Color::BLUE) + 1] colors
+    int[BIG ? 3 : 1] chosen
+}
+
+
+p fill(int[BASE + 1]& values) {
+    for int i = 0; i < len(values); i++ {
+        values[i] = i;
+    }
+}
+
+
+f<int[BASE / 2]*> none() {
+    return nil<int[BASE / 2]*>;
+}
+
+f<int> main() {
+    S<int> s;
+    Buffer buffer;
+    int[5] values;
+    fill(values);
+    printf("%d %d %d %d\n", len(s.items), len(s.computed), len(s.colors), len(s.chosen));
+    printf("%d %d %ld\n", len(buffer.data), values[4], sizeof<S<long>>());
+}

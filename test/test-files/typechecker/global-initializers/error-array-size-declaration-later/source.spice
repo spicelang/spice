@@ -1,0 +1,7 @@
+type S struct {
+    int[LATER * 2] values
+}
+
+const int LATER = 2;
+
+f<int> main() {}

@@ -1,0 +1,7 @@
+const int ZERO = 0;
+
+type S struct {
+    int[ZERO * 4] values
+}
+
+f<int> main() {}

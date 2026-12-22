@@ -25,7 +25,7 @@
       they point to are done. Computed `string` and pointer globals that are no part of an array or a struct are open, and so
       are unions and function values
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels). `case` labels and array
-      sizes in function bodies are done, array sizes in declarations are open
+      sizes in function bodies are done. Sizes in declarations can use operators and constants, calls in them are open
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
 
 ## Motivation
@@ -259,6 +259,10 @@ allowed and gets its initial value from the image.
 The array size is the hard case, because the `TypeResolver` runs before the bodies exist. Phase 4 resolves an array size
 that is not a literal lazily: the type gets a pending size, and the first use that needs the layout (or the end of the
 declaration phase) forces the evaluation through `BodyQuery`. The rules for cycles are the same as above.
+
+Pending sizes are not implemented: the interned types, the signatures and the layouts would all have to be patched.
+Instead, a size in a declaration is evaluated while the declaration is prepared, and is limited to expressions that need
+no function body: literals, operators, casts, enum items and constants that are declared before and are made of the same.
 
 ### `static_assert`
 

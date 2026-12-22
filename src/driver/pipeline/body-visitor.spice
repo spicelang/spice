@@ -27,6 +27,7 @@ import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
 
 /**
  * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
@@ -128,6 +129,13 @@ public p BodyVisitor.prepareDefaults(TypeId aggregate) {
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
     bodyChecker.prepareFieldDefaults(decl);
     this.hardError = this.hardError || bodyChecker.hardErrorReported;
+}
+
+/**
+ * @return The nodes of the module
+ */
+public f<const AstStore*> BodyVisitor.getStore(ModuleId module) {
+    return &this.loader.syntax.get(module.index).store;
 }
 
 /**
