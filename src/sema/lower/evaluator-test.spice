@@ -67,7 +67,7 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
     RunHost runHost = RunHost(&run);
     IBodyHost* host = &runHost;
     BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
-    BodyQueryCallees callees = BodyQueryCallees(&query, &run.bodies, &run.sema);
+    BodyQueryCallees callees = BodyQueryCallees(&query, &run.bodies, &run.sema, &run.interner);
     TestLayout layout;
     EvalEnv env;
     env.types = &run.sema.types;
@@ -850,5 +850,52 @@ f<bool> testEvaluatorMovesHeapFieldsOfImplicitMoveConstructors() {
     // The pointer is taken over and the source is nil, so the destructors free the memory once
     assert value.asInt() == 7000 + 100 + 3;
     assert liveBytes == 0ul;
+    return true;
+}
+
+const string EXTERNS = "ext f<heap byte*> malloc(unsigned long);\next f<heap byte*> realloc(heap byte*, unsigned long);\next p free(heap byte*);\next f<byte*> memcpy(byte*, byte*, unsigned long);\next f<byte*> memmove(byte*, byte*, unsigned long);\next f<int> memcmp(byte*, byte*, unsigned long);\next f<unsigned long> strlen(string);\next f<int> strcmp(string, string);\n\n";
+
+#[test]
+f<bool> testEvaluatorCallsMemoryIntrinsics() {
+    const String source = String(EXTERNS) + "f<int> run() {\n    unsafe {\n        heap byte* data = malloc(4ul);\n        data[0] = cast<byte>(1);\n        data[1] = cast<byte>(2);\n        data = realloc(data, 8ul);\n        memmove(&data[1], &data[0], 2ul);\n        memcpy(&data[4], &data[0], 3ul);\n        const int same = memcmp(&data[4], &data[0], 3ul) == 0 ? 100 : 0;\n        const int less = memcmp(&data[0], &data[1], 2ul) < 0 ? 1000 : 0;\n        const int result = less + same + cast<int>(data[2]) * 10 + cast<int>(data[5]);\n        free(data);\n        data = nil<heap byte*>;\n        return result;\n    }\n}\n";
+    ConstValue value;
+    unsigned long liveBytes = 1ul;
+    String detail;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert value.asInt() == 1121;
+    assert liveBytes == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsStringIntrinsics() {
+    const String source = String(EXTERNS) + "f<int> run() {\n    const int order = strcmp(\"abc\", \"abd\") < 0 ? 100 : 0;\n    const int equal = strcmp(\"ab\", \"ab\") == 0 ? 1000 : 0;\n    return equal + order + cast<int>(strlen(\"hello\"));\n}\n";
+    ConstValue value;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 1105;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReportsUndefinedBehaviorOfIntrinsics() {
+    const string[3] bodies = [
+        "        heap byte* data = malloc(4ul);\n        data[0] = cast<byte>(0);\n        memcpy(&data[0], &data[0], 1ul);\n",
+        "        heap byte* data = malloc(4ul);\n        free(data);\n        free(data);\n        data = nil<heap byte*>;\n",
+        "        heap byte* data = malloc(4ul);\n        data = realloc(data, 0ul);\n"
+    ];
+    for unsigned long i = 0ul; i < 3ul; i++ {
+        const String source = String(EXTERNS) + "f<int> run() {\n    unsafe {\n" + bodies[i] + "    }\n    return 0;\n}\n";
+        ConstValue value;
+        assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value) == EvalStatus::UNDEFINED_BEHAVIOR;
+    }
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorPassesSizedArraysToIntrinsics() {
+    const string source = "ext f<int> memcmp(byte[], byte[], unsigned long);\n\nf<int> run() {\n    byte[2] lhs = [cast<byte>(1), cast<byte>(2)];\n    byte[2] rhs = [cast<byte>(1), cast<byte>(3)];\n    return memcmp(lhs, rhs, 2ul) < 0 ? 1 : 0;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 1;
     return true;
 }

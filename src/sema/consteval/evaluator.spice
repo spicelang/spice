@@ -9,6 +9,7 @@ import "@/base/id-vec";
 import "@/sema/consteval/const-fold";
 import "@/sema/consteval/const-memory";
 import "@/sema/consteval/fold-types";
+import "@/sema/consteval/intrinsics";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
@@ -88,6 +89,13 @@ public type ICalleeBodies interface {
      * @return Whether the declaration has one instance
      */
     public f<bool> resolveFunction(DeclId decl, FunctionInstanceId& instance);
+
+    /**
+     * @param decl The declaration that a call without an instance calls
+     * @param symbol Receives the name of the external function in the linked program
+     * @return Whether the declaration is an external function
+     */
+    public f<bool> getExtSymbol(DeclId decl, String& symbol);
 }
 
 /**
@@ -235,6 +243,9 @@ f<bool> Evaluator.failMemory(MemResult outcome, const Span& span) {
         case MemResult::USE_AFTER_FREE: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An access to memory after the end of its lifetime"), span); }
         case MemResult::NULL_DEREF: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A dereference of a null pointer"), span); }
         case MemResult::READ_ONLY: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A write to read-only memory"), span); }
+        case MemResult::INVALID_FREE: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A free of memory that is not owned"), span); }
+        case MemResult::OVERLAP: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A memcpy between overlapping ranges"), span); }
+        case MemResult::ZERO_REALLOC: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A realloc to the size 0"), span); }
         default: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An access outside of an allocation"), span); }
     }
 }
@@ -297,16 +308,6 @@ f<bool> Evaluator.checkPointerSize(const Span& span) {
 const unsigned long FN_VALUE_SIZE = 16ul;
 const unsigned long FN_KIND_INSTANCE = 1ul;
 const unsigned long FN_KIND_LAMBDA = 2ul;
-
-// The allocation is the upper half of the value, the offset the lower one. The null pointer is 0
-f<long> encodePointer(const ConstPointer& pointer) {
-    return cast<long>((cast<unsigned long>(pointer.allocation) << 32ul) | pointer.offset);
-}
-
-f<ConstPointer> decodePointer(long bits) {
-    const unsigned long raw = cast<unsigned long>(bits);
-    return ConstPointer(cast<unsigned int>(raw >> 32ul), raw & 4294967295ul);
-}
 
 // The bytes that a pointer moves by are an offset that has to stay in the 32 bits that the encoding holds
 f<bool> Evaluator.movePointer(const ConstPointer& pointer, long bytes, const Span& span, ConstPointer& moved) {
@@ -1142,7 +1143,7 @@ f<bool> Evaluator.evalCall(Frame& frame, SirId id, ConstValue& out) {
     const CallNode& node = frame.body.store.getCall(id);
     // A call of an external function has no instance
     if !isFunctionInstanceId(node.callee) {
-        return this.unsupported(SirKind::CALL, node.header.span);
+        return this.evalExtCall(frame, node, out);
     }
     const FunctionInstance& callee = this.env.functions.get(node.callee);
     // The value of a call that returns an aggregate has no scalar: it is built in memory, and discarded here
@@ -1358,7 +1359,7 @@ f<bool> Evaluator.evalCallInto(Frame& frame, SirId id, const ConstPointer& dest)
 f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest, ConstValue& out) {
     const CallNode& node = frame.body.store.getCall(id);
     if !isFunctionInstanceId(node.callee) {
-        return this.unsupported(SirKind::CALL, node.header.span);
+        return this.evalExtCall(frame, node, out);
     }
     // The receiver of a method call is the object: a variable, a field, an element, or a pointer or a reference to one
     ConstPointer receiver;
@@ -1373,6 +1374,55 @@ f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest,
     ok = ok && this.call(node.callee, args, dest, out, node.header.span, receiver);
     this.releaseAll(args);
     return ok;
+}
+
+// Only the external functions that the interpreter implements itself can be called, see `IntrinsicKind`
+f<bool> Evaluator.evalExtCall(Frame& frame, const CallNode& node, ConstValue& out) {
+    String symbol;
+    if !this.env.bodies.getExtSymbol(node.calleeDecl, symbol) {
+        return this.unsupported(SirKind::CALL, node.header.span);
+    }
+    const IntrinsicKind intrinsic = findIntrinsic(symbol);
+    if intrinsic == IntrinsicKind::NONE || node.args.count != getIntrinsicArity(intrinsic) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The external function '") + symbol + String("' cannot be called at compile time"), node.header.span);
+    }
+    if !this.checkPointerSize(node.header.span) {
+        return false;
+    }
+    Vector<unsigned long> args;
+    for unsigned int i = 0u; i < node.args.count; i++ {
+        const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(node.args, i));
+        ConstValue value;
+        if arg.passing != ArgPassing::BY_VALUE {
+            return this.unsupported(SirKind::ARG, arg.header.span);
+        }
+        // A sized array that is passed for an array of an unknown size is passed by its address
+        const QualType argType = this.valueTypeOf(this.typeOf(frame, arg.expr));
+        if getKind(*this.env.types, argType.id) == TypeKind::ARRAY && this.isAggregateType(argType) {
+            ConstPointer array;
+            if !this.evalPlace(frame, arg.expr, array) {
+                return false;
+            }
+            args.pushBack(cast<unsigned long>(encodePointer(array)));
+            continue;
+        }
+        if !this.evalExpr(frame, arg.expr, value) {
+            return false;
+        }
+        args.pushBack(cast<unsigned long>(value.bits));
+    }
+    unsigned long bits = 0ul;
+    const MemResult status = runIntrinsic(this.memory, intrinsic, args, bits);
+    if status != MemResult::OK {
+        return this.failMemory(status, node.header.span);
+    }
+    out = ConstValue();
+    switch intrinsic {
+        case IntrinsicKind::FREE: {} // No result
+        case IntrinsicKind::MEMCMP, IntrinsicKind::STRCMP, IntrinsicKind::STRLEN: { out = ConstValue(getFoldType(*this.env.types, node.header.valueType).kind, cast<long>(bits)); }
+        default: { out = ConstValue(ConstKind::LONG, cast<long>(bits)); } // A pointer
+    }
+    return true;
 }
 
 // The arguments are built in memory of the caller, which the callee copies into its parameters. A reference parameter gets the address of its argument
