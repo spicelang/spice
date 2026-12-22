@@ -28,7 +28,8 @@ f<int> main() {
 }
 ```
 
-A `static_assert` can stand outside of functions and in function bodies. It generates no code. In a generic function or a
+A `static_assert` can stand outside of functions and in function bodies. It generates no code. It is checked behind a
+`return` as well, but not in a branch that the compiler removes, like the body of an `if false`. In a generic function or a
 method of a generic struct it is checked for every set of types that the program uses:
 
 ```spice
@@ -48,7 +49,8 @@ f<int> main() {
 There is no annotation for functions. A function can be called at compile time if the evaluation of this call does not
 reach an operation that only works at runtime. These are:
 
-- calls of external functions, other than the memory and string functions of libc (`malloc`, `memcpy`, `strlen`, ...)
+- calls of external functions, other than these functions of libc: `malloc`, `realloc`, `free`, `memcpy`, `memmove`,
+  `memcmp`, `strlen` and `strcmp`
 - builtins like `printf`, `syscall` or `asm`, atomic and volatile accesses and threads
 - reads and writes of global variables that are not `const`
 

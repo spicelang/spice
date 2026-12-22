@@ -121,12 +121,6 @@ INVALID_TEMPLATE_TYPES = Invalid template types
 EXPECTED_TYPE = Expected type
 UNSAFE_OPERATION_IN_SAFE_CONTEXT = Unsafe operation in safe context
 ASSERTION_CONDITION_BOOL = Assertion condition must be bool
-STATIC_ASSERT_FAILED = Static assertion failed
-COMPTIME_NOT_CONSTANT = Expression is not constant
-COMPTIME_UNSUPPORTED = Not supported at compile time
-COMPTIME_UB = Undefined behavior at compile time
-COMPTIME_LIMIT = Limit of the compile-time evaluation exceeded
-COMPTIME_CYCLE = Cycle in the compile-time evaluation
 ARRAY_INDEX_OUT_OF_BOUNDS = Array index out of bounds
 EXPECTED_CONST_VARIABLE = Expected const variable
 DIVISION_BY_ZERO = Division by zero
@@ -166,6 +160,12 @@ FIELD_NOT_CONSTRUCTED = Struct field not constructed
 HEAP_MOVE_FROM_GLOBAL = Move of a heap pointer out of a global variable
 SWITCH_CASE_DUPLICATE = Duplicate case constant in switch statement
 TEST_ONLY_FUNCTION_CALLED = Test-only function called outside of tests
+STATIC_ASSERT_FAILED = Static assertion failed
+COMPTIME_NOT_CONSTANT = Expression is not constant
+COMPTIME_UNSUPPORTED = Not supported at compile time
+COMPTIME_UB = Undefined behavior at compile time
+COMPTIME_LIMIT = Limit of the compile-time evaluation exceeded
+COMPTIME_CYCLE = Cycle in the compile-time evaluation
 
 [Compiler]
 enum = CompilerErrorType

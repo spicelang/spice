@@ -1,0 +1,4 @@
+f<int> main() {
+    return 0;
+    static_assert(false, "behind a return");
+}

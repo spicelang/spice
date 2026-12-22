@@ -146,12 +146,6 @@ public type SemanticErrorType enum {
     EXPECTED_TYPE,
     UNSAFE_OPERATION_IN_SAFE_CONTEXT,
     ASSERTION_CONDITION_BOOL,
-    STATIC_ASSERT_FAILED,
-    COMPTIME_NOT_CONSTANT,
-    COMPTIME_UNSUPPORTED,
-    COMPTIME_UB,
-    COMPTIME_LIMIT,
-    COMPTIME_CYCLE,
     ARRAY_INDEX_OUT_OF_BOUNDS,
     EXPECTED_CONST_VARIABLE,
     DIVISION_BY_ZERO,
@@ -190,7 +184,13 @@ public type SemanticErrorType enum {
     FIELD_NOT_CONSTRUCTED,
     HEAP_MOVE_FROM_GLOBAL,
     SWITCH_CASE_DUPLICATE,
-    TEST_ONLY_FUNCTION_CALLED
+    TEST_ONLY_FUNCTION_CALLED,
+    STATIC_ASSERT_FAILED,
+    COMPTIME_NOT_CONSTANT,
+    COMPTIME_UNSUPPORTED,
+    COMPTIME_UB,
+    COMPTIME_LIMIT,
+    COMPTIME_CYCLE
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -293,12 +293,6 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::EXPECTED_TYPE: { return "Expected type"; }
         case SemanticErrorType::UNSAFE_OPERATION_IN_SAFE_CONTEXT: { return "Unsafe operation in safe context"; }
         case SemanticErrorType::ASSERTION_CONDITION_BOOL: { return "Assertion condition must be bool"; }
-        case SemanticErrorType::STATIC_ASSERT_FAILED: { return "Static assertion failed"; }
-        case SemanticErrorType::COMPTIME_NOT_CONSTANT: { return "Expression is not constant"; }
-        case SemanticErrorType::COMPTIME_UNSUPPORTED: { return "Not supported at compile time"; }
-        case SemanticErrorType::COMPTIME_UB: { return "Undefined behavior at compile time"; }
-        case SemanticErrorType::COMPTIME_LIMIT: { return "Limit of the compile-time evaluation exceeded"; }
-        case SemanticErrorType::COMPTIME_CYCLE: { return "Cycle in the compile-time evaluation"; }
         case SemanticErrorType::ARRAY_INDEX_OUT_OF_BOUNDS: { return "Array index out of bounds"; }
         case SemanticErrorType::EXPECTED_CONST_VARIABLE: { return "Expected const variable"; }
         case SemanticErrorType::DIVISION_BY_ZERO: { return "Division by zero"; }
@@ -338,6 +332,12 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::HEAP_MOVE_FROM_GLOBAL: { return "Move of a heap pointer out of a global variable"; }
         case SemanticErrorType::SWITCH_CASE_DUPLICATE: { return "Duplicate case constant in switch statement"; }
         case SemanticErrorType::TEST_ONLY_FUNCTION_CALLED: { return "Test-only function called outside of tests"; }
+        case SemanticErrorType::STATIC_ASSERT_FAILED: { return "Static assertion failed"; }
+        case SemanticErrorType::COMPTIME_NOT_CONSTANT: { return "Expression is not constant"; }
+        case SemanticErrorType::COMPTIME_UNSUPPORTED: { return "Not supported at compile time"; }
+        case SemanticErrorType::COMPTIME_UB: { return "Undefined behavior at compile time"; }
+        case SemanticErrorType::COMPTIME_LIMIT: { return "Limit of the compile-time evaluation exceeded"; }
+        case SemanticErrorType::COMPTIME_CYCLE: { return "Cycle in the compile-time evaluation"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

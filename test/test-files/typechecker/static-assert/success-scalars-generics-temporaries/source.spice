@@ -50,6 +50,39 @@ static_assert(assignStructs() == 323ul, "struct assignments");
 static_assert(temporariesInALoop() == 10ul, "temporaries in a loop");
 static_assert([1, 2, 3][1] == 2, "array literal");
 
+type Tracked struct {
+    int* drops
+}
+
+p Tracked.ctor(int* drops) {
+    this.drops = drops;
+}
+
+p Tracked.dtor() {
+    unsafe {
+        (*this.drops)++;
+    }
+}
+
+f<Tracked> track(int* drops) {
+    return Tracked(drops);
+}
+
+f<bool> discardsResults() {
+    int drops = 0;
+    track(&drops);
+    Tracked(&drops);
+    return true;
+}
+
+f<bool> checked() {
+    static_assert(true, "inside of a function that is called");
+    return true;
+}
+
+static_assert(discardsResults(), "discarded results");
+static_assert(checked(), "call of a function with a static_assert");
+
 f<int> sizeOf<T>() {
     static_assert(sizeof<T>() <= 8l, "T is too large");
     return cast<int>(sizeof<T>());

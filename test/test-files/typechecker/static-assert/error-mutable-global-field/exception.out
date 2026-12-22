@@ -1,0 +1,10 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:4:23:
+Not supported at compile time: Access to a global variable that is not const
+in constant evaluation of 'ctor' called at ./source.spice:8:5
+in constant evaluation of 'read' called at ./source.spice:12:15
+
+4  const int value = COUNTER
+                     ^^^^^^^

@@ -33,7 +33,7 @@ f<bool> testSemanticErrorTypeCodes() {
         assert len(getSemanticErrorTypePrefix(cast<SemanticErrorType>(i))) > 0l;
     }
     assert String(getSemanticErrorTypePrefix(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION)) == "Referenced undefined function";
-    assert String(getSemanticErrorTypePrefix(SemanticErrorType::TEST_ONLY_FUNCTION_CALLED)) == "Test-only function called outside of tests";
+    assert String(getSemanticErrorTypePrefix(SemanticErrorType::COMPTIME_CYCLE)) == "Cycle in the compile-time evaluation";
     return true;
 }
 

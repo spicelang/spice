@@ -506,7 +506,12 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
         case SirKind::STRING_LIT: { return this.evalStringLit(frame, id, out); }
         case SirKind::NEW_CALL: { return this.evalNewCall(frame, id, out); }
         case SirKind::CTOR_CALL: {
-            // A call of a constructor on an object that exists: `this.ctor(1)`
+            // A call of a constructor on an object that exists, `this.ctor(1)`, or one whose new object is discarded
+            if !isSirId(store.getCtorCall(id).targetPlace) {
+                ConstPointer discarded;
+                out = ConstValue();
+                return this.materialize(frame, id, discarded);
+            }
             return this.evalCtorCall(frame, id, ConstPointer());
         }
         case SirKind::OP_OVERLOAD_CALL: { return this.evalOverloadValue(frame, id, out); }
@@ -1467,7 +1472,7 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
     if this.env.resolved == nil<ResolvedTables*> {
         return this.unsupported(SirKind::GLOBAL_REF, span);
     }
-    if this.constantContext && !valueType.quals.isConst() {
+    if this.constantContext && !this.env.decls.getGlobal(global).isConst {
         return this.fail(EvalStatus::UNSUPPORTED, String("Access to a global variable that is not const"), span);
     }
     if this.globals.contains(global.index) {
@@ -2055,6 +2060,7 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
         return false;
     }
     switch store.getKind(id) {
+        case SirKind::STATIC_ASSERT: { return true; } // Evaluated on its own
         case SirKind::BLOCK: {
             const BlockNode& node = store.getBlock(id);
             for unsigned int i = 0u; i < node.statements.count; i++ {

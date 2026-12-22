@@ -139,7 +139,8 @@ public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe, const Vecto
         if !isNodeId(stmt) {
             continue;
         }
-        if unreachable {
+        // A static_assert holds or not wherever it stands
+        if unreachable && this.ctx.ast.getKind(stmt) != AstNodeKind::STATIC_ASSERT_STMT {
             this.ctx.addWarning(CompilerWarningType::UNREACHABLE_CODE, stmt, String("This statement is unreachable"));
             continue;
         }
