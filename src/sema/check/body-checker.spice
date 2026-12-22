@@ -616,8 +616,8 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     ctx.prepareSpan = ctx.getSpan(fieldNode);
     const TypedExpr value = exprs.checkExpr(valueNode);
     if target != nil<SirStore*> {
-        // The expression of a constructor: the temporaries of it would need the cleanups that the drop elaboration plans, which is over by now
-        if !isUnresolvedExpr(this.sema.types, value) && !ctx.unsupported && !ctx.incomplete && !ctx.errored && ctx.lifetime.getTemps().isEmpty() && ctx.cleanups.isEmpty() {
+        // The expression of a constructor
+        if !isUnresolvedExpr(this.sema.types, value) && !ctx.unsupported && !ctx.incomplete && !ctx.errored && this.isEmittableDefault(ctx, value, fieldType) {
             expression = value.node;
         }
     } else if !isUnresolvedExpr(this.sema.types, value) {
@@ -634,6 +634,9 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
             defaultConst = this.consts.add(makeConstString(text));
         } else if store.getKind(value.node) == SirKind::GLOBAL_REF {
             defaultGlobal = store.getGlobalRef(value.node).global;
+        } else if dropsUnfolded && !this.isEmittableDefault(ctx, value, fieldType) {
+            ctx.softError(SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED, fieldNode,
+                String("The default value creates temporaries, which a field default does not support yet. Set the field in a constructor instead"));
         }
     }
     if dropsUnfolded && defaultConst != noConstId() && containsLogicalOp(*this.ast, valueNode) {
@@ -642,6 +645,21 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     this.calls.matcher.setHooks(outerHooks);
     return defaultConst;
+}
+
+// Whether a constructor can evaluate the default value. The drop elaboration is over when the constructors are built, so nothing may need to be destructed. The
+// field takes over the value itself, so the temporary of the value needs no cleanup. A reference field would outlive it
+f<bool> BodyChecker.isEmittableDefault(const FnCheckContext& ctx, const TypedExpr& value, const QualType& fieldType) {
+    if !ctx.cleanups.isEmpty() {
+        return false;
+    }
+    const unsigned long temps = ctx.lifetime.getTemps().getSize();
+    MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
+    // A struct that owns something has to be a new value: a copy of the bytes of an existing one would be destructed twice
+    if is(this.sema.types, fieldType, TypeKind::STRUCT) && value.temp == noTempId() && !isTriviallyDestructible(queries, fieldType) {
+        return false;
+    }
+    return temps == 0ul || (temps == 1ul && value.temp != noTempId() && !is(this.sema.types, fieldType, TypeKind::REF));
 }
 
 // Whether the expression has a `||`, `&&`, `++` or `--` anywhere

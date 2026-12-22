@@ -1304,7 +1304,7 @@ f<bool> Evaluator.evalStructLit(Frame& frame, SirId id, const ConstPointer& dest
     }
     if node.fieldInits.count == 0u {
         const MemResult filled = this.memory.fill(dest, cast<byte>(0), size);
-        return filled == MemResult::OK || this.failMemory(filled, node.header.span);
+        return (filled == MemResult::OK || this.failMemory(filled, node.header.span)) && this.storeDefault(dest, structType, node.header.span);
     }
     for unsigned int i = 0u; i < node.fieldInits.count; i++ {
         const FieldInitNode& fieldInit = frame.body.store.getFieldInit(frame.body.store.getChild(node.fieldInits, i));
@@ -2372,6 +2372,67 @@ f<bool> Evaluator.evalUnionFieldPlace(Frame& frame, SirId id, ConstPointer& out)
         }
     }
     out = base.advance(layout.offsets.get(2ul));
+    return true;
+}
+
+// The default value of a type, like the constant that the code generation makes of it, on memory that is zero already: the folded defaults of the fields of a
+// struct, the default field of a union and an empty string, also inside of structs and arrays
+f<bool> Evaluator.storeDefault(const ConstPointer& place, const QualType& valueType, const Span& span) {
+    const TypeNode node = this.env.types.get(valueType.id); // A copy: the nested defaults can check bodies, which grows the table
+    switch node.kind {
+        case TypeKind::STRING: {
+            ConstValue empty;
+            return this.getStringLiteral(this.env.consts.addString(String()), span, empty) && this.writeScalar(place, valueType, span, empty);
+        }
+        case TypeKind::UNION: { return this.storeUnionDefault(place, valueType, span); }
+        case TypeKind::ARRAY: {
+            if node.arraySize == ARRAY_SIZE_UNKNOWN {
+                return true;
+            }
+            const QualType itemType = QualType(node.inner, valueType.quals);
+            unsigned long itemSize = 0ul;
+            if !this.getSize(itemType, span, itemSize) {
+                return false;
+            }
+            for unsigned long i = 0ul; i < node.arraySize; i++ {
+                if !this.step(span) || !this.storeDefault(place.advance(i * itemSize), itemType, span) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        case TypeKind::STRUCT: {}
+        default: { return true; }
+    }
+    this.env.bodies.prepareDefaults(valueType.id);
+    StructInstanceId instanceId;
+    AggregateLayout layout;
+    if !this.env.instances.findStruct(valueType.id, instanceId) || !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, valueType.id, layout) {
+        return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the struct is unknown"), span);
+    }
+    const StructInstance instance = this.env.instances.structs.get(instanceId);
+    // A vtable pointer has no value at compile time
+    if this.env.shapes.hasVTablePtr(valueType.id) || !instance.interfaceTypes.isEmpty() {
+        return this.unsupported(SirKind::STRUCT_LIT, span);
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        const ConstPointer field = place.advance(layout.offsets.get(i));
+        const QualType fieldType = instance.fieldTypes.get(i);
+        const ConstId defaultConst = instance.getDefaultConst(this.env.decls.getStruct(instance.decl).fields.get(i), i);
+        if defaultConst == noConstId() {
+            if !this.storeDefault(field, fieldType, span) {
+                return false;
+            }
+            continue;
+        }
+        ConstValue value = this.env.consts.get(defaultConst);
+        if value.kind == ConstKind::STRING && !this.getStringLiteral(Id<StringTag>(cast<unsigned int>(value.bits)), span, value) {
+            return false;
+        }
+        if !this.writeScalar(field, fieldType, span, value) {
+            return false;
+        }
+    }
     return true;
 }
 

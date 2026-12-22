@@ -166,6 +166,7 @@ COMPTIME_UNSUPPORTED = Not supported at compile time
 COMPTIME_UB = Undefined behavior at compile time
 COMPTIME_LIMIT = Limit of the compile-time evaluation exceeded
 COMPTIME_CYCLE = Cycle in the compile-time evaluation
+FIELD_DEFAULT_NOT_SUPPORTED = Field default value not supported
 
 [Compiler]
 enum = CompilerErrorType

@@ -1,0 +1,30 @@
+// An empty struct literal applies the default values of the fields at compile time, like at runtime
+type U union {
+    int i = 7
+    long l
+}
+
+type Inner struct {
+    int x = 3
+    string text
+}
+
+type S struct {
+    int plain = 5
+    string greeting = "x"
+    Inner inner
+    Inner[2] items
+    U u
+    string empty
+}
+
+f<int> get() {
+    S s = S{};
+    return s.plain + s.inner.x * 10 + s.items[1].x * 100 + s.u.i * 1000 + cast<int>(s.empty[0]) + cast<int>(s.inner.text[0]) + cast<int>(s.greeting[0]);
+}
+
+const int AT_COMPILE_TIME = get();
+
+f<int> main() {
+    printf("%d %d\n", AT_COMPILE_TIME, get());
+}

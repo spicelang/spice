@@ -47,7 +47,7 @@ public f<string> getParserErrorTypePrefix(const ParserErrorType code) {
     }
 }
 
-// Semantic: 142 code(s)
+// Semantic: 143 code(s)
 public type SemanticErrorType enum {
     REFERENCED_UNDEFINED_FUNCTION,
     REFERENCED_UNDEFINED_VARIABLE,
@@ -190,7 +190,8 @@ public type SemanticErrorType enum {
     COMPTIME_UNSUPPORTED,
     COMPTIME_UB,
     COMPTIME_LIMIT,
-    COMPTIME_CYCLE
+    COMPTIME_CYCLE,
+    FIELD_DEFAULT_NOT_SUPPORTED
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -338,6 +339,7 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::COMPTIME_UB: { return "Undefined behavior at compile time"; }
         case SemanticErrorType::COMPTIME_LIMIT: { return "Limit of the compile-time evaluation exceeded"; }
         case SemanticErrorType::COMPTIME_CYCLE: { return "Cycle in the compile-time evaluation"; }
+        case SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED: { return "Field default value not supported"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

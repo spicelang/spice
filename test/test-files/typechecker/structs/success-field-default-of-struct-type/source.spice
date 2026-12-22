@@ -1,0 +1,19 @@
+// A default value of a field of a struct type replaces the default constructor of that type
+f<String> makeName() {
+    return String("made");
+}
+
+type Holder struct {
+    String direct = String("cfg")
+    String made = makeName()
+    String plain
+}
+
+f<int> main() {
+    for int i = 0; i < 10; i++ {
+        Holder holder;
+        holder.direct += "!";
+    }
+    Holder holder;
+    printf("'%s' '%s' '%s'\n", holder.direct.getRaw(), holder.made.getRaw(), holder.plain.getRaw());
+}
