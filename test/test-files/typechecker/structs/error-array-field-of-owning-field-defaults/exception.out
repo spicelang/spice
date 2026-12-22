@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:6:5:
+Field default value not supported: Array elements cannot run the default values of the fields, because the struct needs a destructor or has its own constructors
+
+6  S[2] items
+   ^^^^^^^^^^

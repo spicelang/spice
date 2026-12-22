@@ -390,6 +390,10 @@ public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structT
     return this.calls.checkDefaultCtor(node, structType, ctor);
 }
 
+public f<bool> ExprChecker.checkElementCtor(NodeId node, const QualType& arrayType, FunctionInstanceId& ctor) {
+    return this.inits.checkElementCtor(node, arrayType, ctor);
+}
+
 public f<bool> ExprChecker.checkImplicitCtor(NodeId node, NodeId valueNode, const QualType& structType, const TypedExpr& value, TypedExpr& constructed) {
     return this.calls.checkImplicitCtor(node, valueNode, structType, value, constructed);
 }

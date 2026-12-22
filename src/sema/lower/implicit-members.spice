@@ -7,6 +7,7 @@ import "std/type/types";
 // Own imports
 import "@/base/interner";
 import "@/sema/collect/sema-context";
+import "@/sema/members/array-construction";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -220,6 +221,20 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
                 out.pushBack(this.exprStmt(this.body.store.addCtorCall(call, fieldType, Span())));
             }
             continue;
+        }
+        if !hasDefault && is(this.sema.types, fieldType, TypeKind::ARRAY) && needsConstruction(*this.sema, fieldType.id, false) {
+            const TypeId elementType = getElementType(this.sema.types, fieldType.id);
+            StructInstanceId elementStruct;
+            if this.sema.instances.findStruct(elementType, elementStruct) {
+                const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(elementStruct)), elementStruct);
+                if isFunctionInstanceId(ctor) {
+                    CtorCallNode call;
+                    call.targetPlace = this.memberPlace(this.thisLocal, member);
+                    call.ctorFn = ctor;
+                    out.pushBack(this.exprStmt(this.body.store.addCtorCall(call, fieldType, Span())));
+                    continue;
+                }
+            }
         }
         if hasDefault {
             DefaultValueInitNode node;

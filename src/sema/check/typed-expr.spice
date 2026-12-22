@@ -237,6 +237,11 @@ public type IExprChecker interface {
     public f<bool> checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor);
 
     /**
+     * @return False after an error, else `ctor` is the constructor of the elements of the array, or none
+     */
+    public f<bool> checkElementCtor(NodeId node, const QualType& arrayType, FunctionInstanceId& ctor);
+
+    /**
      * The implicit construction of the variable of a declaration `T x = value;` by a constructor that is marked with `core.compiler.implicitCtor`
      *
      * @param node The declaration
