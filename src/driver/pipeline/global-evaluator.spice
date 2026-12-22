@@ -111,10 +111,6 @@ public f<bool> GlobalEvaluator.evaluateConstant(ModuleId module, NodeId node, Qu
         return false;
     }
     const Span span = this.bodies.get(bodyId).store.getBlock(this.bodies.get(bodyId).root).header.span;
-    if !isScalarResultKind(getKind(this.sema.types, valueType.id)) && getKind(this.sema.types, valueType.id) != TypeKind::ENUM {
-        this.report(SemanticErrorType::CASE_CONSTANT_INVALID_TYPE, span, String("Case constants must be of type int, short, long, byte, char, bool or enum"));
-        return false;
-    }
     Vector<ConstValue> image;
     Vector<ImageBlob> blobs;
     return this.run(bodyId, valueType, span, value, image, blobs);

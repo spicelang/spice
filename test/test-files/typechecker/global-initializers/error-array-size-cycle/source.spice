@@ -1,0 +1,8 @@
+f<int> size() {
+    int[size()] x;
+    return 1;
+}
+
+f<int> main() {
+    size();
+}

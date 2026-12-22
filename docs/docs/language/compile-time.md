@@ -139,6 +139,27 @@ f<int> main() {
 
 Such a label cannot read the variables of the function around it, and it cannot use its generic types.
 
+## Array sizes
+
+Inside of a function body, the size of an array can be any expression of type `int`, which is evaluated at compile time.
+
+```spice
+f<int> square(int x) {
+    return x * x;
+}
+
+f<int> main() {
+    int[square(3)] values;
+    printf("%d", len(values));
+}
+```
+
+In the declaration of a struct field, a parameter, a return type or a global variable, the size has to be a literal or the
+name of a constant with a literal value.
+
+Inside of template arguments, not every expression is accepted yet. `Vector<int[BASE * 2]>` works, but
+`Vector<int[BASE + 1]>` and `Vector<int[cast<int>(2)]>` are parser errors. Put such a size into a constant first.
+
 ## What can be evaluated
 
 There is no annotation for functions. A function can be called at compile time if the evaluation of this call does not

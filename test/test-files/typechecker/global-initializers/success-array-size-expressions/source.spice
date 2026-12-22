@@ -1,0 +1,40 @@
+// The size of an array in a function body can be any expression, which is evaluated at compile time
+import "std/iterator/array-iterator";
+
+const int BASE = 4;
+
+f<int> square(int x) {
+    return x * x;
+}
+
+f<int> twice() {
+    return BASE * 2;
+}
+
+const int COMPUTED = square(3);
+
+f<int> total() {
+    int[square(2)] values;
+    for int i = 0; i < len(values); i++ {
+        values[i] = i + 1;
+    }
+    int sum = 0;
+    foreach int v : values {
+        sum += v;
+    }
+    return sum;
+}
+
+const int TOTAL = total();
+
+f<int> main() {
+    int[square(3)] a;
+    int[BASE * 2 + 1] b;
+    int[COMPUTED] c;
+    int[twice()][BASE] d;
+    int[cast<int>(sizeof<long>())] e;
+    int[(BASE)] g;
+    int[BASE > 2 ? 3 : 5] i = [1, 2, 3];
+    printf("%d %d %d %d %d %d %d %d\n", len(a), len(b), len(c), len(d), len(d[0]), len(e), len(g), len(i));
+    printf("%ld %ld %d\n", sizeof<int[square(3)]>(), sizeof<int[COMPUTED]>(), TOTAL);
+}

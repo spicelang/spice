@@ -123,13 +123,15 @@ public type TypeModifier struct {
     public bool hasSize
     public unsigned int hardcodedSize
     public Symbol sizeVarName
+    public bool hasSizeExpr
 }
 
-public p TypeModifier.ctor(TypeModifierType kind, bool hasSize, unsigned int hardcodedSize, Symbol sizeVarName) {
+public p TypeModifier.ctor(TypeModifierType kind, bool hasSize, unsigned int hardcodedSize, Symbol sizeVarName, bool hasSizeExpr) {
     this.kind = kind;
     this.hasSize = hasSize;
     this.hardcodedSize = hardcodedSize;
     this.sizeVarName = sizeVarName;
+    this.hasSizeExpr = hasSizeExpr;
 }
 
 /**

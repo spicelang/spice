@@ -12,9 +12,11 @@ import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/modules/runtime/runtime-catalog";
 import "@/sema/collect/sema-context";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/resolved";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
@@ -305,6 +307,7 @@ public f<QualType> TypeResolver.resolveDataType(NodeId dataType) {
         return qualType;
     }
 
+    unsigned int nextSizeExpr = 0u;
     for unsigned int i = 0u; i < node.tmQueue.size(); i++ {
         const TypeModifier modifier = node.tmQueue.get(i);
         // Only the outermost array can have an unknown size
@@ -325,7 +328,12 @@ public f<QualType> TypeResolver.resolveDataType(NodeId dataType) {
             }
             case TypeModifierType::TYPE_ARRAY: {
                 unsigned int size = modifier.hardcodedSize;
-                if modifier.sizeVarName != noSymbol() {
+                if modifier.hasSizeExpr {
+                    const NodeId sizeExpr = this.store.getChild(node.sizeExprs, nextSizeExpr++);
+                    if !this.evaluateArraySize(sizeExpr, size) {
+                        return this.getUnresolved();
+                    }
+                } else if modifier.sizeVarName != noSymbol() {
                     if !this.readArraySizeOfGlobal(modifier.sizeVarName, span, size) {
                         return this.getUnresolved();
                     }
@@ -376,12 +384,58 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
         this.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span, String("Expected variable of type int"));
         return false;
     }
-    // The size is read before the bodies are checked, so there is no value of a computed initializer yet
+    this.sema.analysis.markDeclUsed(entry.decl);
     if isNodeId(this.sema.decls.getGlobal(entry.decl).computedValue) {
-        this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The size of an array cannot be a global variable with a computed value yet"));
-        return false;
+        // Computed values exist once the bodies are checked, which is behind the declarations
+        if this.sema.globals == nil<IGlobalEvaluation*> {
+            this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The size of an array in a declaration cannot be computed yet"));
+            return false;
+        }
+        this.sema.globals.requireGlobal(entry.decl, span);
+        if !this.sema.resolved.hasGlobalInit(entry.decl) {
+            this.errorReported = true;
+            return false;
+        }
+        return this.checkArraySize(this.sema.resolved.getGlobalInit(entry.decl).value, span, size);
     }
     size = this.readIntConstant(this.sema.decls.getGlobal(entry.decl).value);
+    return true;
+}
+
+/**
+ * Evaluate the expression that gives the size of an array (`int[square(3)]`)
+ *
+ * @param sizeExpr The expression
+ * @param size Receives the size
+ * @return Whether there is a size. If not, an error was reported
+ */
+f<bool> TypeResolver.evaluateArraySize(NodeId sizeExpr, unsigned int& size) {
+    const Span span = this.getSpan(sizeExpr);
+    if this.sema.globals == nil<IGlobalEvaluation*> {
+        this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The size of an array in a declaration cannot be computed yet"));
+        return false;
+    }
+    QualType valueType;
+    ConstValue value;
+    if !this.sema.globals.evaluateConstant(this.module, sizeExpr, valueType, value) {
+        this.errorReported = true;
+        return false;
+    }
+    if !is(this.sema.types, valueType, TypeKind::INT) {
+        this.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span, String("Expected a size of type int"));
+        return false;
+    }
+    return this.checkArraySize(value, span, size);
+}
+
+// A size of zero or less is no size
+f<bool> TypeResolver.checkArraySize(const ConstValue& value, const Span& span, unsigned int& size) {
+    const int count = cast<int>(value.asLong());
+    if count <= 0 {
+        this.softError(SemanticErrorType::ARRAY_SIZE_INVALID, span, String("The size of an array must be > 0 and explicitly stated"));
+        return false;
+    }
+    size = cast<unsigned int>(count);
     return true;
 }
 

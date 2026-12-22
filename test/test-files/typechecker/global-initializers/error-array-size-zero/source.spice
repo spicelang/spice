@@ -1,0 +1,7 @@
+f<int> zero() {
+    return 0;
+}
+
+f<int> main() {
+    int[zero() - 1] x;
+}

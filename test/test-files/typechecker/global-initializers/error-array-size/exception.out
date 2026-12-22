@@ -2,7 +2,7 @@
 Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
 
 [Error|Semantic] ./source.spice:4:5:
-Not supported at compile time: The size of an array cannot be a global variable with a computed value yet
+Not supported at compile time: The size of an array in a declaration cannot be computed yet
 
-4  int[N] a;
+4  int[N] a
    ^^^^^^
