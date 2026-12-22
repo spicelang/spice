@@ -82,6 +82,30 @@ public f<bool> Lookahead.isLoneConstantAhead() {
 }
 
 /**
+ * @return Whether the next tokens are a case label that is a literal or a name, and the `,` or `:` behind it. Any other label is an expression
+ */
+public f<bool> Lookahead.isPlainCaseLabelAhead() {
+    long offset = 0l;
+    if isConstantStart(this.state.tokenAt(0l)) {
+        offset = 1l;
+    } else if this.isNegativeNumericConstantAhead() {
+        offset = 2l;
+    } else {
+        while this.state.tokenAt(offset) == TokenType::IDENTIFIER || this.state.tokenAt(offset) == TokenType::TYPE_IDENTIFIER {
+            offset++;
+            if this.state.tokenAt(offset) != TokenType::SCOPE_ACCESS {
+                break;
+            }
+            offset++;
+        }
+        if offset == 0l {
+            return false;
+        }
+    }
+    return this.state.tokenAt(offset) == TokenType::COMMA || this.state.tokenAt(offset) == TokenType::COLON;
+}
+
+/**
  * Match a balanced `<` ... `>` group of type tokens. The first token is assumed to be the `<` and is not verified.
  *
  * @param startOffset Offset of the `<`

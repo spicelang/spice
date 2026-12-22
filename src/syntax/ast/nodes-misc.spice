@@ -148,6 +148,7 @@ public p LambdaAttrNode.ctor() {
 public type CaseConstantNode struct {
     public AstHeader header
     public NodeId constant // CONSTANT (optional)
+    public NodeId value // EXPR (optional)
     public Symbol fqIdentifier
     public SmallVec<Symbol> nameFragments
 }
@@ -155,5 +156,6 @@ public type CaseConstantNode struct {
 public p CaseConstantNode.ctor() {
     this.header = AstHeader(AstNodeKind::CASE_CONSTANT);
     this.constant = noNodeId();
+    this.value = noNodeId();
     this.fqIdentifier = noSymbol();
 }

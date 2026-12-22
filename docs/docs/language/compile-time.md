@@ -119,6 +119,26 @@ Such a global has to be `const`, because the memory can neither be freed nor rea
 method without `const` on it is an error. Writing to it in another way, like through a `const String&` parameter, is
 undefined behavior. A result that points to a local variable of the evaluated function, or to freed memory, is an error.
 
+## Case labels
+
+The label of a `case` can be any expression with a value of a type that a `switch` takes. It is evaluated at compile
+time, and two labels with the same value are an error.
+
+```spice
+f<int> square(int x) {
+    return x * x;
+}
+
+f<int> main() {
+    switch 9 {
+        case 1 + 1, square(3): { printf("small"); }
+        default: { printf("other"); }
+    }
+}
+```
+
+Such a label cannot read the variables of the function around it, and it cannot use its generic types.
+
 ## What can be evaluated
 
 There is no annotation for functions. A function can be called at compile time if the evaluation of this call does not

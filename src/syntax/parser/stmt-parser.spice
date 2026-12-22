@@ -356,7 +356,10 @@ f<NodeId> StmtParser.parseCaseConstant() {
     node.header.id = this.state.store.reserveNode();
 
     const TokenType cur = this.state.stream.getToken().tokenType;
-    if cur == TokenType::IDENTIFIER || cur == TokenType::TYPE_IDENTIFIER {
+    // A label that is neither a literal nor a name is evaluated at compile time
+    if !this.lookahead.isPlainCaseLabelAhead() {
+        node.value = this.exprs.parseAssignExpr();
+    } else if cur == TokenType::IDENTIFIER || cur == TokenType::TYPE_IDENTIFIER {
         String fqIdentifier;
         // Optional (IDENTIFIER SCOPE_ACCESS) prefix
         if this.state.currentTokenIs(TokenType::IDENTIFIER) {

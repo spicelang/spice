@@ -1,0 +1,10 @@
+f<int> choose(int v) {
+    switch v {
+        case choose(1): { return 1; }
+        default: { return 0; }
+    }
+}
+
+f<int> main() {
+    choose(1);
+}

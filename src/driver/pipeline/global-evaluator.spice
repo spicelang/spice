@@ -10,6 +10,7 @@ import "@/diag/diagnostic";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/comptime-eval";
 import "@/driver/pipeline/field-default-service";
+import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/evaluator";
 import "@/sema/lower/body-query";
@@ -33,6 +34,7 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/source/span";
+import "@/syntax/ast/ast-node";
 
 /**
  * The values of the global variables with a computed initializer. A global is evaluated when its value is needed first, while the bodies are checked, and at the
@@ -100,6 +102,24 @@ public p GlobalEvaluator.requireGlobal(DeclId global, const Span& span) {
     this.sema.resolved.setComputedGlobalState(global, ok ? ComputedGlobalState::DONE : ComputedGlobalState::FAILED);
 }
 
+/**
+ * @inheritDoc
+ */
+public f<bool> GlobalEvaluator.evaluateConstant(ModuleId module, NodeId node, QualType& valueType, ConstValue& value) {
+    const SirBodyId bodyId = this.visitor.checkConstantExpression(module, node, valueType);
+    if bodyId == noSirBodyId() {
+        return false;
+    }
+    const Span span = this.bodies.get(bodyId).store.getBlock(this.bodies.get(bodyId).root).header.span;
+    if !isScalarResultKind(getKind(this.sema.types, valueType.id)) && getKind(this.sema.types, valueType.id) != TypeKind::ENUM {
+        this.report(SemanticErrorType::CASE_CONSTANT_INVALID_TYPE, span, String("Case constants must be of type int, short, long, byte, char, bool or enum"));
+        return false;
+    }
+    Vector<ConstValue> image;
+    Vector<ImageBlob> blobs;
+    return this.run(bodyId, valueType, span, value, image, blobs);
+}
+
 f<bool> GlobalEvaluator.evaluate(DeclId global) {
     const SirBodyId bodyId = this.visitor.checkGlobalInitializer(global);
     const Span span = this.sema.decls.get(global).span;
@@ -118,6 +138,29 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
         return false;
     }
 
+    Vector<ConstValue> image;
+    Vector<ImageBlob> blobs;
+    ConstValue value;
+    if !this.run(bodyId, globalType, span, value, image, blobs, global) {
+        return false;
+    }
+    // The heap memory becomes a constant, which a global that is not const could free or reallocate
+    if !globalType.quals.isConst() && this.holdsHeapMemory(blobs) {
+        this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("A global variable that is not const cannot point to promoted memory"));
+        return false;
+    }
+    GlobalInit init;
+    init.value = value;
+    init.image = image;
+    init.blobs = blobs;
+    init.span = span;
+    this.sema.resolved.setGlobalInit(global, init);
+    return true;
+}
+
+// Evaluate the checked expression of a constant context, and report why there is no value
+f<bool> GlobalEvaluator.run(SirBodyId bodyId, const QualType& resultType, const Span& span, ConstValue& value, Vector<ConstValue>& image,
+    Vector<ImageBlob>& blobs, DeclId global = noDeclId()) {
     SirBody* body = &this.bodies.get(bodyId);
     elaborateBodyDrops(*this.sema, *body);
     IBodyHost* host = this.visitor;
@@ -130,28 +173,14 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
     ICalleeBodies* calleesPtr = &callees;
     const EvalEnv env = makeEvalEnv(*this.sema, *this.consts, *this.ops, this.layout, shapes, calleesPtr);
     Evaluator evaluator = Evaluator(env, EvalLimits());
-    ConstValue value;
-    Vector<ConstValue> image;
-    Vector<ImageBlob> blobs;
-    const EvalStatus status = evaluator.evaluateInitializer(body, globalType, value, image, blobs);
-    // The heap memory becomes a constant, which a global that is not const could free or reallocate
-    if status == EvalStatus::OK && !globalType.quals.isConst() && this.holdsHeapMemory(blobs) {
-        this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("A global variable that is not const cannot point to promoted memory"));
-        return false;
-    }
+    const EvalStatus status = evaluator.evaluateInitializer(body, resultType, value, image, blobs);
     if status == EvalStatus::OK {
-        GlobalInit init;
-        init.value = value;
-        init.image = image;
-        init.blobs = blobs;
-        init.span = span;
-        this.sema.resolved.setGlobalInit(global, init);
         return true;
     }
     // A callee that has errors, or a global without a value, has been reported
     if status != EvalStatus::ERROR || !this.visitor.hasSoftErrors() {
         // A callee that is being checked needs the value of this global
-        if status == EvalStatus::CYCLE {
+        if status == EvalStatus::CYCLE && isDeclId(global) {
             const String name = String(this.interner.get(this.sema.decls.get(global).name));
             evaluator.detail = "The value of the global variable '" + name + "' depends on itself through a call";
         }
