@@ -13,6 +13,7 @@ import "@/sema/check/interface-conformance";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
+import "@/sema/members/array-construction";
 import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
 import "@/sema/model/analysis";
@@ -316,6 +317,9 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
         if is(this.sema.types, fieldType, TypeKind::REF) && name == this.queries.ctorName && !isCopy {
             continue;
         }
+        if name == this.queries.ctorName && !isCopy && is(this.sema.types, fieldType, TypeKind::ARRAY) && !hasAnyGenericParts(this.sema.types, fieldType) {
+            this.checkElementConstruction(fieldType, node, index);
+        }
         FunctionInstanceId callee = noFunctionInstanceId();
         StructInstanceId fieldStruct;
         if is(this.sema.types, fieldType, TypeKind::STRUCT) && !hasAnyGenericParts(this.sema.types, fieldType) && this.queries.findStructOfType(fieldType, fieldStruct) {
@@ -336,6 +340,22 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
             }
         }
     }
+}
+
+// The constructor of the struct constructs the elements of an array field, if their struct has a default value that is no constant
+p StructChecker.checkElementConstruction(const QualType& fieldType, const StructDefNode& node, unsigned long index) {
+    if !needsConstruction(*this.sema, fieldType.id, true) {
+        return;
+    }
+    FunctionInstanceId ctor = noFunctionInstanceId();
+    if getElementCtor(*this.sema, this.queries, fieldType.id, ctor) {
+        this.sema.analysis.functionState(ctor).used = true;
+        return;
+    }
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED), this.getFieldSpan(node, index),
+        String(ELEMENT_CONSTRUCTION_ERROR));
+    this.sink.report(this.file, diagnostic);
+    this.hardErrorReported = true;
 }
 
 /**

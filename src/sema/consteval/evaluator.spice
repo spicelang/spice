@@ -1755,6 +1755,11 @@ f<bool> Evaluator.evalOverloadValue(Frame& frame, SirId id, ConstValue& out) {
 
 f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest) {
     const CtorCallNode& node = frame.body.store.getCtorCall(id);
+    // The elements of an array field, which the preamble of a constructor constructs
+    if isSirId(node.targetPlace) && this.env.types.get(node.header.valueType.id).kind == TypeKind::ARRAY {
+        ConstPointer array;
+        return this.evalPlace(frame, node.targetPlace, array) && this.constructElements(node.header.valueType, array, node.ctorFn, node.header.span);
+    }
     ConstPointer object = dest;
     if isSirId(node.targetPlace) {
         TypeId objectType = noTypeId();
@@ -2576,6 +2581,11 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
     if !isFunctionInstanceId(node.ctorFn) {
         return this.unsupported(SirKind::DECL, node.header.span);
     }
+    const QualType localType = frame.body.locals.get(node.local.index).valueType;
+    if this.env.types.get(localType.id).kind == TypeKind::ARRAY {
+        return this.declareLocal(frame, node.local, node.header.span) &&
+            this.constructElements(localType, frame.locals.get(node.local.index), node.ctorFn, node.header.span);
+    }
     // The arguments are built before the variable, so they cannot read it
     Vector<ConstPointer> args;
     bool ok = true;
@@ -2597,6 +2607,24 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
         this.callConstructor(node.ctorFn, frame.locals.get(node.local.index), args, node.header.span);
     this.releaseAll(args);
     return ok;
+}
+
+// Construct every element of an array, through all of its dimensions, with the constructor without arguments of their struct
+f<bool> Evaluator.constructElements(const QualType& arrayType, const ConstPointer& array, FunctionInstanceId ctor, const Span& span) {
+    const TypeNode node = this.env.types.get(arrayType.id); // A copy: the constructors can check bodies, which grows the table
+    const QualType itemType = QualType(node.inner, arrayType.quals);
+    const bool isNested = this.env.types.get(node.inner).kind == TypeKind::ARRAY;
+    unsigned long itemSize = 0ul;
+    if !this.getSize(itemType, span, itemSize) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < node.arraySize; i++ {
+        const ConstPointer item = array.advance(i * itemSize);
+        if !this.step(span) || !(isNested ? this.constructElements(itemType, item, ctor, span) : this.callConstructor(ctor, item, Vector<ConstPointer>(), span)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 f<bool> Evaluator.execDecl(Frame& frame, SirId id) {

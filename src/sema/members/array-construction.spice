@@ -1,0 +1,80 @@
+// Std imports
+import "std/data/vector";
+// Own imports
+import "@/sema/collect/sema-context";
+import "@/sema/model/body-ids";
+import "@/sema/model/decls";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/triviality";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The elements of an array of structs are constructed one by one, if the struct has a default value that is no constant. Arrays run no destructors, so only a
+// struct that needs none can be constructed like that
+
+public const string ELEMENT_CONSTRUCTION_ERROR = "Array elements cannot run the default values of the fields, because the struct needs a destructor or has its own constructors";
+
+// The type of the elements of an array of a known size, through all of its dimensions. Any other type is its own element
+public f<TypeId> getElementType(const TypeStore& types, TypeId typeId) {
+    TypeId current = typeId;
+    while types.get(current).kind == TypeKind::ARRAY && types.get(current).arraySize != ARRAY_SIZE_UNKNOWN {
+        current = types.get(current).inner;
+    }
+    return current;
+}
+
+/**
+ * @param type The type of a struct or of an array. Any other type needs no construction
+ * @param prepare Whether the defaults that are not checked yet are checked now. Without it, such a default counts as no constant
+ * @return Whether the struct, or a struct in its fields or elements, has a default value that is no constant
+ */
+public f<bool> needsConstruction(SemaContext& sema, TypeId typeId, bool prepare) {
+    const TypeId structType = getElementType(sema.types, typeId);
+    if sema.types.get(structType).kind != TypeKind::STRUCT {
+        return false;
+    }
+    if prepare && sema.aggregates != nil<IAggregatePreparation*> {
+        sema.aggregates.prepareDefaults(structType);
+    }
+    StructInstanceId id;
+    if !sema.instances.findStruct(structType, id) {
+        return false;
+    }
+    // A copy: the check of the defaults makes instances, which grow the tables
+    const StructInstance instance = sema.instances.structs.get(id);
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        const FieldDecl field = sema.decls.getStruct(instance.decl).fields.get(i);
+        if field.isManual {
+            continue;
+        }
+        if isNodeId(field.defaultValue) {
+            if instance.getDefaultConst(field, i) == noConstId() {
+                return true;
+            }
+        } else if needsConstruction(sema, instance.fieldTypes.get(i).id, prepare) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @param typeId The type of an array of structs
+ * @param ctor Receives the implicit constructor, that constructs one element
+ * @return Whether the elements can be constructed: the struct has an implicit constructor and needs no destructor
+ */
+public f<bool> getElementCtor(SemaContext& sema, MemberQueries& queries, TypeId typeId, FunctionInstanceId& ctor) {
+    const TypeId elementType = getElementType(sema.types, typeId);
+    StructInstanceId id;
+    if !sema.instances.findStruct(elementType, id) {
+        return false;
+    }
+    const QualType elementQualType = QualType(elementType, getDefaultQualifiers(TypeKind::STRUCT));
+    ctor = queries.findDefaultCtor(sema.instances.structs.get(id));
+    return isFunctionInstanceId(ctor) && sema.instances.functions.get(ctor).implicitDefault && isTriviallyDestructible(queries, elementQualType);
+}

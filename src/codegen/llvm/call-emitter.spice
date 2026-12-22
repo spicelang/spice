@@ -404,3 +404,41 @@ public f<llvm::Value> emitArgCopy(FnEmitContext& ctx, llvm::Value originalPtr, l
     emitCtorOrDtorCall(ctx, copyPtr, copyCtor, ctorArgs);
     return copyPtr;
 }
+
+/**
+ * Construct every element of an array, through all of its dimensions, with the constructor without arguments of their struct
+ */
+public p constructElements(FnEmitContext& ctx, const QualType& arrayType, llvm::Value address, FunctionInstanceId ctor) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    TypeId elementType = arrayType.id;
+    unsigned long count = 1ul;
+    while ctx.store.get(elementType).kind == TypeKind::ARRAY {
+        const TypeNode& node = ctx.store.get(elementType);
+        count *= node.arraySize;
+        elementType = node.inner;
+    }
+    const llvm::Type itemType = ctx.lower(QualType(elementType, arrayType.quals));
+    const llvm::Type i64Ty = llvm::getInt64Ty(*ctx.unit.context);
+    const llvm::BasicBlock bHead = ctx.createBlock(String("array.ctor.head"));
+    const llvm::BasicBlock bBody = ctx.createBlock(String("array.ctor.body"));
+    const llvm::BasicBlock bExit = ctx.createBlock(String("array.ctor.exit"));
+    const llvm::BasicBlock bEntry = builder.getInsertBlock();
+    ctx.insertJump(bHead);
+
+    ctx.switchToBlock(bHead);
+    llvm::Value index = builder.createPhi(i64Ty, "array.ctor.idx");
+    index.addIncoming(llvm::getConstInt(i64Ty, 0ul), bEntry);
+    const llvm::Value inRange = builder.createICmp(llvm::LLVMIntPredicate::ULT, index, llvm::getConstInt(i64Ty, count), "array.ctor.cond");
+    ctx.insertCondJump(inRange, bBody, bExit);
+
+    ctx.switchToBlock(bBody);
+    Vector<llvm::Value> indices;
+    indices.pushBack(index);
+    const Vector<llvm::Value> noArgs;
+    emitCtorOrDtorCall(ctx, builder.createInBoundsGEP(itemType, address, indices, "array.ctor.item"), ctor, noArgs);
+    const llvm::Value nextIndex = builder.createAdd(index, llvm::getConstInt(i64Ty, 1ul), "array.ctor.next");
+    index.addIncoming(nextIndex, builder.getInsertBlock());
+    ctx.insertJump(bHead);
+
+    ctx.switchToBlock(bExit);
+}

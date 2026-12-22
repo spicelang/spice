@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:5:
+Field default value not supported: Array elements cannot run the default values of the fields, because the struct needs a destructor or has its own constructors
+
+7  S[2] items;
+   ^^^^^^^^^^

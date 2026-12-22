@@ -1008,6 +1008,12 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
 f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
     const CtorCallNode& node = ctx.body.store.getCtorCall(id);
+    // The elements of an array field, which the preamble of a constructor constructs
+    if isSirId(node.targetPlace) && ctx.store.get(node.header.valueType.id).kind == TypeKind::ARRAY {
+        constructElements(ctx, node.header.valueType, this.resolveAddress(node.targetPlace), node.ctorFn);
+        ExprResult none;
+        return none;
+    }
     const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
     Vector<llvm::Value> args;
     llvm::Value thisPtr;

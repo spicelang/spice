@@ -1,0 +1,11 @@
+type S struct {
+    String name = String("x")
+}
+
+type H struct {
+    S[2] items
+}
+
+f<int> main() {
+    H h;
+}

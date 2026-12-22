@@ -232,8 +232,12 @@ p StmtEmitter.emitDecl(SirId id) {
             address = this.fnCtx.insertAlloca(this.fnCtx.lower(localType));
             this.fnCtx.setLocalAddr(node.local, address);
             this.fnCtx.declareLocal(node.local, address);
-            const Vector<llvm::Value> noArgs;
-            emitCtorOrDtorCall(*this.fnCtx, address, node.ctorFn, noArgs);
+            if this.fnCtx.store.get(localType.id).kind == TypeKind::ARRAY {
+                constructElements(*this.fnCtx, localType, address, node.ctorFn);
+            } else {
+                const Vector<llvm::Value> noArgs;
+                emitCtorOrDtorCall(*this.fnCtx, address, node.ctorFn, noArgs);
+            }
         }
         default: {
             assert false;

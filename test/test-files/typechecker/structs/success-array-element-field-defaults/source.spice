@@ -1,0 +1,49 @@
+// The elements of arrays run the default values of the fields that are no constants, in variables and fields, at runtime and at compile time
+f<int> next() {
+    return 7;
+}
+
+type S struct {
+    int x = next()
+    int plain = 2
+}
+
+type Arrays struct {
+    S[2] items
+}
+
+type Nested struct {
+    Arrays[2] outer
+    S[2][3] grid
+    int other = 1
+}
+
+p Arrays.print() {
+    printf("%d ", this.items[1].x);
+}
+
+type Own struct {
+    S[2] items
+}
+
+p Own.ctor(int _unused) {}
+
+f<int> fill() {
+    S[20] items;
+    S[2][3] grid;
+    Nested n;
+    return items[19].x + grid[2][1].x * 10 + n.outer[1].items[1].x * 100 + n.grid[2][1].x * 1000;
+}
+
+const int AT_COMPILE_TIME = fill();
+
+f<int> main() {
+    Arrays a;
+    Arrays b = Arrays{};
+    Nested n = Nested{};
+    Own own = Own(1);
+    a.print();
+    b.print();
+    printf("%d %d %d %d %d\n", n.outer[1].items[1].x, n.grid[2][1].x, n.grid[2][1].plain, own.items[1].x, AT_COMPILE_TIME);
+    printf("%d\n", fill());
+}

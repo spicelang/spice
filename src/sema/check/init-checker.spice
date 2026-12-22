@@ -14,6 +14,7 @@ import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/members/array-construction";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -291,7 +292,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
             String("The struct takes at least one reference field. You need to instantiate it with all fields."));
     }
     // A default value that is no constant only runs in the implicit constructor
-    if !isNodeId(node.fieldLst) && this.needsConstruction(instanceTypeId) {
+    if !isNodeId(node.fieldLst) && needsConstruction(*this.sema, instanceTypeId, true) {
         return this.checkEmptyConstruction(id, instanceId);
     }
     // The type of the value has no public qualifier, to not have public local variables
@@ -308,33 +309,6 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
         literalExpr.temp = this.ctx.addTemp(id, structType, literalExpr.node);
     }
     return literalExpr;
-}
-
-// Whether the struct or a struct in its fields has a default value that is no constant
-f<bool> InitChecker.needsConstruction(TypeId structType) {
-    if this.sema.aggregates != nil<IAggregatePreparation*> {
-        this.sema.aggregates.prepareDefaults(structType);
-    }
-    StructInstanceId id;
-    if !this.sema.instances.findStruct(structType, id) {
-        return false;
-    }
-    // A copy: the check of the defaults makes instances, which grow the tables
-    const StructInstance instance = this.sema.instances.structs.get(id);
-    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        const FieldDecl field = this.sema.decls.getStruct(instance.decl).fields.get(i);
-        if field.isManual {
-            continue;
-        }
-        if isNodeId(field.defaultValue) {
-            if instance.getDefaultConst(field, i) == noConstId() {
-                return true;
-            }
-        } else if is(*this.ctx.types, instance.fieldTypes.get(i), TypeKind::STRUCT) && this.needsConstruction(instance.fieldTypes.get(i).id) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // The empty literal of a struct, that has to be constructed: the call of the implicit constructor, like the declaration without a value makes it
@@ -357,6 +331,27 @@ f<TypedExpr> InitChecker.checkEmptyConstruction(NodeId id, StructInstanceId inst
         ctorExpr.temp = this.ctx.addTemp(id, structType, ctorExpr.node);
     }
     return ctorExpr;
+}
+
+/**
+ * The constructor of the elements of an array that is declared without a value
+ *
+ * @param node The declaration
+ * @param ctor Receives the constructor, and stays without one if the elements need no construction
+ * @return False after an error that was reported
+ */
+public f<bool> InitChecker.checkElementCtor(NodeId node, const QualType& arrayType, FunctionInstanceId& ctor) {
+    if !needsConstruction(*this.sema, arrayType.id, true) {
+        return true;
+    }
+    MemberQueries queries = MemberQueries(this.ctx.types, &this.sema.decls, &this.sema.instances, this.interner);
+    if !getElementCtor(*this.sema, queries, arrayType.id, ctor) {
+        ctor = noFunctionInstanceId();
+        this.ctx.softError(SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED, node, String(ELEMENT_CONSTRUCTION_ERROR));
+        return false;
+    }
+    this.sema.analysis.functionState(ctor).used = true;
+    return true;
 }
 
 f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {

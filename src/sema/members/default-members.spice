@@ -10,6 +10,7 @@ import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
+import "@/sema/members/array-construction";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -356,6 +357,10 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
             return;
         }
         hasFieldsWithDefaultValue = hasFieldsWithDefaultValue || isNodeId(structDecl.fields.get(i).defaultValue);
+        // The elements of an array field are constructed by the constructor
+        if is(this.sema.types, fieldType, TypeKind::ARRAY) && needsConstruction(*this.sema, fieldType.id, false) {
+            hasFieldsToConstruct = true;
+        }
         StructInstanceId fieldStruct;
         if !this.getFieldStruct(instance, fieldType, fieldStruct) {
             continue;
