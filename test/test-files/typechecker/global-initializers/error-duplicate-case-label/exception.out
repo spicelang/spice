@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:6:14:
+Duplicate case constant in switch statement: The case constant occurs more than once in the switch statement
+
+6  case 2: { printf("b"); }
+        ^

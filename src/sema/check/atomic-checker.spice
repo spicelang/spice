@@ -547,6 +547,10 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     if !isSwitchType(store, globalType) {
         return this.invalidCaseConstant(id);
     }
+    // The value of the label is needed now: the check for duplicates and the evaluation of this body read it
+    if this.sema.globals != nil<IGlobalEvaluation*> {
+        this.sema.globals.requireGlobal(entry.decl, this.ctx.getSpan(id));
+    }
     GlobalRefNode ref;
     ref.global = entry.decl;
     TypedExpr expr;
