@@ -507,7 +507,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     if !this.isMethodVisible(call, request.owner, match) {
         return this.unresolved();
     }
-    warnConstReceiver(*this.ctx, this.sema.decls, *this.interner, call, name, match.decl, thisType, place);
+    warnConstReceiver(*this.ctx, this.sema.decls, *this.interner, this.sema.resolved, call, name, match.decl, thisType, place);
     return this.buildCall(call, match, args, argNodes, place.node);
 }
 

@@ -13,6 +13,7 @@ import "@/source/span";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/vtable-layout";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/model/const-value";
@@ -92,9 +93,11 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         const TypeKind kind = this.store.get(globalType.id).kind;
         if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT {
             initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
-        } else {
+        } else if this.shard == 0u {
+            // Only the defining shard emits the promoted memory, which is private to it
+            const Vector<llvm::Value> blobs = this.emitBlobs(name, init.blobs);
             unsigned long next = 0ul;
-            initializer = this.emitImage(globalType, init.image, next);
+            initializer = this.emitImage(globalType, init.image, blobs, next);
         }
     } else {
         initializer = emitDefaultValue(*this.unit, *this.store, nil<const ModelView*>, globalType);
@@ -103,7 +106,10 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     if this.shard == 0u {
         var.setInitializer(initializer);
     }
-    this.unit.setGlobalInitializer(decl, initializer);
+    // The other shards have no constant of an array or a struct, which nothing folds anyway
+    if !initializer.isNull() {
+        this.unit.setGlobalInitializer(decl, initializer);
+    }
     this.unit.setGlobal(decl, varAddress);
     if this.shard == 0u && this.unit.debug.full && this.model != nil<const ModelView*> {
         DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
@@ -141,14 +147,51 @@ f<bool> GlobalEmitter.isModifiedByMethods(const QualType& valueType) {
     return false;
 }
 
+// The address point of the vtable that a token of the interpreter names: the struct instance and the segment
+f<llvm::Value> GlobalEmitter.emitVTablePointer(const ConstValue& token) {
+    if token.bits == 0l {
+        return llvm::getNullValue(llvm::getPtrTy(*this.unit.context));
+    }
+    const unsigned long raw = cast<unsigned long>(token.bits);
+    const StructInstance& instance = this.model.instances.structs.get(Id<StructInstance>(cast<unsigned int>((raw >> 32ul) - 1ul)));
+    return getVTableAddressPoint(*this.unit, *this.model, instance.typeId, cast<unsigned int>(raw & 4294967295ul));
+}
+
+// The promoted memory of a global: one read-only array per blob. All of them are declared first, since they can point to each other
+f<Vector<llvm::Value>> GlobalEmitter.emitBlobs(string name, const Vector<ImageBlob>& blobs) {
+    Vector<llvm::Value> addresses;
+    Vector<llvm::Value> variables;
+    for unsigned long i = 0ul; i < blobs.getSize(); i++ {
+        const ImageBlob& blob = blobs.get(i);
+        const String blobName = String(name) + ".blob" + toString(cast<long>(i));
+        const llvm::Type blobType = llvm::getArrayType(this.unit.types.lower(blob.itemType.id), blob.count);
+        addresses.pushBack(this.unit.module.getOrInsertGlobal(blobName.getRaw(), blobType));
+        llvm::Value variable = this.unit.module.getNamedGlobal(blobName.getRaw());
+        variable.setConstant(true);
+        variable.setLinkage(llvm::LLVMLinkage::PrivateLinkage);
+        variables.pushBack(variable);
+    }
+    for unsigned long i = 0ul; i < blobs.getSize(); i++ {
+        const ImageBlob& blob = blobs.get(i);
+        Vector<llvm::Value> items;
+        unsigned long next = 0ul;
+        for unsigned long item = 0ul; item < blob.count; item++ {
+            items.pushBack(this.emitImage(blob.itemType, blob.leaves, addresses, next));
+        }
+        llvm::Value variable = variables.get(i);
+        variable.setInitializer(llvm::getConstArray(this.unit.types.lower(blob.itemType.id), items));
+    }
+    return addresses;
+}
+
 // The constant of an array or a struct, from the scalars of its elements and fields
-f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<ConstValue>& image, unsigned long& next) {
+f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<ConstValue>& image, const Vector<llvm::Value>& blobs, unsigned long& next) {
     const TypeNode& node = this.store.get(valueType.id);
     Vector<llvm::Value> parts;
     if node.kind == TypeKind::ARRAY {
         const QualType itemType = QualType(node.inner, valueType.quals);
         for unsigned long i = 0ul; i < node.arraySize; i++ {
-            parts.pushBack(this.emitImage(itemType, image, next));
+            parts.pushBack(this.emitImage(itemType, image, blobs, next));
         }
         return llvm::getConstArray(this.unit.types.lower(node.inner), parts);
     }
@@ -157,12 +200,31 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
         const bool found = this.model.instances.findStruct(valueType.id, id);
         assert found;
         const StructInstance& instance = this.model.instances.structs.get(id);
+        const StructDecl& structDecl = this.decls.structs.get(this.decls.get(instance.decl).slot);
+        const Vector<QualType>& interfaceTypes = this.model.instances.getDeclaredInterfaceTypes(instance);
+        if structDecl.hasSynthesizedVTablePtr() {
+            parts.pushBack(this.emitVTablePointer(image.get(next++)));
+        }
+        for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+            Vector<llvm::Value> pointer;
+            pointer.pushBack(this.emitVTablePointer(image.get(next++)));
+            parts.pushBack(llvm::getConstNamedStruct(this.unit.types.lower(interfaceTypes.get(i).id), pointer));
+        }
         for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-            parts.pushBack(this.emitImage(instance.fieldTypes.get(i), image, next));
+            parts.pushBack(this.emitImage(instance.fieldTypes.get(i), image, blobs, next));
         }
         return llvm::getConstNamedStruct(this.unit.types.lower(valueType.id), parts);
     }
-    return emitConstValue(*this.unit, *this.store, valueType, image.get(next++), String(), 0u);
+    const ConstValue value = image.get(next++);
+    if node.kind != TypeKind::PTR && node.kind != TypeKind::STRING {
+        return emitConstValue(*this.unit, *this.store, valueType, value, String(), 0u);
+    }
+    if value.bits == 0l {
+        return llvm::getNullValue(this.unit.types.lower(valueType.id));
+    }
+    Vector<llvm::Value> offset;
+    offset.pushBack(llvm::getConstInt(llvm::getInt64Ty(*this.unit.context), getPointedOffset(value.bits)));
+    return llvm::getConstInBoundsGEP(llvm::getInt8Ty(*this.unit.context), blobs.get(getPointedBlob(value.bits)), offset);
 }
 
 f<unsigned int> GlobalEmitter.getLine(const Span& span) {

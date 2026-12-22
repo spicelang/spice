@@ -1,0 +1,9 @@
+f<String> make() {
+    return String("x");
+}
+
+const String NAME = make();
+
+f<int> main() {
+    NAME.append("y");
+}

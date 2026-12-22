@@ -9,6 +9,9 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/resolved";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
@@ -28,7 +31,7 @@ import "@/syntax/ast/ast-node";
  * @param place The receiver
  */
 // A const receiver matches a method without `const` (issue #1827)
-public p warnConstReceiver(FnCheckContext& ctx, const DeclTable& decls, const Interner& interner, NodeId call, Symbol name, DeclId callee, const QualType& thisType,
+public p warnConstReceiver(FnCheckContext& ctx, const DeclTable& decls, const Interner& interner, const ResolvedTables& resolved, NodeId call, Symbol name, DeclId callee, const QualType& thisType,
     const TypedExpr& place) {
     const FunctionDecl& function = decls.getFunction(callee);
     const string text = interner.get(name);
@@ -38,5 +41,28 @@ public p warnConstReceiver(FnCheckContext& ctx, const DeclTable& decls, const In
     if !isConst(*ctx.types, thisType) && !ctx.isConstObjectPart(place) {
         return;
     }
+    // The memory that a computed global points to is read-only, so a call that might write it is an error
+    if pointsToPromotedMemory(ctx, resolved, place) {
+        ctx.softError(SemanticErrorType::REASSIGN_CONST_VARIABLE, call,
+            String("The method '") + text + "' is not const, but the memory of its receiver is read-only");
+        return;
+    }
     ctx.addWarning(CompilerWarningType::CONST_VIOLATION, call, String("The method '") + text + "' is not const, but its receiver is");
+}
+
+// Whether the receiver is, or is a part of, a global whose value points to promoted memory
+f<bool> pointsToPromotedMemory(FnCheckContext& ctx, const ResolvedTables& resolved, const TypedExpr& place) {
+    SirId current = place.node;
+    while isSirId(current) {
+        switch ctx.sir.getKind(current) {
+            case SirKind::FIELD_ACCESS: { current = ctx.sir.getFieldAccess(current).base; }
+            case SirKind::INDEX: { current = ctx.sir.getIndex(current).base; }
+            case SirKind::GLOBAL_REF: {
+                const DeclId global = ctx.sir.getGlobalRef(current).global;
+                return resolved.hasGlobalInit(global) && !resolved.getGlobalInit(global).blobs.isEmpty();
+            }
+            default: { return false; }
+        }
+    }
+    return false;
 }

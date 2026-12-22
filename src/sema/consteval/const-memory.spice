@@ -73,6 +73,7 @@ public type ConstAllocation struct {
     public Vector<byte> bytes
     public Vector<byte> written // One entry per byte of `bytes`: 1 if the byte was written
     public bool live
+    public bool holdsPointers // A pointer was stored into it, directly or by a copy
 }
 
 public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
@@ -80,6 +81,7 @@ public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
     this.bytes = Vector<byte>(size, cast<byte>(0));
     this.written = Vector<byte>(size, cast<byte>(0));
     this.live = true;
+    this.holdsPointers = false;
 }
 
 // The entry of a dead allocation stays, so a later access is reported as such, but its content is given back to the host
@@ -322,6 +324,7 @@ public f<MemResult> ConstMemory.transfer(const ConstPointer& target, const Const
         data.pushBack(from.bytes.get(source.offset + i));
         written.pushBack(from.written.get(source.offset + i));
     }
+    const bool copiesPointers = from.holdsPointers;
     ConstAllocation* to = nil<ConstAllocation*>;
     const MemResult targetStatus = this.checkRange(target, size, to);
     if targetStatus != MemResult::OK {
@@ -330,11 +333,56 @@ public f<MemResult> ConstMemory.transfer(const ConstPointer& target, const Const
     if to.kind == AllocKind::STATIC || to.kind == AllocKind::STRING {
         return MemResult::READ_ONLY;
     }
+    to.holdsPointers = to.holdsPointers || copiesPointers;
     for unsigned long i = 0ul; i < size; i++ {
         to.bytes[target.offset + i] = data.get(i);
         to.written[target.offset + i] = written.get(i);
     }
     return MemResult::OK;
+}
+
+/**
+ * @return Whether the pointer points into an allocation, whose properties the other parameters receive
+ */
+public f<bool> ConstMemory.describe(const ConstPointer& pointer, AllocKind& kind, unsigned long& size, bool& live, bool& holdsPointers) {
+    if pointer.isNull() || cast<unsigned long>(pointer.allocation) >= this.allocations.getSize() {
+        return false;
+    }
+    const ConstAllocation& allocation = this.allocations.get(pointer.allocation);
+    kind = allocation.kind;
+    size = allocation.bytes.getSize();
+    live = allocation.live;
+    holdsPointers = allocation.holdsPointers;
+    return true;
+}
+
+// Make the memory that was filled through a pointer read-only, like the promoted memory that it stands for
+public p ConstMemory.seal(const ConstPointer& pointer) {
+    if !pointer.isNull() && cast<unsigned long>(pointer.allocation) < this.allocations.getSize() {
+        ConstAllocation& allocation = this.allocations.get(pointer.allocation);
+        allocation.kind = AllocKind::STATIC;
+    }
+}
+
+// Whether every byte of the range was written
+public f<bool> ConstMemory.isWritten(const ConstPointer& pointer, unsigned long size) {
+    ConstAllocation* allocation = nil<ConstAllocation*>;
+    if this.checkRange(pointer, size, allocation) != MemResult::OK {
+        return false;
+    }
+    for unsigned long i = 0ul; i < size; i++ {
+        if allocation.written.get(pointer.offset + i) == cast<byte>(0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+public p ConstMemory.markPointer(const ConstPointer& slot) {
+    if !slot.isNull() && cast<unsigned long>(slot.allocation) < this.allocations.getSize() {
+        ConstAllocation& allocation = this.allocations.get(slot.allocation);
+        allocation.holdsPointers = true;
+    }
 }
 
 /**

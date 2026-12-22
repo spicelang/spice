@@ -21,8 +21,9 @@
 - [x] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [x] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [x] Phase 2: Constant contexts for global initializers and `static_assert`
-- [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Images of arrays and structs without
-      pointers are done. Pointers, strings, relocations and the promotion of heap memory are open
+- [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Arrays and structs with the memory that
+      they point to are done. Computed `string` and pointer globals that are no part of an array or a struct are open, and so
+      are unions and function values
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels)
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
 
@@ -191,6 +192,8 @@ buffer of a `String` or a `Vector`.
   memory. A move out of a `const` global is already rejected (`HEAP_MOVE_FROM_GLOBAL`, #2097), so static memory is
   never freed or written by compiler-generated code. A write through a pointer cast that removes the `const` would write
   to read-only memory. That is undefined behavior like for any `const` object.
+- A method without `const` that is called on a `const` object is only a warning (#1827). A direct call on a global with
+  promoted memory is an error instead, because it may reallocate that memory. A call through a reference stays a warning.
 - Heap memory that the evaluation allocated and that is not reachable from the result is discarded with the evaluation
   (a leak of the evaluated function is no leak of the program). A later warning is possible.
 - `COMPTIME_ESCAPE` remains for pointers to `STACK` allocations and to freed memory in a result: they would dangle.

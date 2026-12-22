@@ -28,7 +28,7 @@ f<bool> testParserErrorTypeCodes() {
 
 #[test]
 f<bool> testSemanticErrorTypeCodes() {
-    assert getSemanticErrorTypeCount() == 143u;
+    assert getSemanticErrorTypeCount() == 144u;
     for unsigned int i = 0u; i < getSemanticErrorTypeCount(); i++ {
         assert len(getSemanticErrorTypePrefix(cast<SemanticErrorType>(i))) > 0l;
     }
