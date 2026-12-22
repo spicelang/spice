@@ -28,7 +28,10 @@ f<int> main() {
     build.addOption("--target-os", state.targetOs, "Another String option");
     build.addFlag("--verbose", state.verbose, "Verbose output");
 
-    // The help output lists the positional arguments, all options and all flags
+    CliOption<String>& hiddenOption = build.addOption("--secret", state.name, "Hidden option");
+    hiddenOption.hide();
+
+    // The help output lists the positional arguments, all options and all flags, but no hidden option
     string[3] args = ["prog", "build", "--help"];
     result = parser.parse(3u, args);
 }

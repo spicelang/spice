@@ -384,6 +384,10 @@ p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
     subCmd.addFlag("--dump-instances", this.raw.options.dump.dumpInstances, "Dump the emitted functions and structs in emission order (std library excluded)");
     // --dump-sir
     subCmd.addFlag("--dump-sir", this.raw.options.dump.dumpSir, "Dump the SIR of the checked and lowered function bodies");
+    // --eval-function: experimental, so it is not listed in the help
+    CliOption<String>& evalFunctionOption = subCmd.addOption("--eval-function", this.raw.options.dump.evalFunction,
+        "Evaluate a function of the main source file, that takes no arguments, at compile time, print its result and stop");
+    evalFunctionOption.hide();
     // --dump-dependency-graph
     subCmd.addFlag("--dump-dependency-graph", this.raw.options.dump.dumpDependencyGraph, "Dump compile unit dependency graph");
     // --dump-stats

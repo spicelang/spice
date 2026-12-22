@@ -57,16 +57,13 @@ f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
 
 // Evaluate `main`-less source: the function with the name is called with the arguments
 f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail, EvalLimits limits = EvalLimits(),
-    unsigned long* liveBytes = nil<unsigned long*>, bool lowerMembers = false) {
+    unsigned long* liveBytes = nil<unsigned long*>) {
     CallRun run = CallRun(String(source), true, false);
     assert run.isClean();
-    // The implicit members get bodies only in the lowering of the whole program, which an evaluation on demand does not have yet
-    if lowerMembers {
-        lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
-    }
     RunHost runHost = RunHost(&run);
     IBodyHost* host = &runHost;
-    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host);
+    ImplicitMemberLowering lowering = ImplicitMemberLowering(&run.sema, &run.bodies, &run.interner, true);
+    BodyQuery query = BodyQuery(&run.sema, &run.bodies, host, &lowering);
     BodyQueryCallees callees = BodyQueryCallees(&query, &run.bodies, &run.sema, &run.interner);
     TestLayout layout;
     EvalEnv env;
@@ -75,6 +72,8 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
     env.consts = &run.consts;
     env.functions = &run.sema.instances.functions;
     env.structs = &run.sema.instances.structs;
+    env.instances = &run.sema.instances;
+    env.decls = &run.sema.decls;
     ModelEnv model = ModelEnv(&run.sema.types, &run.sema.decls, &run.sema.instances);
     IAggregateShapes* shapes = &model;
     env.shapes = shapes;
@@ -833,7 +832,7 @@ f<bool> testEvaluatorCopiesHeapFieldsOfImplicitCopyConstructors() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes, true) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
     // The copy keeps the 7, the original has the 9, the copy of the nil pointer is nil, and every allocation is freed by the destructors
     assert value.asInt() == 7000 + 90 + 100 + 1;
     assert liveBytes == 0ul;
@@ -846,7 +845,7 @@ f<bool> testEvaluatorMovesHeapFieldsOfImplicitMoveConstructors() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes, true) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
     // The pointer is taken over and the source is nil, so the destructors free the memory once
     assert value.asInt() == 7000 + 100 + 3;
     assert liveBytes == 0ul;
@@ -894,6 +893,49 @@ f<bool> testEvaluatorReportsUndefinedBehaviorOfIntrinsics() {
 #[test]
 f<bool> testEvaluatorPassesSizedArraysToIntrinsics() {
     const string source = "ext f<int> memcmp(byte[], byte[], unsigned long);\n\nf<int> run() {\n    byte[2] lhs = [cast<byte>(1), cast<byte>(2)];\n    byte[2] rhs = [cast<byte>(1), cast<byte>(3)];\n    return memcmp(lhs, rhs, 2ul) < 0 ? 1 : 0;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 1;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorReturnsTheResultVariableAtTheEndOfAFunction() {
+    ConstValue value;
+    assert evaluate("f<int> run() {\n    result = 40;\n    result += 2;\n}\n", "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 42;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorInitializesAndCopiesReferenceFields() {
+    ConstValue value;
+    assert evaluate("type Ref struct {\n    int& target\n}\n\np Ref.ctor(int& target) {\n    this.target = target;\n}\n\nf<int> run() {\n    int value = 1;\n    Ref first = Ref(value);\n    Ref second = first;\n    second.target = 5;\n    return value * 10 + first.target;\n}\n", "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 55;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorPicksOneOfTwoAddresses() {
+    const string source = "f<int> choose(int a, int b, bool first) {\n    const int* source = first ? &a : &b;\n    return *source;\n}\n\nf<int> run() {\n    return choose(1, 2, false) * 10 + choose(1, 2, true);\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 21;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorCallsInterfaceMethodsOfAStructDirectly() {
+    const string source = "type Shape interface {\n    f<int> area();\n}\n\ntype Square struct : Shape {\n    int side\n}\n\nf<int> Square.area() {\n    return this.side * this.side;\n}\n\nf<int> run() {\n    Square square;\n    square.side = 4;\n    return square.area();\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 16;
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorWritesThroughReferencesToCastPointers() {
+    const string source = "p clear(byte*& pointer) {\n    pointer = nil<byte*>;\n}\n\nf<int> run() {\n    int value = 1;\n    int* pointer = &value;\n    unsafe {\n        byte*& bytes = cast<byte*>(pointer);\n        clear(bytes);\n    }\n    return pointer == nil<int*> ? 1 : 0;\n}\n";
     ConstValue value;
     assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
     assert value.asInt() == 1;

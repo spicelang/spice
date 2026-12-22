@@ -5,6 +5,7 @@ import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
+import "@/base/id";
 import "@/base/id-vec";
 import "@/sema/consteval/const-fold";
 import "@/sema/consteval/const-memory";
@@ -14,6 +15,7 @@ import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/ops-rules";
 import "@/sema/model/ops-enums";
@@ -107,6 +109,8 @@ public type EvalEnv struct {
     public ConstPool* consts
     public IdVec<FunctionInstance>* functions
     public IdVec<StructInstance>* structs
+    public InstanceTable* instances // Finds the struct of a constructor, which has the default values of the fields
+    public DeclTable* decls
     public ITargetLayout* layout
     public IAggregateShapes* shapes
     public ICalleeBodies* bodies
@@ -626,24 +630,41 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
  * The place that a reference or an address-of denotes: the place of a variable, a field, an element or a dereference, or the referent of a call that returns a reference
  */
 f<bool> Evaluator.evalRefTarget(Frame& frame, SirId id, ConstPointer& out) {
+    // A reinterpretation of a pointer that is a place is the same place, so a reference to it writes the pointer itself
+    if frame.body.store.getKind(id) == SirKind::CAST && this.isValuePlace(frame, id) {
+        return this.evalRefTarget(frame, frame.body.store.getCast(id).expr, out);
+    }
     // A ternary of two places is a reference to the one that the condition picks
     if frame.body.store.getKind(id) == SirKind::TERNARY {
         const TernaryNode& node = frame.body.store.getTernary(id);
         ConstValue cond;
         return this.evalExpr(frame, node.cond, cond) && this.evalRefTarget(frame, cond.asBool() ? node.thenExpr : node.elseExpr, out);
     }
+    // An address is a value and no place, like a branch of a ternary of two addresses: a temporary holds it
+    if frame.body.store.getKind(id) == SirKind::ADDR_OF {
+        ConstValue pointer;
+        if !this.evalExpr(frame, id, pointer) || !this.allocateTemp(8ul, getSirHeader(frame.body.store, id).span, out) {
+            return false;
+        }
+        frame.temps.pushBack(out);
+        return this.storePointer(out, decodePointer(pointer.bits), getSirHeader(frame.body.store, id).span);
+    }
     return this.evalPlace(frame, id, out);
 }
 
-// The text of a string literal is memory of its own, one allocation for all evaluations of the same literal
 f<bool> Evaluator.evalStringLit(Frame& frame, SirId id, ConstValue& out) {
     const StringLitNode& node = frame.body.store.getStringLit(id);
-    const unsigned long index = cast<unsigned long>(node.stringId.index);
+    return this.getStringLiteral(node.stringId, node.header.span, out);
+}
+
+// The text of a string literal is memory of its own, one allocation for all evaluations of the same literal
+f<bool> Evaluator.getStringLiteral(StringId stringId, const Span& span, ConstValue& out) {
+    const unsigned long index = cast<unsigned long>(stringId.index);
     while this.stringAllocations.getSize() <= index {
         this.stringAllocations.pushBack(0u);
     }
     if this.stringAllocations.get(index) == 0u {
-        const String& text = this.env.consts.getString(node.stringId);
+        const String& text = this.env.consts.getString(stringId);
         Vector<byte> bytes;
         for unsigned long i = 0ul; i < text.getLength(); i++ {
             bytes.pushBack(cast<byte>(cast<int>(text[i]) & 255));
@@ -652,7 +673,7 @@ f<bool> Evaluator.evalStringLit(Frame& frame, SirId id, ConstValue& out) {
         ConstPointer allocated;
         const MemResult status = this.memory.allocateWith(AllocKind::STRING, bytes, allocated);
         if status != MemResult::OK {
-            return this.failMemory(status, node.header.span);
+            return this.failMemory(status, span);
         }
         this.stringAllocations[index] = allocated.allocation;
     }
@@ -935,7 +956,8 @@ f<bool> Evaluator.evalRefAssign(Frame& frame, SirId id, ConstValue& out) {
     out = ConstValue();
     unsigned long bits = 0ul;
     const MemResult read = this.memory.readInt(slot, 8ul, bits);
-    if read == MemResult::UNINITIALIZED {
+    // A reference is never null, so a zero-initialized one is not bound yet either
+    if read == MemResult::UNINITIALIZED || (read == MemResult::OK && bits == 0ul) {
         return this.storePointer(slot, referent, node.header.span);
     }
     if read != MemResult::OK {
@@ -1591,6 +1613,10 @@ f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& d
 // Whether the expression names a value that lives in memory, which a later node can change: a variable, a field, an element, a dereference or a reference that a call returns
 f<bool> Evaluator.isValuePlace(Frame& frame, SirId expr) {
     const SirKind kind = frame.body.store.getKind(expr);
+    if kind == SirKind::CAST {
+        const CastNode& node = frame.body.store.getCast(expr);
+        return node.kind == ConvKind::PTR_TO_PTR && this.isValuePlace(frame, node.expr);
+    }
     return kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS || kind == SirKind::INDEX || kind == SirKind::DEREF || kind == SirKind::CAPTURE_REF ||
         kind == SirKind::GLOBAL_REF ||
         ((kind == SirKind::CALL || kind == SirKind::TERNARY || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::FN_PTR_CALL || kind == SirKind::BUILTIN) && this.isReferenceType(this.typeOf(frame, expr)));
@@ -1780,7 +1806,10 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
         default: {}
     }
     const FunctionInstance& function = this.env.functions.get(instance);
-    return this.callBody(body, function.returnType, function.isVirtual, args, dest, out, span, receiver, ConstPointer());
+    // Only a call through an interface goes through the vtable: a struct calls the methods of its interfaces directly. A default method that a struct inherits
+    // needs its `this` moved to the part of the interface, which is not done yet
+    const bool isDynamic = (function.isVirtual && getKind(*this.env.types, function.thisType.id) == TypeKind::INTERFACE) || isFunctionInstanceId(function.defaultMethod);
+    return this.callBody(body, function.returnType, isDynamic, args, dest, out, span, receiver, ConstPointer());
 }
 
 /**
@@ -1862,7 +1891,11 @@ f<bool> Evaluator.runCall(Frame& frame, const QualType& returnType, bool isVirtu
         }
     }
     Completion completion = Completion::NORMAL;
-    return this.execStmt(frame, body.root, completion);
+    if !this.execStmt(frame, body.root, completion) {
+        return false;
+    }
+    // A function that ends without a `return` returns its `result` variable
+    return completion == Completion::RETURN || !body.resultInitialized || this.takeResult(frame, span);
 }
 
 /**
@@ -1946,21 +1979,17 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
             const ZeroInitNode& node = store.getZeroInit(id);
             unsigned long size = 0ul;
             ConstPointer place;
-            if !this.evalPlace(frame, node.place, place) || !this.getSize(this.valueTypeOf(this.typeOf(frame, node.place)), header.span, size) {
+            // A reference field is zeroed itself, it has no referent yet
+            const QualType placeType = this.typeOf(frame, node.place);
+            const bool isReference = this.isReferenceType(placeType);
+            if !(isReference ? this.evalFieldSlot(frame, node.place, place) : this.evalPlace(frame, node.place, place)) || !this.getSize(placeType, header.span, size) {
                 return false;
             }
             const MemResult filled = this.memory.fill(place, cast<byte>(0), size);
             return filled == MemResult::OK || this.failMemory(filled, header.span);
         }
-        case SirKind::DEFAULT_VALUE_INIT: {
-            // The value that the declaration of a field has, evaluated in the constructor. A default that folded to a constant has no expression
-            const DefaultValueInitNode& node = store.getDefaultValueInit(id);
-            ConstPointer place;
-            if !isSirId(node.value) || !this.evalPlace(frame, node.place, place) {
-                return isSirId(node.value) ? false : this.unsupported(SirKind::DEFAULT_VALUE_INIT, header.span);
-            }
-            return this.evalInto(frame, node.value, place);
-        }
+        case SirKind::VTABLE_STORE: { return this.execVtableStore(frame, id); }
+        case SirKind::DEFAULT_VALUE_INIT: { return this.execDefaultValueInit(frame, id); }
         case SirKind::HEAP_TRANSFER: { return this.execHeapTransfer(frame, id); }
         case SirKind::ASSERT: {
             ConstValue cond;
@@ -1971,6 +2000,83 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
         }
         default: { return this.unsupported(store.getKind(id), header.span); }
     }
+}
+
+// Only a virtual call reads a vtable pointer, and those are not evaluated yet, so a zero stands for it. The slot has to be written, because the copy and the move
+// constructors copy it
+f<bool> Evaluator.execVtableStore(Frame& frame, SirId id) {
+    const VtableStoreNode& node = frame.body.store.getVtableStore(id);
+    // The target is the struct itself, which `this` points to, or the implicit field of an interface
+    ConstPointer place;
+    TypeId structType = noTypeId();
+    if frame.body.store.getKind(node.target) == SirKind::LOCAL_REF {
+        if !this.evalStructBase(frame, node.target, node.header.span, place, structType) {
+            return false;
+        }
+    } else if !this.evalPlace(frame, node.target, place) {
+        return false;
+    }
+    const MemResult written = this.memory.writeInt(place, 8ul, 0ul);
+    return written == MemResult::OK || this.failMemory(written, node.header.span);
+}
+
+// The value that the declaration of a field has, stored by the preamble of a constructor: the expression that the checker made in the constructor, else the
+// constant or the global that the check of the struct recorded
+f<bool> Evaluator.execDefaultValueInit(Frame& frame, SirId id) {
+    const DefaultValueInitNode& node = frame.body.store.getDefaultValueInit(id);
+    const Span& span = node.header.span;
+    ConstPointer place;
+    const QualType placeType = this.typeOf(frame, node.place);
+    // A reference field holds the address of its referent, not the value
+    if this.isReferenceType(placeType) {
+        ConstPointer target;
+        if !isSirId(node.value) {
+            return this.unsupported(SirKind::DEFAULT_VALUE_INIT, span);
+        }
+        return this.evalFieldSlot(frame, node.place, place) && this.bindReference(frame, node.value, this.valueTypeOf(placeType), span, target) &&
+            this.storePointer(place, target, span);
+    }
+    if !this.evalPlace(frame, node.place, place) {
+        return false;
+    }
+    if isSirId(node.value) {
+        return this.evalInto(frame, node.value, place);
+    }
+    const QualType thisType = this.env.types.get(frame.body.locals.get(frame.body.thisLocal.index).valueType.id).kind == TypeKind::PTR
+        ? QualType(this.env.types.get(frame.body.locals.get(frame.body.thisLocal.index).valueType.id).inner, frame.body.locals.get(frame.body.thisLocal.index).valueType.quals)
+        : this.valueTypeOf(frame.body.locals.get(frame.body.thisLocal.index).valueType);
+    StructInstanceId instanceId;
+    if !this.env.instances.findStruct(thisType.id, instanceId) {
+        return this.unsupported(SirKind::DEFAULT_VALUE_INIT, span);
+    }
+    const StructInstance& instance = this.env.instances.structs.get(instanceId);
+    const FieldDecl& field = this.env.decls.getStruct(instance.decl).fields.get(cast<unsigned long>(node.fieldIndex));
+    const ConstId defaultConst = instance.getDefaultConst(field, cast<unsigned long>(node.fieldIndex));
+    if defaultConst != noConstId() {
+        ConstValue value = this.env.consts.get(defaultConst);
+        if value.kind == ConstKind::STRING && !this.getStringLiteral(Id<StringTag>(cast<unsigned int>(value.bits)), span, value) {
+            return false;
+        }
+        return this.writeScalar(place, placeType, span, value);
+    }
+    const DeclId global = instance.getDefaultGlobal(field, cast<unsigned long>(node.fieldIndex));
+    if !isDeclId(global) {
+        return this.unsupported(SirKind::DEFAULT_VALUE_INIT, span);
+    }
+    if this.isFunctionType(placeType) {
+        FunctionInstanceId function;
+        if !this.env.bodies.resolveFunction(global, function) {
+            return this.fail(EvalStatus::UNSUPPORTED, String("The function that is used as a value has no single instance"), span);
+        }
+        return this.writeFunctionValue(place, (FN_KIND_INSTANCE << 32ul) | cast<unsigned long>(function.index), 0ul, span);
+    }
+    ConstPointer source;
+    unsigned long size = 0ul;
+    if !this.getGlobalPlace(global, placeType, span, source) || !this.getSize(placeType, span, size) {
+        return false;
+    }
+    const MemResult copied = this.memory.transfer(place, source, size);
+    return copied == MemResult::OK || this.failMemory(copied, span);
 }
 
 /**
@@ -2076,26 +2182,35 @@ f<bool> Evaluator.execReturn(Frame& frame, SirId id, Completion& completion) {
         frame.hasValue = true;
     } else {
         // The value of a function that returns without one is its `result` variable
-        for unsigned long i = 0ul; i < frame.body.locals.getSize(); i++ {
-            if frame.body.locals.get(i).isResult && !frame.locals.get(i).isNull() {
-                if frame.returnsAggregate {
-                    unsigned long size = 0ul;
-                    if !this.getSize(frame.body.locals.get(i).valueType, node.header.span, size) {
-                        return false;
-                    }
-                    const MemResult copied = this.memory.transfer(frame.returnDest, frame.locals.get(i), size);
-                    if copied != MemResult::OK {
-                        return this.failMemory(copied, node.header.span);
-                    }
-                } else if !this.readScalar(frame.locals.get(i), frame.body.locals.get(i).valueType, node.header.span, frame.value) {
-                    return false;
-                }
-                frame.hasValue = true;
-            }
+        if !this.takeResult(frame, node.header.span) {
+            return false;
         }
     }
     completion = Completion::RETURN;
     return this.runCleanups(frame, node.cleanups, node.header.span);
+}
+
+// The value of `result` becomes the value of the function, if the function declares one
+f<bool> Evaluator.takeResult(Frame& frame, const Span& span) {
+    for unsigned long i = 0ul; i < frame.body.locals.getSize(); i++ {
+        if !frame.body.locals.get(i).isResult || frame.locals.get(i).isNull() {
+            continue;
+        }
+        if frame.returnsAggregate {
+            unsigned long size = 0ul;
+            if !this.getSize(frame.body.locals.get(i).valueType, span, size) {
+                return false;
+            }
+            const MemResult copied = this.memory.transfer(frame.returnDest, frame.locals.get(i), size);
+            if copied != MemResult::OK {
+                return this.failMemory(copied, span);
+            }
+        } else if !this.readScalar(frame.locals.get(i), frame.body.locals.get(i).valueType, span, frame.value) {
+            return false;
+        }
+        frame.hasValue = true;
+    }
+    return true;
 }
 
 /**

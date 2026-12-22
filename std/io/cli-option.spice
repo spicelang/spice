@@ -27,6 +27,7 @@ public type CliOption<T> struct {
     Lambda<p(const T&)> callback
     bool multipleValues = false
     bool optional = false
+    bool hidden = false
 }
 
 /**
@@ -151,6 +152,13 @@ public p CliOption.makeOptional() {
 }
 
 /**
+ * Leave the option out of the help output. It is parsed like every other option
+ */
+public p CliOption.hide() {
+    this.hidden = true;
+}
+
+/**
  * Check whether the option is optional, i.e. whether the parser accepts the command line without it
  *
  * @return true if the option is optional, false otherwise
@@ -203,6 +211,8 @@ public const f<bool> CliOption.isPositional() {
  * Print the option's name, aliases and description as a single help entry
  */
 public const p CliOption.printHelpItem() {
+    if this.hidden { return; }
+
     // Print name and aliases
     StringStream ss;
     if this.isPositional() {

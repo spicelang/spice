@@ -1,0 +1,44 @@
+// TEST: --eval-function run
+import "std/data/vector";
+
+type Config struct {
+    int offset = 40
+    string name = "ab"
+}
+
+type Shape interface {
+    f<int> area();
+}
+
+type Square struct : Shape {
+    int side
+}
+
+f<int> Square.area() {
+    return this.side * this.side;
+}
+
+f<int> run() {
+    Config config;
+    String text = String("Hello");
+    text += " World";
+    const String copy = text;
+
+    Vector<int> numbers;
+    for int i = 0; i < 20; i++ {
+        numbers.pushBack(i);
+    }
+    int sum = 0;
+    foreach int number : numbers {
+        sum += number;
+    }
+
+    Square square;
+    square.side = 4;
+
+    result = copy == text ? 0 : 1;
+    result += config.offset + cast<int>(config.name[1]);
+    result += cast<int>(text.getLength()) * 1000;
+    result += sum * 100000;
+    result += square.area();
+}
