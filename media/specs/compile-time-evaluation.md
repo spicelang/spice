@@ -1,7 +1,8 @@
 # Technical Specification for compile-time evaluation
 
 > **Status: in implementation**, see [Implementation steps](#implementation-steps). Spice code cannot use it yet,
-> only the experimental `--eval-function` option of `build` runs it. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
+> only a hidden, experimental
+> option of the compiler runs it. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
 
 ## Decisions of the review
 
