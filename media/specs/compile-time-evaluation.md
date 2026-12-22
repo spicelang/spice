@@ -220,6 +220,11 @@ its own tests** (the existing reference tests, `python test/run-tests.py`, must 
 confirm that the checker and the lowering can run for one instance in the middle of another body check (state in
 `SemaContext`, the fixpoint of inference inside a body).
 
+Known gap: the implicit members of a generic struct name the constructor or destructor of a field of a generic struct type
+only once the checker has instantiated it. An evaluation in the middle of the body checks, for example of a `const` global
+that `main` reads, can lower such a member before that. It then fails with `The function has no body that can be
+evaluated`, which happens for a `Map`.
+
 ### Constant contexts
 
 A *constant context* is a position that needs a value at compile time. Its expression is evaluated with the interpreter

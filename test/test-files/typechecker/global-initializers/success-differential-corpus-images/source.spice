@@ -1,0 +1,347 @@
+// Like success-differential-corpus, for values that are no scalars: every function runs at compile time and at runtime, and a difference is printed
+import "std/data/vector";
+import "std/data/linked-list";
+import "std/data/stack";
+import "std/data/queue";
+import "std/math/fct";
+
+type Row struct {
+    int[3] cells
+    double weight
+    bool flag
+    char tag
+}
+
+f<Row[2]> makeRows() {
+    Row[2] rows;
+    for int i = 0; i < 2; i++ {
+        for int j = 0; j < 3; j++ {
+            rows[i].cells[j] = i * 10 + j;
+        }
+        rows[i].weight = -0.0 + cast<double>(i) / 3.0;
+        rows[i].flag = i == 1;
+        rows[i].tag = cast<char>(cast<int>('a') + i);
+    }
+    return rows;
+}
+
+f<int[2][3]> makeGrid() {
+    int[2][3] grid;
+    for int i = 0; i < 3; i++ {
+        for int j = 0; j < 2; j++ {
+            grid[i][j] = i * 100 + j;
+        }
+    }
+    return grid;
+}
+
+f<Vector<String>> makeNames() {
+    Vector<String> names;
+    String name = String("x");
+    for int i = 0; i < 5; i++ {
+        name += "y";
+        names.pushBack(name);
+    }
+    names.removeAt(1ul);
+    return names;
+}
+
+f<Vector<Vector<int>>> makeNested() {
+    Vector<Vector<int>> outer;
+    for int i = 0; i < 4; i++ {
+        Vector<int> inner;
+        for int j = 0; j < i; j++ {
+            inner.pushBack(i * j);
+        }
+        outer.pushBack(inner);
+    }
+    return outer;
+}
+
+f<int> useContainers() {
+    LinkedList<int> list;
+    Stack<int> stack;
+    Queue<int> queue;
+    for int i = 0; i < 6; i++ {
+        list.pushBack(i);
+        stack.push(i * 2);
+        queue.push(i * 3);
+    }
+    list.remove(2);
+    result = 0;
+    foreach int item : list {
+        result = result * 10 + item;
+    }
+    result += stack.pop() * 1000000 + queue.pop() + queue.pop();
+}
+
+f<String> formatNumber(long value) {
+    String text = String("n=");
+    if value < 0l {
+        text += '-';
+        value = -value;
+    }
+    char[24] digits;
+    int count = 0;
+    do {
+        digits[count] = cast<char>(cast<int>('0') + cast<int>(value % 10l));
+        value /= 10l;
+        count++;
+    } while value > 0l;
+    while count > 0 {
+        count--;
+        text += digits[count];
+    }
+    return text;
+}
+
+f<String> stringOps() {
+    String text = String("Hello, World, Hello");
+    String out = String();
+    out += formatNumber(cast<long>(text.getLength())).getRaw();
+    out += formatNumber(text.find("World")).getRaw();
+    out += formatNumber(text.rfind("Hello")).getRaw();
+    out += text.getSubstring(7ul, 5ul).getRaw();
+    String copy = text;
+    copy.replace("Hello", "Bye");
+    out += copy.getRaw();
+    return out;
+}
+
+f<long> bits(long seed) {
+    result = 0l;
+    long x = seed;
+    for int i = 0; i < 64; i++ {
+        x = (x << 7) ^ (x >> 3) ^ cast<long>(i);
+        result += x & 255l;
+        result ^= ~x;
+    }
+    unsigned long u = 18446744073709551557ul;
+    result += cast<long>(u % 1000003ul) + cast<long>(u >> 40);
+    int negative = -17;
+    result = result * 31l + cast<long>(negative / 4) * 100l + cast<long>(negative % 4) * 10l + cast<long>(negative >> 2);
+}
+
+f<double> floating() {
+    double sum = 0.0;
+    for int i = 1; i < 200; i++ {
+        sum += 1.0 / cast<double>(i * i);
+    }
+    const double huge = 1.0e300 * 1.0e10;
+    return sum + (huge > 1.0e308 ? 1.0 : 0.0) + 7.5 / -2.0 + cast<double>(cast<long>(-7.9));
+}
+
+f<int> controlFlow(int n) {
+    result = 0;
+    for int i = 0; i < n; i++ {
+        switch i % 6 {
+            case 0: { result += 1; fallthrough; }
+            case 1: { result += 10; }
+            case 2: { continue; }
+            case 3: {
+                if i > 20 {
+                    break;
+                }
+                result += 100;
+            }
+            default: { result -= 3; }
+        }
+        result += i;
+    }
+}
+
+f<int> mathCalls() {
+    result = abs(-5) + max(3, 9) * 10 + min(3, 9) * 100 + (-7 % 3) * 1000;
+}
+
+// A side of a ternary that is a variable, and one that is a computed value
+f<int> ternaries(const int input) {
+    const int a = input < 0 ? -input : input;
+    const int b = input > 0 ? input + 1 : input;
+    return a * 100 + b + abs(-input);
+}
+
+// A destructor of the source that frees the heap fields of the struct
+type Node struct {
+    int key
+    heap Node* child
+}
+
+type Chain struct {
+    heap Node* root
+}
+
+p Chain.dtor() {
+    this.free(this.root);
+}
+
+p Chain.free(heap Node* node) {
+    if node == nil<heap Node*> {
+        return;
+    }
+    this.free(node.child);
+    node.child = nil<heap Node*>;
+    sDelete(node);
+}
+
+f<heap Node*> createNode(int key, heap Node* child) {
+    heap Node* node;
+    unsafe {
+        Result<heap byte*> allocation = sAlloc(sizeof<Node>());
+        node = cast<heap Node*>(allocation.unwrapAndMove());
+    }
+    node.key = key;
+    node.child = child;
+    return node;
+}
+
+f<int> useChain(int length) {
+    Chain chain;
+    chain.root = createNode(0, nil<heap Node*>);
+    for int i = 1; i < length; i++ {
+        chain.root = createNode(i, chain.root);
+    }
+    result = 0;
+    for Node* node = chain.root; node != nil<Node*>; node = node.child {
+        result = result * 10 + node.key;
+    }
+}
+
+// Unions, function tables, computed strings and pointers
+type Number union {
+    int integer
+    double real
+}
+
+type Operation struct {
+    f<int>(int, int) apply
+    Number seed
+}
+
+f<int> add(int a, int b) {
+    return a + b;
+}
+
+f<int> multiply(int a, int b) {
+    return a * b;
+}
+
+f<Operation[2]> makeOperations() {
+    Operation[2] operations;
+    operations[0].apply = add;
+    operations[0].seed.integer = 7;
+    operations[1].apply = multiply;
+    operations[1].seed.real = 2.5;
+    return operations;
+}
+
+f<int> runOperations() {
+    Operation[2] operations = makeOperations();
+    f<int>(int, int) first = operations[0].apply;
+    f<int>(int, int) second = operations[1].apply;
+    return first(operations[0].seed.integer, 3) * 100 + second(cast<int>(operations[1].seed.real), 9);
+}
+
+f<string> pickName(int index) {
+    switch index {
+        case 0, 1 + 1: { return "even"; }
+        case cast<int>(sizeof<int>()): { return "size"; }
+        default: { return "odd"; }
+    }
+}
+
+f<int> sizedArrays() {
+    int[square(3)] values;
+    for int i = 0; i < 9; i++ {
+        values[i] = square(i);
+    }
+    return values[8] + cast<int>(sizeof<int[square(4)]>());
+}
+
+f<int> square(int x) {
+    return x * x;
+}
+
+const Row[2] ROWS = makeRows();
+const int[2][3] GRID = makeGrid();
+const Vector<String> NAMES = makeNames();
+const Vector<Vector<int>> NESTED = makeNested();
+const int CONTAINERS = useContainers();
+const String FORMATTED = formatNumber(-9876543210l);
+const String STRING_OPS = stringOps();
+const long BITS = bits(123456789012345l);
+const double FLOATING = floating();
+const int FLOW = controlFlow(40);
+const int MATH = mathCalls();
+
+const int TERNARIES = ternaries(-4);
+const int CHAIN = useChain(6);
+const Operation[2] OPERATIONS = makeOperations();
+const int RUN_OPERATIONS = runOperations();
+const string NAME0 = pickName(2);
+const string NAME1 = pickName(4);
+const int SIZED = sizedArrays();
+
+p check(string name, bool ok) {
+    if !ok {
+        printf("MISMATCH %s\n", name);
+    }
+}
+
+f<int> main() {
+    const Row[2] rows = makeRows();
+    for int i = 0; i < 2; i++ {
+        Row a = ROWS[i];
+        Row b = rows[i];
+        check("rows", a.cells[0] == b.cells[0] && a.cells[2] == b.cells[2] && a.weight == b.weight && a.flag == b.flag && a.tag == b.tag);
+        printf("%d %d %.17g %d %c\n", a.cells[0], a.cells[2], a.weight, a.flag, a.tag);
+    }
+    const int[2][3] grid = makeGrid();
+    for int i = 0; i < 3; i++ {
+        for int j = 0; j < 2; j++ {
+            check("grid", GRID[i][j] == grid[i][j]);
+        }
+    }
+    Vector<String> names = NAMES;
+    Vector<String> namesAtRuntime = makeNames();
+    check("names size", names.getSize() == namesAtRuntime.getSize());
+    for unsigned long i = 0ul; i < names.getSize(); i++ {
+        check("names", names.get(i) == namesAtRuntime.get(i));
+        printf("%s ", names.get(i).getRaw());
+    }
+    names.pushBack(String("more"));
+    printf("%d\n", names.getSize());
+    Vector<Vector<int>> nested = NESTED;
+    Vector<Vector<int>> nestedAtRuntime = makeNested();
+    for unsigned long i = 0ul; i < nested.getSize(); i++ {
+        check("nested size", nested.get(i).getSize() == nestedAtRuntime.get(i).getSize());
+        for unsigned long j = 0ul; j < nested.get(i).getSize(); j++ {
+            check("nested", nested.get(i).get(j) == nestedAtRuntime.get(i).get(j));
+        }
+    }
+    check("containers", CONTAINERS == useContainers());
+    printf("%d\n", CONTAINERS);
+    String formatted = FORMATTED;
+    check("formatted", formatted == formatNumber(-9876543210l));
+    String ops = STRING_OPS;
+    check("string ops", ops == stringOps());
+    printf("%s %s\n", formatted.getRaw(), ops.getRaw());
+    check("bits", BITS == bits(123456789012345l));
+    printf("%ld\n", BITS);
+    check("floating", FLOATING == floating());
+    printf("%.17g\n", FLOATING);
+    check("flow", FLOW == controlFlow(40));
+    check("math", MATH == mathCalls());
+    printf("%d %d\n", FLOW, MATH);
+    check("ternaries", TERNARIES == ternaries(-4));
+    check("chain", CHAIN == useChain(6));
+    Operation add0 = OPERATIONS[0];
+    Operation mul1 = OPERATIONS[1];
+    f<int>(int, int) first = add0.apply;
+    f<int>(int, int) second = mul1.apply;
+    check("operations", first(add0.seed.integer, 3) * 100 + second(cast<int>(mul1.seed.real), 9) == runOperations());
+    check("run operations", RUN_OPERATIONS == runOperations());
+    check("names", NAME0 == pickName(2) && NAME1 == pickName(4));
+    check("sized", SIZED == sizedArrays());
+    printf("%d %d %d %s %s %d\n", TERNARIES, CHAIN, RUN_OPERATIONS, NAME0, NAME1, SIZED);
+}

@@ -175,6 +175,7 @@ type Frame struct {
     ConstPointer returnDest // Where a function that returns an aggregate builds its result: the memory of the caller
     bool returnsAggregate
     bool returnsReference
+    bool freesFields // Whether the body is one that the compiler made, whose cleanups free heap fields
     Vector<ConstPointer> temps // Temporaries that live as long as the frame: the value that a reference parameter or variable is bound to
     SirId jumpTarget // The loop that a `break` or `continue` goes to
     UnorderedMap<unsigned int, ConstPointer> tempPlaces // By `TempId`: where the temporaries of the body are that exist right now
@@ -186,6 +187,7 @@ p Frame.ctor() {
     this.hasValue = false;
     this.returnsAggregate = false;
     this.returnsReference = false;
+    this.freesFields = false;
     this.jumpTarget = noSirId();
 }
 
@@ -791,6 +793,19 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             }
             out = decodePointer(pointer.bits);
             return true;
+        }
+        // A computed value where a place is wanted, like a side of a ternary whose other side is a variable: a temporary holds it
+        case SirKind::CONST, SirKind::PRIM_UNARY, SirKind::PRIM_BINARY, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR: {
+            ConstValue value;
+            unsigned long size = 0ul;
+            if !this.isScalarType(header.valueType) {
+                return this.unsupported(store.getKind(id), header.span);
+            }
+            if !this.evalExpr(frame, id, value) || !this.getScalarSize(header.valueType, header.span, size) || !this.allocateTemp(size, header.span, out) {
+                return false;
+            }
+            frame.temps.pushBack(out);
+            return this.writeScalar(out, header.valueType, header.span, value);
         }
         default: { return this.unsupported(store.getKind(id), header.span); }
     }
@@ -2309,7 +2324,9 @@ f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span
                 }
             }
             case SirKind::FREE: {
-                if !this.freeHeapPlace(frame, frame.body.store.getFree(cleanup).heapPlace, span) {
+                // Like at runtime: the scope end of a function of the source does not free heap fields, which its destructor may have freed already
+                const SirId heapPlace = frame.body.store.getFree(cleanup).heapPlace;
+                if (frame.freesFields || frame.body.store.getKind(heapPlace) != SirKind::FIELD_ACCESS) && !this.freeHeapPlace(frame, frame.body.store.getFree(cleanup).heapPlace, span) {
                     return false;
                 }
             }
@@ -2493,7 +2510,8 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
         default: {}
     }
     const QualType returnType = this.env.functions.get(target).returnType; // A copy: the body can check other bodies, which grows the table
-    if this.callBody(body, returnType, args, dest, out, span, self, ConstPointer()) {
+    const bool isImplicit = this.env.functions.get(target).implicitDefault;
+    if this.callBody(body, returnType, args, dest, out, span, self, ConstPointer(), isImplicit) {
         return true;
     }
     this.failedCalls.pushBack(FailedCall{target, span});
@@ -2504,13 +2522,14 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
  * Run a body: the one of a function, or the one of a lambda, which reads its captured variables through `captures`
  */
 f<bool> Evaluator.callBody(SirBody* body, const QualType& returnType, const Vector<ConstPointer>& args, const ConstPointer& dest, ConstValue& out,
-    const Span& span, const ConstPointer& receiver, const ConstPointer& captures) {
+    const Span& span, const ConstPointer& receiver, const ConstPointer& captures, bool freesFields = false) {
     if this.depth >= this.limits.callDepth {
         return this.fail(EvalStatus::LIMIT, String("The call depth limit of the evaluation is exceeded"), span);
     }
     Frame frame;
     frame.body = body;
     frame.captures = captures;
+    frame.freesFields = freesFields;
     frame.returnDest = dest;
     frame.returnsAggregate = isTypeId(returnType.id) && this.isAggregateType(returnType);
     frame.returnsReference = isTypeId(returnType.id) && this.isReferenceType(returnType);
