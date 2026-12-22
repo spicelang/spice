@@ -327,7 +327,7 @@ f<int> main() {
     check("string ops", ops == stringOps());
     printf("%s %s\n", formatted.getRaw(), ops.getRaw());
     check("bits", BITS == bits(123456789012345l));
-    printf("%ld\n", BITS);
+    printf("%lld\n", BITS);
     check("floating", FLOATING == floating());
     printf("%.17g\n", FLOATING);
     check("flow", FLOW == controlFlow(40));
