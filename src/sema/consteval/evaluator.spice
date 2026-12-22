@@ -190,6 +190,7 @@ p Frame.ctor() {
 }
 
 public type Evaluator struct {
+    public Vector<FunctionInstanceId> imageFunctions // The functions that the image of the last initializer refers to
     EvalEnv env
     EvalLimits limits
     ConstMemory memory
@@ -225,6 +226,7 @@ public f<EvalStatus> Evaluator.evaluateStaticAssert(SirBody* body, SirId block) 
     this.status = EvalStatus::OK;
     this.constantContext = true;
     this.failedCalls = Vector<FailedCall>();
+    this.imageFunctions = Vector<FunctionInstanceId>();
     this.steps = 0ul;
     Frame frame;
     frame.body = body;
@@ -260,6 +262,7 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType
     this.status = EvalStatus::OK;
     this.constantContext = true;
     this.failedCalls = Vector<FailedCall>();
+    this.imageFunctions = Vector<FunctionInstanceId>();
     this.steps = 0ul;
     Frame frame;
     frame.body = body;
@@ -1619,6 +1622,9 @@ f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType
         }
         return true;
     }
+    if this.isFunctionType(valueType) {
+        return this.readImageFunction(place, span, inBlob, image);
+    }
     unsigned long size = 0ul;
     if !this.getScalarSize(valueType, span, size) {
         return false;
@@ -1641,6 +1647,30 @@ f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType
         return false;
     }
     image.pushBack(value);
+    return true;
+}
+
+// A function of an image is the index of its instance plus one, nil is zero. A lambda has no place in an image
+f<bool> Evaluator.readImageFunction(const ConstPointer& place, const Span& span, bool inBlob, Vector<ConstValue>& image) {
+    if inBlob && !this.memory.isWritten(place, FN_VALUE_SIZE) {
+        image.pushBack(ConstValue(ConstKind::LONG, 0l));
+        return true;
+    }
+    unsigned long code = 0ul;
+    const MemResult read = this.memory.readInt(place, 8ul, code);
+    if read != MemResult::OK {
+        return this.failMemory(read, span);
+    }
+    if code == 0ul {
+        image.pushBack(ConstValue(ConstKind::LONG, 0l));
+        return true;
+    }
+    if (code >> 32ul) != FN_KIND_INSTANCE {
+        return this.failImageType(span);
+    }
+    const unsigned long index = code & 4294967295ul;
+    this.imageFunctions.pushBack(Id<FunctionInstance>(cast<unsigned int>(index)));
+    image.pushBack(ConstValue(ConstKind::LONG, cast<long>(index) + 1l));
     return true;
 }
 
@@ -1734,6 +1764,10 @@ f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueTyp
     }
     const TypeKind kind = this.env.types.get(valueType.id).kind;
     const ConstValue value = image.get(next++);
+    if this.isFunctionType(valueType) {
+        const unsigned long code = value.bits == 0l ? 0ul : (FN_KIND_INSTANCE << 32ul) | cast<unsigned long>(value.bits - 1l);
+        return this.writeFunctionValue(place, code, 0ul, span);
+    }
     if kind != TypeKind::PTR && kind != TypeKind::STRING {
         return this.writeScalar(place, valueType, span, value);
     }
@@ -1788,7 +1822,7 @@ f<bool> Evaluator.getParts(const ConstPointer& place, const QualType& valueType,
     isAggregate = true;
     switch node.kind {
         case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM, TypeKind::PTR,
-            TypeKind::STRING: {
+            TypeKind::STRING, TypeKind::FUNCTION, TypeKind::PROCEDURE: {
             isAggregate = false;
             return true;
         }

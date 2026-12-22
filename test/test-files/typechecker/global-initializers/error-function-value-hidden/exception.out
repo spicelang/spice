@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:3:1:
+Not supported at compile time: The value refers to the function 'libHidden' of another module, which is not public
+
+3  const Op BAD = makeHidden();
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

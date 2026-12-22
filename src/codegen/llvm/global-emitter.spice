@@ -3,6 +3,9 @@
 // Std imports
 import "std/data/vector";
 import "std/type/type-conversion";
+import "@/codegen/llvm/call-emitter";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/fn-ptr-emitter";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -35,6 +38,7 @@ public type GlobalEmitter struct {
     const Interner* interner
     public const ModelView* model // For the debug info of the globals, `nil` without
     public unsigned int shard // The shard of the unit. Only the shard 0 defines the globals of the module, the others declare them
+    public FnEmitContext* functions // For the functions that a computed value refers to, `nil` without
 }
 
 public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, ResolvedTables* resolved, const Interner* interner) {
@@ -45,6 +49,7 @@ public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const Dec
     this.interner = interner;
     this.model = nil<const ModelView*>;
     this.shard = 0u;
+    this.functions = nil<FnEmitContext*>;
 }
 
 /**
@@ -217,6 +222,9 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
         return llvm::getConstNamedStruct(this.unit.types.lower(valueType.id), parts);
     }
     const ConstValue value = image.get(next++);
+    if node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE {
+        return this.emitFunctionValue(value);
+    }
     if node.kind != TypeKind::PTR && node.kind != TypeKind::STRING {
         return emitConstValue(*this.unit, *this.store, valueType, value, String(), 0u);
     }
@@ -230,4 +238,21 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
 
 f<unsigned int> GlobalEmitter.getLine(const Span& span) {
     return this.model != nil<const ModelView*> ? this.model.getLine(span) : 0u;
+}
+
+// The fat pointer of a function of an image, which has no captures
+f<llvm::Value> GlobalEmitter.emitFunctionValue(const ConstValue& value) {
+    const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(*this.unit.context));
+    llvm::Value code = nullPtr;
+    if value.bits != 0l {
+        assert this.functions != nil<FnEmitContext*>;
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(value.bits - 1l));
+        const llvm::Function thunk = getOrCreateFatFctPtrThunk(*this.functions, declareFunction(*this.functions, id));
+        code = thunk.asValue();
+    }
+    Vector<llvm::Value> fields;
+    fields.pushBack(code);
+    fields.pushBack(nullPtr);
+    fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(*this.unit.context), 0ul));
+    return llvm::getConstNamedStruct(this.unit.types.getFatPtrType(), fields);
 }

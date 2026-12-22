@@ -72,8 +72,10 @@ public f<llvm::Function> getOrCreateFatFctPtrThunk(FnEmitContext& ctx, llvm::Fun
         builder.createRet(call);
     }
 
-    // Continue in the function that references the function
-    builder.setInsertPoint(origBlock);
+    // Continue in the function that references the function. The initializer of a global is in none
+    if !origBlock.isNull() {
+        builder.setInsertPoint(origBlock);
+    }
     ctx.blockTerminated = false;
     return thunk;
 }
