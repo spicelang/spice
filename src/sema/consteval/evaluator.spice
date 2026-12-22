@@ -488,6 +488,12 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
     if !this.step(header.span) {
         return false;
     }
+    // A discarded value that the body destructs later, like the result of a call, has to stay until then
+    if this.isAggregateType(header.valueType) && this.isTemporary(frame, id) {
+        ConstPointer kept;
+        out = ConstValue();
+        return this.materialize(frame, id, kept);
+    }
     // The value of an expression of a reference type is the value of its referent
     if this.isReferenceType(header.valueType) {
         if store.getKind(id) == SirKind::ASSIGN {
@@ -1125,6 +1131,17 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
  * Evaluate an expression and build its value in the memory at `dest`: a scalar is written, an aggregate is built field by field, element by element or copied
  * from the place that it names
  */
+// Whether the value of the node is a temporary that the body destructs
+f<bool> Evaluator.isTemporary(const Frame& frame, SirId id) {
+    for unsigned long i = 0ul; i < frame.body.temps.getSize(); i++ {
+        const TempInfo& temp = frame.body.temps.get(i);
+        if temp.producer == id.index && temp.suffix == 0u {
+            return true;
+        }
+    }
+    return false;
+}
+
 // A value that only exists as a value, but is used as a place: it is built in a temporary that lives as long as the frame
 f<bool> Evaluator.materialize(Frame& frame, SirId id, ConstPointer& out) {
     const SirHeader* header = getSirHeader(frame.body.store, id);
