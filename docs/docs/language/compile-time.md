@@ -66,9 +66,34 @@ f<int> main() {
 }
 ```
 
-A global with a computed value needs an explicit type, which has to be `int`, `short`, `long`, `byte`, `char`, `bool` or
-`double`. Its value cannot be used as the size of an array yet. The initializer can only read globals that are `const`,
+A global with a computed value needs an explicit type: `int`, `short`, `long`, `byte`, `char`, `bool`, `double`, or an
+array or a struct of these types and enums. Its value cannot be used as the size of an array yet. The initializer can only read globals that are `const`,
 and a global whose value depends on itself is an error.
+
+## Tables and structs
+
+A computed array or struct becomes a part of the program, so nothing has to fill it at runtime. A `const` one is placed in
+read-only memory.
+
+```spice
+f<int[256]> makeSquares() {
+    int[256] table;
+    for int i = 0; i < 256; i++ {
+        table[i] = i * i;
+    }
+    return table;
+}
+
+const int[256] SQUARES = makeSquares();
+
+f<int> main() {
+    printf("%d\n", SQUARES[12]);
+}
+```
+
+Every element of the result has to be set. Pointers, strings, unions and interfaces are not supported in such a value yet,
+and neither is a struct that has a copy constructor, needs one or has virtual methods. A computed value takes at most
+16 MiB.
 
 ## What can be evaluated
 

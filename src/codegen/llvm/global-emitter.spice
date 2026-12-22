@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
@@ -14,8 +15,11 @@ import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
+import "@/sema/model/const-value";
 import "@/sema/model/decls";
+import "@/sema/model/instances";
 import "@/sema/model/resolved";
+import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
 /**
@@ -83,7 +87,12 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     llvm::Value initializer;
     if this.resolved.hasGlobalInit(decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);
-        initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
+        if init.image.isEmpty() {
+            initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
+        } else {
+            unsigned long next = 0ul;
+            initializer = this.emitImage(globalType, init.image, next);
+        }
     } else {
         initializer = emitDefaultValue(*this.unit, *this.store, nil<const ModelView*>, globalType);
     }
@@ -97,6 +106,30 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
         this.unit.debug.generateGlobalVarDebugInfo(var, types.getLine(header.span), types.getType(globalType), !globalType.quals.isPublic());
     }
+}
+
+// The constant of an array or a struct, from the scalars of its elements and fields
+f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<ConstValue>& image, unsigned long& next) {
+    const TypeNode& node = this.store.get(valueType.id);
+    Vector<llvm::Value> parts;
+    if node.kind == TypeKind::ARRAY {
+        const QualType itemType = QualType(node.inner, valueType.quals);
+        for unsigned long i = 0ul; i < node.arraySize; i++ {
+            parts.pushBack(this.emitImage(itemType, image, next));
+        }
+        return llvm::getConstArray(this.unit.types.lower(node.inner), parts);
+    }
+    if node.kind == TypeKind::STRUCT {
+        StructInstanceId id;
+        const bool found = this.model.instances.findStruct(valueType.id, id);
+        assert found;
+        const StructInstance& instance = this.model.instances.structs.get(id);
+        for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+            parts.pushBack(this.emitImage(instance.fieldTypes.get(i), image, next));
+        }
+        return llvm::getConstNamedStruct(this.unit.types.lower(valueType.id), parts);
+    }
+    return emitConstValue(*this.unit, *this.store, valueType, image.get(next++), String(), 0u);
 }
 
 f<unsigned int> GlobalEmitter.getLine(const Span& span) {

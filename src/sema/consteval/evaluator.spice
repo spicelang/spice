@@ -149,6 +149,9 @@ type Completion enum {
     RETURN
 }
 
+// The largest array or struct that a global can be computed as
+const unsigned long MAX_IMAGE_SIZE = 16777216ul;
+
 /**
  * The state of one call: the memory of the locals of the body, by `LocalId`, and the value of a `return`
  */
@@ -235,9 +238,11 @@ public f<EvalStatus> Evaluator.evaluateStaticAssert(SirBody* body, SirId block) 
  * Evaluate the initializer of a global variable, which is a constant context
  *
  * @param body The body of the initializer: its root returns the value
- * @param value Receives the value, which is a scalar, if the status is OK
+ * @param resultType The type of the global
+ * @param value Receives a scalar value, if the status is OK
+ * @param image Receives the scalars of an array or a struct, if the status is OK
  */
-public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, ConstValue& value) {
+public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType& resultType, ConstValue& value, Vector<ConstValue>& image) {
     this.status = EvalStatus::OK;
     this.constantContext = true;
     this.failedCalls = Vector<FailedCall>();
@@ -248,9 +253,25 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, ConstValue& va
         frame.locals.pushBack(ConstPointer());
     }
     Completion completion = Completion::NORMAL;
-    const bool ok = this.execStmt(frame, body.root, completion);
-    if ok {
-        value = frame.value;
+    bool ok = true;
+    frame.returnsAggregate = this.isAggregateType(resultType);
+    if frame.returnsAggregate {
+        const Span span = body.store.getBlock(body.root).header.span;
+        unsigned long size = 0ul;
+        ok = this.getSize(resultType, span, size);
+        if ok && size > MAX_IMAGE_SIZE {
+            ok = this.fail(EvalStatus::LIMIT, String("The constant is larger than 16 MiB"), span);
+        }
+        ok = ok && this.allocateTemp(size, span, frame.returnDest);
+        if ok {
+            this.evaluationStorage.pushBack(frame.returnDest);
+        }
+        ok = ok && this.execStmt(frame, body.root, completion) && this.readImage(frame.returnDest, resultType, span, image);
+    } else {
+        ok = this.execStmt(frame, body.root, completion);
+        if ok {
+            value = frame.value;
+        }
     }
     for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
         this.memory.release(frame.locals.get(i));
@@ -1527,6 +1548,95 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
  * The memory of a global variable. It is created on the first use with the literal of its declaration, or zero, and lives until the evaluation ends, so the
  * writes of one call are visible to the next one
  */
+// Read the scalars of an array or a struct, in the order of its elements and fields
+f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType, const Span& span, Vector<ConstValue>& image) {
+    Vector<ConstPointer> places;
+    Vector<QualType> types;
+    bool isAggregate = false;
+    if !this.getParts(place, valueType, span, isAggregate, places, types) {
+        return false;
+    }
+    if !isAggregate {
+        ConstValue value;
+        if !this.readScalar(place, valueType, span, value) {
+            return false;
+        }
+        image.pushBack(value);
+        return true;
+    }
+    for unsigned long i = 0ul; i < places.getSize(); i++ {
+        if !this.step(span) || !this.readImage(places.get(i), types.get(i), span, image) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Write the scalars of an image back to memory, starting at the given one
+f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueType, const Span& span, const Vector<ConstValue>& image, unsigned long& next) {
+    Vector<ConstPointer> places;
+    Vector<QualType> types;
+    bool isAggregate = false;
+    if !this.getParts(place, valueType, span, isAggregate, places, types) {
+        return false;
+    }
+    if !isAggregate {
+        return this.writeScalar(place, valueType, span, image.get(next++));
+    }
+    for unsigned long i = 0ul; i < places.getSize(); i++ {
+        if !this.writeImage(places.get(i), types.get(i), span, image, next) {
+            return false;
+        }
+    }
+    return true;
+}
+
+f<bool> Evaluator.failImageType(const Span& span) {
+    return this.fail(EvalStatus::UNSUPPORTED, String("A constant with pointers, strings, unions or interfaces is not supported yet"), span);
+}
+
+// The elements of an array or the fields of a struct at a place. A scalar has none. A type that an image cannot hold is an error
+f<bool> Evaluator.getParts(const ConstPointer& place, const QualType& valueType, const Span& span, bool& isAggregate, Vector<ConstPointer>& places,
+    Vector<QualType>& types) {
+    const TypeNode node = this.env.types.get(valueType.id); // A copy: the lookups can grow the table
+    isAggregate = true;
+    switch node.kind {
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM: {
+            isAggregate = false;
+            return true;
+        }
+        case TypeKind::ARRAY: {
+            const QualType itemType = QualType(node.inner, valueType.quals);
+            unsigned long itemSize = 0ul;
+            if node.arraySize == ARRAY_SIZE_UNKNOWN || !this.getSize(itemType, span, itemSize) {
+                return this.failImageType(span);
+            }
+            for unsigned long i = 0ul; i < node.arraySize; i++ {
+                places.pushBack(place.advance(i * itemSize));
+                types.pushBack(itemType);
+            }
+            return true;
+        }
+        case TypeKind::STRUCT: {
+            StructInstanceId instanceId;
+            AggregateLayout layout;
+            if !this.env.instances.findStruct(valueType.id, instanceId) || !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, valueType.id, layout) {
+                return this.failImageType(span);
+            }
+            const StructInstance instance = this.env.instances.structs.get(instanceId);
+            if this.env.shapes.hasVTablePtr(valueType.id) || !instance.interfaceTypes.isEmpty() {
+                return this.failImageType(span);
+            }
+            for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+                places.pushBack(place.advance(layout.offsets.get(i)));
+                types.pushBack(instance.fieldTypes.get(i));
+            }
+            return true;
+        }
+        default: { return this.failImageType(span); }
+    }
+}
+
 f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const Span& span, ConstPointer& out) {
     if this.env.resolved == nil<ResolvedTables*> {
         return this.unsupported(SirKind::GLOBAL_REF, span);
@@ -1554,6 +1664,11 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
         return zeroed == MemResult::OK || this.failMemory(zeroed, span);
     }
     const GlobalInit& init = this.env.resolved.getGlobalInit(global);
+    if !init.image.isEmpty() {
+        const Vector<ConstValue> image = init.image; // A copy: the lookups of the fields can grow the tables
+        unsigned long next = 0ul;
+        return this.writeImage(out, valueType, span, image, next);
+    }
     if !isString {
         return this.writeScalar(out, valueType, span, init.value);
     }

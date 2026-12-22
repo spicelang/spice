@@ -1,0 +1,14 @@
+f<int[256]> makeSquares() {
+    int[256] table;
+    for int i = 0; i < 256; i++ {
+        table[i] = i * i;
+    }
+    return table;
+}
+
+// A lookup table that is computed at compile time is a constant of the module
+const int[256] SQUARES = makeSquares();
+
+f<int> main() {
+    printf("%d\n", SQUARES[255]);
+}

@@ -49,6 +49,7 @@ public p EnumItemValues.ctor() {}
 public type GlobalInit struct {
     public ConstValue value
     public String text
+    public Vector<ConstValue> image // The scalars of an array or a struct, in the order of its elements and fields. Empty for any other value
     public Span span // The position of the literal, which the debug info of a string refers to
 }
 
