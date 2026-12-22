@@ -1,0 +1,42 @@
+// A computed value can refer to functions, which builds a table of them at compile time
+import "./flib";
+
+f<int> square(int x) {
+    return x * x;
+}
+
+p shout(int x) {
+    printf("shout %d\n", x);
+}
+
+type Table struct {
+    Op[2] ops
+    p(int) log
+}
+
+f<Table> makeTable() {
+    Table table;
+    table.ops[0].apply = square;
+    table.ops[1] = makePublic();
+    table.log = shout;
+    return table;
+}
+
+const Table TABLE = makeTable();
+const Op SINGLE = makePublic();
+
+f<int> atCompileTime() {
+    f<int>(int) apply = TABLE.ops[0].apply;
+    return apply(7);
+}
+
+const int COMPUTED = atCompileTime();
+
+f<int> main() {
+    Op first = TABLE.ops[0];
+    Op second = TABLE.ops[1];
+    p(int) log = TABLE.log;
+    f<int>(int) single = SINGLE.apply;
+    printf("%d %d %d %d\n", first.apply(3), second.apply(4), single(5), COMPUTED);
+    log(1);
+}

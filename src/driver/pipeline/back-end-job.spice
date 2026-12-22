@@ -6,6 +6,8 @@ import "std/io/filepath";
 import "std/type/type-conversion";
 
 // Own imports
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/sir/sir-body-table";
 import "@/spice_packages/llvm/llvm" as llvm;
 import "@/base/interner";
 import "@/codegen/emit/object-emitter";
@@ -36,7 +38,6 @@ import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
 import "@/sema/model/ops-rules";
-import "@/sema/sir/sir-body-table";
 import "@/sema/types/target-layout";
 import "@/source/source-file";
 import "@/source/source-manager";
@@ -146,6 +147,9 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, un
     GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
     globals.model = &model;
     globals.shard = shard;
+    const SirBody noBody = SirBody();
+    FnEmitContext globalContext = FnEmitContext(&unit, &noBody, inputs.consts, &sema.types, &interner, inputs.ops, inputs.sourceManager, &model);
+    globals.functions = &globalContext;
     globals.emitModule(module);
     if sema.special.panicHandler.isSet {
         model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));

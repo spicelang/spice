@@ -1,0 +1,5 @@
+import "./flib";
+
+const Op BAD = makeHidden();
+
+f<int> main() {}

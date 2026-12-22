@@ -91,8 +91,11 @@ f<int> main() {
 }
 ```
 
-Every element of the result has to be set. Unions, function values and interface values are not supported in such a value
-yet. A computed value takes at most 16 MiB.
+Every element of the result has to be set. Unions and interface values are not supported in such a value yet. A computed
+value takes at most 16 MiB.
+
+A field of such a value can refer to a function, which builds a table of functions at compile time. It cannot refer to a
+lambda, and a function of another module has to be `public`.
 
 ## Heap memory
 

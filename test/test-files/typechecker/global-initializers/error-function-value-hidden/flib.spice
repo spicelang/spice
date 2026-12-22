@@ -1,0 +1,23 @@
+public f<int> libDouble(int x) {
+    return x * 2;
+}
+
+f<int> libHidden(int x) {
+    return x * 3;
+}
+
+public type Op struct {
+    public f<int>(int) apply
+}
+
+public f<Op> makePublic() {
+    Op op;
+    op.apply = libDouble;
+    return op;
+}
+
+public f<Op> makeHidden() {
+    Op op;
+    op.apply = libHidden;
+    return op;
+}
