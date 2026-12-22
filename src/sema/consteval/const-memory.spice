@@ -82,6 +82,13 @@ public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
     this.live = true;
 }
 
+// The entry of a dead allocation stays, so a later access is reported as such, but its content is given back to the host
+p ConstAllocation.discard() {
+    this.live = false;
+    this.bytes = Vector<byte>();
+    this.written = Vector<byte>();
+}
+
 public type ConstMemory struct {
     Vector<ConstAllocation> allocations // The entry 0 is a placeholder for the null pointer
     unsigned long liveBytes
@@ -134,8 +141,8 @@ public f<MemResult> ConstMemory.free(const ConstPointer& pointer) {
     if allocation.kind != AllocKind::HEAP || !allocation.live || pointer.offset != 0ul {
         return MemResult::INVALID_FREE;
     }
-    allocation.live = false;
     this.liveBytes -= allocation.bytes.getSize();
+    allocation.discard();
     return MemResult::OK;
 }
 
@@ -294,8 +301,8 @@ public p ConstMemory.release(const ConstPointer& pointer) {
     ConstAllocation& allocation = this.allocations.get(pointer.allocation);
     assert allocation.kind == AllocKind::STACK;
     if allocation.live {
-        allocation.live = false;
         this.liveBytes -= allocation.bytes.getSize();
+        allocation.discard();
     }
 }
 

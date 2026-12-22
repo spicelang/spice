@@ -880,7 +880,7 @@ f<bool> testEvaluatorCallsStringIntrinsics() {
 f<bool> testEvaluatorReportsUndefinedBehaviorOfIntrinsics() {
     const string[3] bodies = [
         "        heap byte* data = malloc(4ul);\n        data[0] = cast<byte>(0);\n        memcpy(&data[0], &data[0], 1ul);\n",
-        "        heap byte* data = malloc(4ul);\n        free(data);\n        free(data);\n",
+        "        heap byte* data = malloc(4ul);\n        free(data);\n        free(data);\n        data = nil<heap byte*>;\n",
         "        heap byte* data = malloc(4ul);\n        data = realloc(data, 0ul);\n"
     ];
     for unsigned long i = 0ul; i < 3ul; i++ {
@@ -888,5 +888,14 @@ f<bool> testEvaluatorReportsUndefinedBehaviorOfIntrinsics() {
         ConstValue value;
         assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value) == EvalStatus::UNDEFINED_BEHAVIOR;
     }
+    return true;
+}
+
+#[test]
+f<bool> testEvaluatorPassesSizedArraysToIntrinsics() {
+    const string source = "ext f<int> memcmp(byte[], byte[], unsigned long);\n\nf<int> run() {\n    byte[2] lhs = [cast<byte>(1), cast<byte>(2)];\n    byte[2] rhs = [cast<byte>(1), cast<byte>(3)];\n    return memcmp(lhs, rhs, 2ul) < 0 ? 1 : 0;\n}\n";
+    ConstValue value;
+    assert evaluate(source, "run", Vector<ConstValue>(), value) == EvalStatus::OK;
+    assert value.asInt() == 1;
     return true;
 }

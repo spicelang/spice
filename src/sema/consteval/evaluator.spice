@@ -1396,6 +1396,16 @@ f<bool> Evaluator.evalExtCall(Frame& frame, const CallNode& node, ConstValue& ou
         if arg.passing != ArgPassing::BY_VALUE {
             return this.unsupported(SirKind::ARG, arg.header.span);
         }
+        // A sized array that is passed for an array of an unknown size is passed by its address
+        const QualType argType = this.valueTypeOf(this.typeOf(frame, arg.expr));
+        if getKind(*this.env.types, argType.id) == TypeKind::ARRAY && this.isAggregateType(argType) {
+            ConstPointer array;
+            if !this.evalPlace(frame, arg.expr, array) {
+                return false;
+            }
+            args.pushBack(cast<unsigned long>(encodePointer(array)));
+            continue;
+        }
         if !this.evalExpr(frame, arg.expr, value) {
             return false;
         }
