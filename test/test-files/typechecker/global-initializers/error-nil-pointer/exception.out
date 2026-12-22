@@ -1,8 +1,0 @@
-[Error|Compiler]:
-Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
-
-[Error|Semantic] ./source.spice:2:1:
-Not supported at compile time: A computed value of type int* is not supported yet
-
-2  int* INT_PTR = nil<int*>;
-   ^^^^^^^^^^^^^^^^^^^^^^^^^

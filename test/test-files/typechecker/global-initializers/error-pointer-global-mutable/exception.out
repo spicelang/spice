@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:11:1:
+Not supported at compile time: A global variable that is not const cannot point to promoted memory
+
+11  public int* BAD = make();
+    ^^^^^^^^^^^^^^^^^^^^^^^^^

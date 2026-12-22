@@ -288,6 +288,19 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType
         if ok {
             value = frame.value;
         }
+        // The memory that a pointer result points to is read like the one of an aggregate, while the locals still live
+        const TypeKind kind = getKind(*this.env.types, resultType.id);
+        if ok && (kind == TypeKind::PTR || kind == TypeKind::STRING) {
+            const Span span = body.store.getBlock(body.root).header.span;
+            ConstPointer slot;
+            ImageBuilder builder;
+            ok = this.allocateTemp(8ul, span, slot);
+            if ok {
+                this.evaluationStorage.pushBack(slot);
+            }
+            ok = ok && this.storePointer(slot, decodePointer(value.bits), span) && this.readImage(slot, resultType, span, builder, false, image);
+            blobs = builder.blobs;
+        }
     }
     for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
         this.memory.release(frame.locals.get(i));
@@ -1844,7 +1857,7 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
     }
     const GlobalInit& init = this.env.resolved.getGlobalInit(global);
     const TypeKind kind = this.env.types.get(valueType.id).kind;
-    if kind == TypeKind::ARRAY || kind == TypeKind::STRUCT {
+    if kind == TypeKind::ARRAY || kind == TypeKind::STRUCT || (kind == TypeKind::PTR && !init.image.isEmpty()) {
         const Vector<ConstValue> image = init.image; // A copy: the lookups of the fields can grow the tables
         unsigned long next = 0ul;
         Vector<ConstPointer> blobs;

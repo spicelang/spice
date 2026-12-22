@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:5:1:
+Undefined behavior at compile time: The computed string is nil or does not end with a zero byte
+
+5  const string BAD = make();
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^

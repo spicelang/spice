@@ -1,7 +1,8 @@
-f<string> get() {
-    return "a";
+// A global that is not const can only hold a struct that is copied bit by bit
+f<String> get() {
+    return String("a");
 }
 
-const string A = get();
+String A = get();
 
 f<int> main() {}

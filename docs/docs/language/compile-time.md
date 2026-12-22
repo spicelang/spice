@@ -115,6 +115,9 @@ f<int> main() {
 }
 ```
 
+A `string` or a pointer can be computed as well. A computed `string` behaves like a literal. The memory that a computed
+pointer points to is promoted like the one above.
+
 Such a global has to be `const`, because the memory can neither be freed nor reallocated. For the same reason, calling a
 method without `const` on it is an error. Writing to it in another way, like through a `const String&` parameter, is
 undefined behavior. A result that points to a local variable of the evaluated function, or to freed memory, is an error.

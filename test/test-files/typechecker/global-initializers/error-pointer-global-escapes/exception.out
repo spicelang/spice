@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:8:18:
+The result of the evaluation does not outlive it: The result points to a variable or to freed memory
+
+8  const int* BAD = make();
+                    ^^^^^^

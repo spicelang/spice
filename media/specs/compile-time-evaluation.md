@@ -21,9 +21,8 @@
 - [x] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [x] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [x] Phase 2: Constant contexts for global initializers and `static_assert`
-- [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Arrays and structs with the memory that
-      they point to are done. Computed `string` and pointer globals that are no part of an array or a struct are open, and so
-      are unions and function values
+- [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Arrays, structs, strings and pointers with
+      the memory that they point to are done. Unions and function values are open
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels). `case` labels and array
       sizes in function bodies are done. Sizes in declarations can use operators and constants, calls in them are open
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase

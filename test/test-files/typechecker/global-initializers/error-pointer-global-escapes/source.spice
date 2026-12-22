@@ -1,0 +1,10 @@
+f<int*> make() {
+    int local = 1;
+    unsafe {
+        return &local;
+    }
+}
+
+const int* BAD = make();
+
+f<int> main() {}
