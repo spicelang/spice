@@ -27,4 +27,6 @@ jobs:
       - name: Check the PR title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: python tools/check_commit_message.py --title "$PR_TITLE"
+          # Dependabot cannot shorten its titles, which contain dependency names, versions and directories
+          LENGTH_FLAG: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && '--no-length-limit' || '' }}
+        run: python tools/check_commit_message.py --title "$PR_TITLE" $LENGTH_FLAG

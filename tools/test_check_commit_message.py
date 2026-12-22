@@ -110,6 +110,12 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Expected format", err)
 
+    def test_no_length_limit(self):
+        long_title = "[CI] Bump " + "x" * 70
+        self.assertEqual(run_main("--title", long_title)[0], 1)
+        self.assertEqual(run_main("--title", long_title, "--no-length-limit")[0], 0)
+        self.assertEqual(run_main("--title", "Bump " + "x" * 70, "--no-length-limit")[0], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
