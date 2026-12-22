@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:1:15:
+Cycle in the compile-time evaluation: The value of the global variable 'A' depends on itself through a call
+
+1  const int A = get();
+                 ^^^^^

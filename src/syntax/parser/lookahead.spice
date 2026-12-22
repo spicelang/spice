@@ -72,6 +72,16 @@ public f<bool> Lookahead.isNegativeNumericConstantAhead() {
 }
 
 /**
+ * @return Whether the next tokens are a literal and the `;` behind it
+ */
+public f<bool> Lookahead.isLoneConstantAhead() {
+    if this.isNegativeNumericConstantAhead() {
+        return this.state.tokenAt(2l) == TokenType::SEMICOLON;
+    }
+    return isConstantStart(this.state.tokenAt(0l)) && this.state.tokenAt(1l) == TokenType::SEMICOLON;
+}
+
+/**
  * Match a balanced `<` ... `>` group of type tokens. The first token is assumed to be the `<` and is not verified.
  *
  * @param startOffset Offset of the `<`

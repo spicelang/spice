@@ -1,0 +1,8 @@
+f<int> divide(int x) {
+    return 1 / x;
+}
+
+const int A = divide(0);
+const int B = A + 1;
+
+f<int> main() {}

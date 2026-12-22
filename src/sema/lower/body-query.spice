@@ -7,6 +7,7 @@ import "@/sema/lower/implicit-members";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
+import "@/sema/types/type-store";
 
 /**
  * What a request for the body of an instance found out
@@ -28,6 +29,13 @@ public type IBodyHost interface {
      * @return Whether the instance has a body that can be checked. False reports no diagnostic
      */
     public f<bool> checkInstanceNow(FunctionInstanceId instance);
+
+    /**
+     * Check the default values of the fields of a struct or union, which the evaluation reads, if they are not checked yet
+     *
+     * @param aggregate The type of the struct or union. Any other type is left alone
+     */
+    public p prepareDefaults(TypeId aggregate);
 }
 
 /**
@@ -61,6 +69,8 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
     if this.sema.analysis.functionState(instance).checking {
         return RequireResult::CYCLE;
     }
+    // The lowering of a constructor takes the default values of the fields
+    this.prepareDefaults(this.sema.instances.functions.get(instance).thisType.id);
     // An implicit member has its body from the lowering of the structs, and no check of its own
     this.lower(instance);
     const bool hasBody = this.sema.instances.functions.get(instance).body != noSirBodyId();
@@ -83,6 +93,17 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
     this.lower(instance);
     elaborateBodyDrops(*this.sema, body);
     return RequireResult::READY;
+}
+
+/**
+ * Make sure that the default values of the fields of a struct or union are known
+ *
+ * @param aggregate The type of the struct or union. Any other type is left alone
+ */
+public p BodyQuery.prepareDefaults(TypeId aggregate) {
+    if isTypeId(aggregate) {
+        this.host.prepareDefaults(aggregate);
+    }
 }
 
 p BodyQuery.lower(FunctionInstanceId instance) {

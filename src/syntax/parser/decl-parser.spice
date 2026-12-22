@@ -518,7 +518,9 @@ f<NodeId> DeclParser.parseAliasDef() {
 }
 
 /**
- * globalVarDef: dataType TYPE_IDENTIFIER (ASSIGN constant)? SEMICOLON
+ * globalVarDef: dataType TYPE_IDENTIFIER (ASSIGN assignExpr)? SEMICOLON
+ *
+ * An initializer that is nothing but a literal is a `constant`, any other one is a `value`, which is evaluated at compile time
  *
  * @return GLOBAL_VAR_DEF
  */
@@ -534,7 +536,11 @@ f<NodeId> DeclParser.parseGlobalVarDef() {
     node.varName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.consumeIf(TokenType::ASSIGN) {
-        node.constant = this.exprs.parseConstant();
+        if this.lookahead.isLoneConstantAhead() {
+            node.constant = this.exprs.parseConstant();
+        } else {
+            node.value = this.exprs.parseAssignExpr();
+        }
     }
     this.state.expect(TokenType::SEMICOLON);
     return this.state.store.addGlobalVarDef(node, this.state.finishSpan(start));

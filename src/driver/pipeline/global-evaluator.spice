@@ -1,0 +1,161 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/driver/pipeline/body-visitor";
+import "@/driver/pipeline/comptime-eval";
+import "@/driver/pipeline/field-default-service";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/evaluator";
+import "@/sema/lower/body-query";
+import "@/sema/lower/body-query-callees";
+import "@/sema/lower/drop-elaboration";
+import "@/sema/lower/implicit-members";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/model/ops-rules";
+import "@/sema/model/resolved";
+import "@/sema/sir/sir-body-table";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/source/source-manager";
+import "@/source/span";
+
+/**
+ * The values of the global variables with a computed initializer. A global is evaluated when its value is needed first, while the bodies are checked, and at the
+ * latest once all bodies are checked (`requireAll`). The evaluation checks the initializer and the bodies that it calls on demand, so it can run in the middle of
+ * the check of another body
+ */
+public type GlobalEvaluator struct : IGlobalEvaluation {
+    BodyVisitor* visitor
+    SemaContext* sema
+    Interner* interner
+    SirBodyTable* bodies
+    ConstPool* consts
+    OpRuleTable* ops
+    ITargetLayout* layout
+    IDiagnosticSink* sink
+    const SourceManager* sourceManager
+    FieldDefaultService* fieldDefaults // For the constructors that are lowered for the evaluation
+    bool zeroFields
+}
+
+public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, SirBodyTable* bodies, ConstPool* consts, OpRuleTable* ops,
+    ITargetLayout* layout, IDiagnosticSink* sink, const SourceManager* sourceManager, FieldDefaultService* fieldDefaults, bool zeroFields) {
+    this.visitor = visitor;
+    this.sema = sema;
+    this.interner = interner;
+    this.bodies = bodies;
+    this.consts = consts;
+    this.ops = ops;
+    this.layout = layout;
+    this.sink = sink;
+    this.sourceManager = sourceManager;
+    this.fieldDefaults = fieldDefaults;
+    this.zeroFields = zeroFields;
+}
+
+/**
+ * Evaluate the globals that nothing asked for so far, in the order of their preparation
+ */
+public p GlobalEvaluator.requireAll() {
+    // The count is read in every round: a runtime module that an evaluation loads can declare globals
+    for unsigned long i = 0ul; i < this.sema.resolved.computedGlobalOrder.getSize(); i++ {
+        const DeclId global = this.sema.resolved.computedGlobalOrder.get(i);
+        this.requireGlobal(global, this.sema.decls.get(global).span);
+    }
+}
+
+/**
+ * @inheritDoc
+ */
+public p GlobalEvaluator.requireGlobal(DeclId global, const Span& span) {
+    if !this.sema.resolved.isComputedGlobal(global) {
+        return;
+    }
+    switch this.sema.resolved.getComputedGlobalState(global) {
+        case ComputedGlobalState::PENDING: {}
+        case ComputedGlobalState::EVALUATING: {
+            const String name = String(this.interner.get(this.sema.decls.get(global).name));
+            this.report(SemanticErrorType::COMPTIME_CYCLE, span, "The value of the global variable '" + name + "' depends on itself");
+            return;
+        }
+        default: { return; }
+    }
+    this.sema.resolved.setComputedGlobalState(global, ComputedGlobalState::EVALUATING);
+    const bool ok = this.evaluate(global);
+    this.sema.resolved.setComputedGlobalState(global, ok ? ComputedGlobalState::DONE : ComputedGlobalState::FAILED);
+}
+
+f<bool> GlobalEvaluator.evaluate(DeclId global) {
+    const SirBodyId bodyId = this.visitor.checkGlobalInitializer(global);
+    const Span span = this.sema.decls.get(global).span;
+    if bodyId == noSirBodyId() {
+        // Every error has been reported. Without one, the check gave up, which must not leave the global at zero
+        if !this.visitor.hasSoftErrors() {
+            this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The initializer cannot be evaluated at compile time"));
+        }
+        return false;
+    }
+    const QualType globalType = this.sema.resolved.getDeclType(global);
+    if !isScalarResultKind(getKind(this.sema.types, globalType.id)) {
+        TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+        this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span,
+            "A computed value of type " + printer.getName(globalType, false) + " is not supported yet");
+        return false;
+    }
+
+    SirBody* body = &this.bodies.get(bodyId);
+    elaborateBodyDrops(*this.sema, *body);
+    IBodyHost* host = this.visitor;
+    IFieldDefaultChecker* defaults = this.fieldDefaults;
+    ImplicitMemberLowering lowering = ImplicitMemberLowering(this.sema, this.bodies, this.interner, this.zeroFields, defaults);
+    BodyQuery query = BodyQuery(this.sema, this.bodies, host, &lowering);
+    BodyQueryCallees callees = BodyQueryCallees(&query, this.bodies, this.sema, this.interner);
+    ModelEnv model = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IAggregateShapes* shapes = &model;
+    ICalleeBodies* calleesPtr = &callees;
+    const EvalEnv env = makeEvalEnv(*this.sema, *this.consts, *this.ops, this.layout, shapes, calleesPtr);
+    Evaluator evaluator = Evaluator(env, EvalLimits());
+    ConstValue value;
+    const EvalStatus status = evaluator.evaluateInitializer(body, value);
+    if status == EvalStatus::OK {
+        GlobalInit init;
+        init.value = value;
+        init.span = span;
+        this.sema.resolved.setGlobalInit(global, init);
+        return true;
+    }
+    // A callee that has errors, or a global without a value, has been reported
+    if status != EvalStatus::ERROR || !this.visitor.hasSoftErrors() {
+        // A callee that is being checked needs the value of this global
+        if status == EvalStatus::CYCLE {
+            const String name = String(this.interner.get(this.sema.decls.get(global).name));
+            evaluator.detail = "The value of the global variable '" + name + "' depends on itself through a call";
+        }
+        const String message = formatEvalFailure(*this.sema, *this.interner, evaluator, *this.sourceManager);
+        this.report(getEvalErrorType(status), evaluator.errorSpan, message);
+    }
+    return false;
+}
+
+p GlobalEvaluator.report(SemanticErrorType code, const Span& span, const String& message) {
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);
+    diagnostic.soft = true; // All of them are reported
+    this.sink.report(span.file, diagnostic);
+}
+
+f<bool> isScalarResultKind(TypeKind kind) {
+    switch kind {
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE: { return true; }
+        default: { return false; }
+    }
+}

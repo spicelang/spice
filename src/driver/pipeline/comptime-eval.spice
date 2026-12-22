@@ -16,7 +16,6 @@ import "@/sema/lower/body-query-callees";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
-import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/model/ops-rules";
@@ -39,6 +38,8 @@ type CheckedBodiesHost struct : IBodyHost {}
 public f<bool> CheckedBodiesHost.checkInstanceNow(FunctionInstanceId _instance) {
     return false;
 }
+
+public p CheckedBodiesHost.prepareDefaults(TypeId _aggregate) {}
 
 /**
  * Evaluate a function of the main module, that takes no arguments, and print its result or why there is none
@@ -137,31 +138,47 @@ p reportStaticAssert(SemaContext& sema, Interner& interner, ConstPool& consts, c
     const Span span = store.getStaticAssert(node).header.span;
     // The condition itself is false, everything else means that it could not be evaluated
     const bool isFalse = status == EvalStatus::ASSERTION && evaluator.failedCalls.isEmpty() && evaluator.errorSpan.start == span.start;
-    SemanticErrorType code = SemanticErrorType::COMPTIME_NOT_CONSTANT;
-    if isFalse {
-        code = SemanticErrorType::STATIC_ASSERT_FAILED;
-    } else if status == EvalStatus::UNSUPPORTED {
-        code = SemanticErrorType::COMPTIME_UNSUPPORTED;
-    } else if status == EvalStatus::UNDEFINED_BEHAVIOR {
-        code = SemanticErrorType::COMPTIME_UB;
-    } else if status == EvalStatus::LIMIT {
-        code = SemanticErrorType::COMPTIME_LIMIT;
-    } else if status == EvalStatus::CYCLE {
-        code = SemanticErrorType::COMPTIME_CYCLE;
+    const SemanticErrorType code = isFalse ? SemanticErrorType::STATIC_ASSERT_FAILED : getEvalErrorType(status);
+    const String message = isFalse ? formatCallChain(sema, interner, String(consts.getString(store.getStaticAssert(node).message)), evaluator, sourceManager)
+        : formatEvalFailure(sema, interner, evaluator, sourceManager);
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), isFalse ? span : evaluator.errorSpan, message);
+    diagnostic.soft = true; // All of them are reported
+    sink.report(diagnostic.span.file, diagnostic);
+}
+
+/**
+ * @param status Why an evaluation stopped
+ * @return The error that says so
+ */
+public f<SemanticErrorType> getEvalErrorType(EvalStatus status) {
+    switch status {
+        case EvalStatus::UNSUPPORTED: { return SemanticErrorType::COMPTIME_UNSUPPORTED; }
+        case EvalStatus::UNDEFINED_BEHAVIOR: { return SemanticErrorType::COMPTIME_UB; }
+        case EvalStatus::LIMIT: { return SemanticErrorType::COMPTIME_LIMIT; }
+        case EvalStatus::CYCLE: { return SemanticErrorType::COMPTIME_CYCLE; }
+        default: { return SemanticErrorType::COMPTIME_NOT_CONSTANT; }
     }
-    String message = isFalse ? String(consts.getString(store.getStaticAssert(node).message)) : evaluator.detail;
+}
+
+/**
+ * @return What went wrong in an evaluation, with the calls that led to it
+ */
+public f<String> formatEvalFailure(SemaContext& sema, Interner& interner, const Evaluator& evaluator, const SourceManager& sourceManager) {
+    return formatCallChain(sema, interner, evaluator.detail, evaluator, sourceManager);
+}
+
+f<String> formatCallChain(SemaContext& sema, Interner& interner, const String& first, const Evaluator& evaluator, const SourceManager& sourceManager) {
+    String message = first;
     for unsigned long i = 0ul; i < evaluator.failedCalls.getSize(); i++ {
         const FailedCall& call = evaluator.failedCalls.get(i);
         const DeclId decl = sema.instances.functions.get(call.callee).decl;
         const String name = isDeclId(decl) ? String(interner.get(sema.decls.get(decl).name)) : String("?");
         message += "\nin constant evaluation of '" + name + "' called at " + formatPrettyLocation(sourceManager, call.span);
     }
-    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), isFalse ? span : evaluator.errorSpan, message);
-    diagnostic.soft = true; // All of them are reported
-    sink.report(diagnostic.span.file, diagnostic);
+    return message;
 }
 
-f<EvalEnv> makeEvalEnv(SemaContext& sema, ConstPool& consts, OpRuleTable& ops, ITargetLayout* layout, IAggregateShapes* shapes, ICalleeBodies* callees) {
+public f<EvalEnv> makeEvalEnv(SemaContext& sema, ConstPool& consts, OpRuleTable& ops, ITargetLayout* layout, IAggregateShapes* shapes, ICalleeBodies* callees) {
     EvalEnv env;
     env.types = &sema.types;
     env.rules = &ops;

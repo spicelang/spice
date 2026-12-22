@@ -1,0 +1,14 @@
+// A function that an initializer calls uses a computed global, that nothing read yet, as a case label
+const int Y = choose();
+const int X = 1 + 1;
+
+f<int> choose() {
+    switch 2 {
+        case X: { return 10; }
+        default: { return 20; }
+    }
+}
+
+f<int> main() {
+    printf("%d\n", Y);
+}

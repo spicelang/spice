@@ -496,7 +496,7 @@ f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {
 
 /**
  * Reports every case constant that has the value of an earlier one, in the same branch or in another. The value is known for a literal, an enum item and a global
- * variable that a literal initializes. The types of all constants match the switch expression here, so equal bits mean equal values. It is a soft error: the
+ * variable that has a value. The types of all constants match the switch expression here, so equal bits mean equal values. It is a soft error: the
  * switch is complete otherwise
  */
 p StmtChecker.checkDuplicateCaseConstants(const Vector<NodeId>& constantNodes, const Vector<TypedExpr>& constants) {

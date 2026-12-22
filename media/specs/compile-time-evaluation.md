@@ -1,8 +1,7 @@
 # Technical Specification for compile-time evaluation
 
-> **Status: in implementation**, see [Implementation steps](#implementation-steps). Spice code cannot use it yet,
-> only a hidden, experimental
-> option of the compiler runs it. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
+> **Status: in implementation**, see [Implementation steps](#implementation-steps). Spice code can use it in
+> `static_assert` and in the initializers of global variables. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
 
 ## Decisions of the review
 
@@ -20,7 +19,8 @@
 
 - [x] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [x] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
-- [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`
+- [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`. `static_assert` and global
+      initializers with a scalar result are done, field defaults are open
 - [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`)
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels)
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
@@ -238,6 +238,12 @@ context, and not at the `if`.
 
 A `const` global is evaluated on demand, in the order of its uses, and `COMPTIME_CYCLE` reports a dependency of a global on
 itself. `const unsigned int N = popcount(0xFFu); const unsigned int M = N * 2u;` works for that reason.
+
+**On-demand evaluation.** `GlobalEvaluator` (`src/driver/pipeline/global-evaluator.spice`) evaluates a global when a
+body check reads it first, and evaluates the rest once all bodies are checked, followed by another run of the module
+rounds. A global with a computed value needs an explicit type, because its type is needed before the initializer is
+checked. A function that reads a global, whose value calls that function, is a cycle, also if the read is on a path that
+the evaluation would not take.
 
 **Grammar change of phase 2.** The initializer of a global is a literal today (`node.constant` in `decl-parser.spice`),
 which the preparation decodes into a `GlobalInit`. It becomes an expression. A literal keeps its current path (no

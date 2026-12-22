@@ -54,11 +54,36 @@ public type GlobalInit struct {
 
 public p GlobalInit.ctor() {}
 
+/**
+ * Where the evaluation of the initializer of a global variable stands. Only a global whose initializer is no literal has a state
+ */
+public type ComputedGlobalState enum {
+    PENDING, // Not evaluated yet
+    EVALUATING, // Being checked or evaluated: a request for it is a cycle
+    DONE, // The value is its `GlobalInit`
+    FAILED // An error was reported
+}
+
+/**
+ * Evaluates the initializer of a global variable that is no literal. The pipeline implements it, because it checks the initializer and the bodies that it calls
+ */
+public type IGlobalEvaluation interface {
+    /**
+     * Make sure that the value of the global is known, if it has a computed one. Every other global is left alone
+     *
+     * @param global The global variable
+     * @param span Where the value is needed
+     */
+    public p requireGlobal(DeclId global, const Span& span);
+}
+
 public type ResolvedTables struct {
     UnorderedMap<unsigned long, QualType> nodeTypes // The type of every resolved `DATA_TYPE`, `BASE_DATA_TYPE`, `CUSTOM_DATA_TYPE` and `FUNCTION_DATA_TYPE` node, keyed by module and node: a node id is an index into the syntax of one module
     IdMap<DeclTag, QualType> declTypes // The aliased type of an alias, the type of a global variable
     IdMap<DeclTag, EnumItemValues> enumValues
-    IdMap<DeclTag, GlobalInit> globalInits // The literal of a global variable that has a value
+    IdMap<DeclTag, GlobalInit> globalInits // The value of a global variable that has one: its literal, or the result of its initializer once it is evaluated
+    IdMap<DeclTag, ComputedGlobalState> computedGlobals // The globals whose initializer is no literal
+    public Vector<DeclId> computedGlobalOrder // Them, in the order of their preparation
     Vector<GenericTypeEntry> genericTypes
 }
 
@@ -100,6 +125,23 @@ public const f<bool> ResolvedTables.hasGlobalInit(DeclId decl) {
 
 public const f<GlobalInit&> ResolvedTables.getGlobalInit(DeclId decl) {
     return this.globalInits.get(decl);
+}
+
+public p ResolvedTables.addComputedGlobal(DeclId decl) {
+    this.computedGlobals.upsert(decl, ComputedGlobalState::PENDING);
+    this.computedGlobalOrder.pushBack(decl);
+}
+
+public const f<bool> ResolvedTables.isComputedGlobal(DeclId decl) {
+    return this.computedGlobals.contains(decl);
+}
+
+public const f<ComputedGlobalState> ResolvedTables.getComputedGlobalState(DeclId decl) {
+    return this.computedGlobals.get(decl);
+}
+
+public p ResolvedTables.setComputedGlobalState(DeclId decl, ComputedGlobalState state) {
+    this.computedGlobals.upsert(decl, state);
 }
 
 public p ResolvedTables.setEnumValues(DeclId decl, const EnumItemValues& values) {

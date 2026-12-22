@@ -1,0 +1,39 @@
+import "std/data/vector";
+
+public type Cfg struct {
+    public int a = 1 + 2
+    public int b = helper(4)
+}
+
+public f<int> helper(int x) { return x * 10; }
+
+public f<int> useCfg() {
+    Cfg c;
+    Vector<int> v;
+    for int i = 0; i < 100; i++ {
+        v.pushBack(i);
+    }
+    int sum = 0;
+    foreach int x : v {
+        sum += x;
+    }
+    return c.a + c.b + sum;
+}
+
+public const int FROM_LIB = useCfg();
+public int LIB_MUT = helper(7);
+
+public type U union {
+    int i = 7
+    long l
+}
+
+public f<int> unionDefault() {
+    U u;
+    return u.i;
+}
+
+public f<int> lambdaUse() {
+    const f<int>(int) twice = f<int>(int x) { return x * 2; };
+    return twice(21);
+}

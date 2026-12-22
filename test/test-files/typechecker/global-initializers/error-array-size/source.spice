@@ -1,0 +1,5 @@
+const int N = 2 + 2;
+
+f<int> main() {
+    int[N] a;
+}

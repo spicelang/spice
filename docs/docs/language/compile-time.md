@@ -44,6 +44,32 @@ f<int> main() {
 }
 ```
 
+## Global variables
+
+The initializer of a global variable can be any expression. It is evaluated at compile time, so a table size, a bit mask
+or a flag can be computed by a function. A `const` global with a computed value behaves like one with a literal: a read
+of it is a constant, so an `if` on it is decided while compiling.
+
+```spice
+f<int> square(int x) {
+    return x * x;
+}
+
+const int LIMIT = SIZE * 2; // The order of the declarations does not matter
+const int SIZE = square(8);
+const bool LARGE = SIZE > 32;
+
+f<int> main() {
+    if LARGE {
+        printf("%d %d\n", SIZE, LIMIT);
+    }
+}
+```
+
+A global with a computed value needs an explicit type, which has to be `int`, `short`, `long`, `byte`, `char`, `bool` or
+`double`. Its value cannot be used as the size of an array yet. The initializer can only read globals that are `const`,
+and a global whose value depends on itself is an error.
+
 ## What can be evaluated
 
 There is no annotation for functions. A function can be called at compile time if the evaluation of this call does not
@@ -56,12 +82,13 @@ reach an operation that only works at runtime. These are:
 
 The check happens while the code is evaluated, so a `printf` in a branch that is not taken does no harm.
 
-The condition of a `static_assert` cannot read the variables of the function around it.
+The condition of a `static_assert` cannot read the variables of the function around it. It can only read globals that are
+`const`, like the initializer of a global variable.
 
 Undefined behavior, like a division by zero or an access out of bounds, is a compile error. The error message shows the
 chain of calls that led to it.
 
 ## Limits
 
-The evaluation of one `static_assert` stops with an error after 10 million steps, at a call depth of 512 or if it
+The evaluation of one `static_assert` or one global variable stops with an error after 10 million steps, at a call depth of 512 or if it
 allocates more than 256 MiB.

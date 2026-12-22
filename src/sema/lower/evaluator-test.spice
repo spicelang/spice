@@ -12,6 +12,7 @@ import "@/sema/lower/body-query";
 import "@/sema/model/const-value";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
+import "@/sema/types/type-store";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 import "@/sema/lower/body-query-callees";
@@ -54,6 +55,8 @@ p RunHost.ctor(CallRun* run) {
 f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
     return this.run.checkInstanceNow(instance);
 }
+
+public p RunHost.prepareDefaults(TypeId _aggregate) {}
 
 // Evaluate `main`-less source: the function with the name is called with the arguments
 f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail, EvalLimits limits = EvalLimits(),

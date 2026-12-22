@@ -1,0 +1,3 @@
+const int A = 1l + 2l;
+
+f<int> main() {}

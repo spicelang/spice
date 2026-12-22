@@ -330,8 +330,13 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
         this.sema.resolved.setGlobalInit(decl, init);
     }
 
+    // Any other initializer is checked with the bodies and evaluated at compile time
+    if isNodeId(node.value) {
+        this.sema.resolved.addComputedGlobal(decl);
+    }
+
     // Check if a value is attached
-    if !isNodeId(node.constant) && globalVarType.quals.isConst() {
+    if !isNodeId(node.constant) && !isNodeId(node.value) && globalVarType.quals.isConst() {
         this.resolver.softError(SemanticErrorType::GLOBAL_CONST_WITHOUT_VALUE, this.getSpan(def), String("You must specify a value for constant global variables"));
     }
 }

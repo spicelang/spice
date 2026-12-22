@@ -1,0 +1,4 @@
+int X = 1;
+const int A = X + 1;
+
+f<int> main() {}

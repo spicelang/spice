@@ -795,6 +795,7 @@ p DeclCollector.collectGlobalVarDef(NodeId def) {
     GlobalVarDecl decl;
     decl.typeExpr = node.dataType;
     decl.value = node.constant;
+    decl.computedValue = node.value;
     decl.isConst = dataTypeHasQualifier(*this.store, node.dataType, QualifierType::CONST);
     const bool isPublic = dataTypeHasQualifier(*this.store, node.dataType, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addGlobal(node.varName, this.input.module, def, isPublic, decl);
