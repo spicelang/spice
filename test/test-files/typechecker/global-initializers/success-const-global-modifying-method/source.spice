@@ -1,0 +1,27 @@
+// A method without `const` on a computed `const` struct is only warned about, so the value has to be writable, also behind a reference and inside of an array
+type Counter struct {
+    int value = 0
+}
+
+p Counter.bump() {
+    this.value++;
+}
+
+f<Counter> make() {
+    Counter counter;
+    return counter;
+}
+
+const Counter SINGLE = make();
+const Counter[2] MANY = [make(), make()];
+
+p bumpThrough(const Counter& counter) {
+    counter.bump();
+}
+
+f<int> main() {
+    SINGLE.bump();
+    bumpThrough(SINGLE);
+    MANY[1].bump();
+    printf("%d %d\n", SINGLE.value, MANY[1].value);
+}
