@@ -401,9 +401,10 @@ f<bool> ImplicitMemberLowering.startsWithCtorCall(const SirBody& userBody) {
 // The preamble in front of the statements of a constructor that the source declares
 p ImplicitMemberLowering.prependPreamble(FunctionInstanceId member) {
     SirBody& userBody = this.bodies.get(this.sema.instances.functions.get(member).body);
-    if userBody.hasErrors || !isSirId(userBody.root) || userBody.thisLocal == noLocalId() || this.startsWithCtorCall(userBody) {
+    if userBody.hasErrors || userBody.preambleAdded || !isSirId(userBody.root) || userBody.thisLocal == noLocalId() || this.startsWithCtorCall(userBody) {
         return;
     }
+    userBody.preambleAdded = true;
     this.body = &userBody;
     this.thisLocal = userBody.thisLocal;
     Vector<SirId> statements;
@@ -476,6 +477,32 @@ p ImplicitMemberLowering.lowerUserCtor(FunctionInstanceId member) {
     this.instanceId = id;
     if this.isConcrete() {
         this.prependPreamble(member);
+    }
+}
+
+/**
+ * Lower what a single instance needs, ahead of the pass over all structs: the body of an implicit member, or the preamble of a constructor that the source
+ * declares, once its body is checked. A second call, or the pass over all structs, leaves it as it is
+ *
+ * @param member Any instance of a function
+ */
+public p ImplicitMemberLowering.lowerInstance(FunctionInstanceId member) {
+    const FunctionInstance& function = this.sema.instances.functions.get(member);
+    if !function.implicitDefault {
+        this.lowerUserCtor(member);
+        return;
+    }
+    if isSirBodyId(function.body) || !is(this.sema.types, function.thisType, TypeKind::STRUCT) {
+        return;
+    }
+    StructInstanceId id;
+    if !this.queries.findStructOfType(function.thisType, id) {
+        return;
+    }
+    this.instance = &this.sema.instances.structs.get(id);
+    this.instanceId = id;
+    if this.isConcrete() && (this.queries.isNamed(member, this.queries.ctorName) || this.queries.isNamed(member, this.queries.dtorName)) {
+        this.lowerMember(member);
     }
 }
 

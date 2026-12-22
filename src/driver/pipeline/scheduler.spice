@@ -23,6 +23,7 @@ import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end";
 import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/comptime-eval";
 import "@/driver/pipeline/link-step";
 import "@/driver/pipeline/pipeline-hooks";
 import "@/driver/progress/compile-progress";
@@ -277,6 +278,16 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             aborted = true;
             return EXIT_CODE_SUCCESS;
         }
+    }
+    // The evaluation replaces the back end
+    if !options.dump.evalFunction.isEmpty() {
+        this.context.progress.clear(); // The result prints to the console
+        if !runComptimeEval(options.dump.evalFunction, this.context.sema, this.context.interner, pipelineHooks.bodies, pipelineHooks.consts, pipelineHooks.ops,
+            pipelineHooks.getTargetLayout()) {
+            return EXIT_CODE_ERROR;
+        }
+        aborted = true;
+        return EXIT_CODE_SUCCESS;
     }
     const bool backEndRuns = needsBackEnd(options);
     // The object file of the build is the whole output with `--output-container obj`, otherwise the object files are linked or archived

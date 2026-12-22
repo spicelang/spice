@@ -208,6 +208,7 @@ public type DumpSettings struct {
     public bool dumpObjectFiles = false
     public bool dumpToFiles = false
     public bool abortAfterDump = false
+    public String evalFunction // Evaluate this function at compile time, print its result and stop, if set
     public FilePath statsFile // Compile statistics are written to this JSON file, if set
 }
 

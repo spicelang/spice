@@ -1,0 +1,126 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/evaluator";
+import "@/sema/lower/body-query";
+import "@/sema/lower/body-query-callees";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/sir-body-table";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The evaluation of `--eval-function`: it runs behind the middle end, so every body is checked and lowered already
+
+type CheckedBodiesHost struct : IBodyHost {}
+
+public f<bool> CheckedBodiesHost.checkInstanceNow(FunctionInstanceId _instance) {
+    return false;
+}
+
+/**
+ * Evaluate a function of the main module, that takes no arguments, and print its result or why there is none
+ *
+ * @param name The name of the function
+ * @return Whether there is a result
+ */
+public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& interner, SirBodyTable& bodies, ConstPool& consts, OpRuleTable& ops,
+    ITargetLayout* layout) {
+    FunctionInstanceId instance = noFunctionInstanceId();
+    unsigned long matches = 0ul;
+    for unsigned long i = 0ul; i < sema.instances.functions.size(); i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(i));
+        const FunctionInstance& function = sema.instances.functions.get(id);
+        if !isDeclId(function.decl) || sema.decls.get(function.decl).module.index != 0u || String(interner.get(sema.decls.get(function.decl).name)) != name {
+            continue;
+        }
+        // A method and a generic preset are no candidates
+        if isTypeId(function.thisType.id) || !function.paramTypes.isEmpty() || function.body == noSirBodyId() {
+            continue;
+        }
+        instance = id;
+        matches++;
+    }
+    if matches != 1ul {
+        printf("Cannot evaluate '%s': the main source file has to declare exactly one function of this name, which takes no arguments and is not generic\n", name.getRaw());
+        return false;
+    }
+    const QualType returnType = sema.instances.functions.get(instance).returnType;
+    if !isTypeId(returnType.id) || !isPrintableKind(getKind(sema.types, returnType.id)) {
+        printf("Cannot evaluate '%s': it has to return a bool, a number, a char, a byte or an enum\n", name.getRaw());
+        return false;
+    }
+
+    CheckedBodiesHost checkedHost;
+    IBodyHost* host = &checkedHost;
+    BodyQuery query = BodyQuery(&sema, &bodies, host);
+    BodyQueryCallees callees = BodyQueryCallees(&query, &bodies, &sema, &interner);
+    ModelEnv model = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    EvalEnv env;
+    env.types = &sema.types;
+    env.rules = &ops;
+    env.consts = &consts;
+    env.functions = &sema.instances.functions;
+    env.structs = &sema.instances.structs;
+    env.instances = &sema.instances;
+    env.decls = &sema.decls;
+    IAggregateShapes* shapes = &model;
+    env.shapes = shapes;
+    env.layout = layout;
+    ICalleeBodies* calleesPtr = &callees;
+    env.bodies = calleesPtr;
+    env.resolved = &sema.resolved;
+    Evaluator evaluator = Evaluator(env, EvalLimits());
+    ConstValue value;
+    const EvalStatus status = evaluator.evaluateCall(instance, Vector<ConstValue>(), value);
+    if status != EvalStatus::OK {
+        printf("Compile-time evaluation of '%s' failed (%s): %s\n", name.getRaw(), getEvalStatusName(status), evaluator.detail.getRaw());
+        return false;
+    }
+    printf("%s() = %s\n", name.getRaw(), formatResult(getKind(sema.types, returnType.id), returnType.quals.isUnsigned(), value).getRaw());
+    return true;
+}
+
+f<bool> isPrintableKind(TypeKind kind) {
+    switch kind {
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM: { return true; }
+        default: { return false; }
+    }
+}
+
+f<string> getEvalStatusName(EvalStatus status) {
+    switch status {
+        case EvalStatus::UNSUPPORTED: { return "unsupported"; }
+        case EvalStatus::UNDEFINED_BEHAVIOR: { return "undefined behavior"; }
+        case EvalStatus::ASSERTION: { return "assertion"; }
+        case EvalStatus::LIMIT: { return "limit"; }
+        case EvalStatus::CYCLE: { return "cycle"; }
+        default: { return "error"; }
+    }
+}
+
+// The bits of a narrow value are stored zero-extended
+public f<String> formatResult(TypeKind kind, bool isUnsigned, const ConstValue& value) {
+    switch kind {
+        case TypeKind::BOOL: { return String(value.bits != 0l ? "true" : "false"); }
+        case TypeKind::DOUBLE: { return toString(value.asDouble()); }
+        case TypeKind::LONG: { return isUnsigned ? toString(cast<unsigned long>(value.bits)) : toString(value.bits); }
+        case TypeKind::INT, TypeKind::ENUM: { return isUnsigned ? toString(cast<unsigned long>(value.bits)) : toString(value.asInt()); }
+        case TypeKind::SHORT: { return isUnsigned ? toString(cast<unsigned long>(value.bits)) : toString(cast<int>(cast<short>(cast<int>(value.bits)))); }
+        default: { return toString(cast<unsigned long>(value.bits)); } // A byte or a char as its number
+    }
+}

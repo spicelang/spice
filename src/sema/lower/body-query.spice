@@ -3,6 +3,7 @@
 // Own imports
 import "@/sema/collect/sema-context";
 import "@/sema/lower/drop-elaboration";
+import "@/sema/lower/implicit-members";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
@@ -34,15 +35,18 @@ public type IBodyHost interface {
  * yet. The rounds stay the default order, a request is the exception. Both go through the same state of the instance (`alreadyTypeChecked`, `checking`), so a body
  * is checked once, whoever asks first. The compile-time evaluation uses it to run a callee.
  *
- * Not covered yet: the lowering of the implicit members on demand. They have a body only after `sema/lower` lowered the structs of the whole program.
+ * With a `lowering`, the implicit members and the preambles of the constructors are lowered on demand, too. Without one, they have to be lowered already, like
+ * behind the middle end.
  */
 public type BodyQuery struct {
     SemaContext* sema
     SirBodyTable* bodies
     IBodyHost* host
+    ImplicitMemberLowering* lowering
 }
 
-public p BodyQuery.ctor(SemaContext* sema, SirBodyTable* bodies, IBodyHost* host) {
+public p BodyQuery.ctor(SemaContext* sema, SirBodyTable* bodies, IBodyHost* host, ImplicitMemberLowering* lowering = nil<ImplicitMemberLowering*>) {
+    this.lowering = lowering;
     this.sema = sema;
     this.bodies = bodies;
     this.host = host;
@@ -58,6 +62,7 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
         return RequireResult::CYCLE;
     }
     // An implicit member has its body from the lowering of the structs, and no check of its own
+    this.lower(instance);
     const bool hasBody = this.sema.instances.functions.get(instance).body != noSirBodyId();
     if !hasBody && !this.sema.analysis.functionState(instance).alreadyTypeChecked && !this.host.checkInstanceNow(instance) {
         return RequireResult::ERROR;
@@ -74,6 +79,14 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
     if body.hasErrors || !isSirId(body.root) {
         return RequireResult::ERROR;
     }
+    // A constructor that the source declares gets its preamble once it is checked
+    this.lower(instance);
     elaborateBodyDrops(*this.sema, body);
     return RequireResult::READY;
+}
+
+p BodyQuery.lower(FunctionInstanceId instance) {
+    if this.lowering != nil<ImplicitMemberLowering*> {
+        this.lowering.lowerInstance(instance);
+    }
 }

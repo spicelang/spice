@@ -222,6 +222,14 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
 }
 
 /**
+ * @return The layout of the scalars of the target
+ */
+public f<ITargetLayout*> PipelineHooks.getTargetLayout() {
+    ITargetLayout* layout = &this.targetLayout;
+    return layout;
+}
+
+/**
  * In debug builds, verify that the lowering left a complete SIR: a gap here would surface as a nil dereference in the code generation. A problem is a bug of the
  * compiler: it is reported as an internal error, which stops the compilation
  *
