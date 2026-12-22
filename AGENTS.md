@@ -160,7 +160,8 @@ before writing or modifying code.
   `[Topic][NFC] Description`. Topic tags may be written in any case, but prefer acronyms in upper case (`CI`, `NFC`) and
   all other topics capitalized (`Compiler`, `Std`, `Docs`). `NFC` (non-functional change: no observable change of
   behavior) is optional and always the last tag. The description starts with a capital letter, is in imperative mood and
-  has no trailing period. The whole headline has at most 72 characters. Examples:
+  has no trailing period. The whole headline has at most 72 characters (Dependabot PRs are exempt from this limit).
+  Examples:
     - `[Compiler][NFC] Simplify function xy`
     - `[Std] Introduce new container type Abc`
     - `[Docs] Add how-to OOM page`

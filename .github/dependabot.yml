@@ -3,6 +3,9 @@ updates:
   # Dockerfile
   - package-ecosystem: docker
     directory: /
+    # The trailing space keeps Dependabot from adding a colon, so titles pass the PR title check
+    commit-message:
+      prefix: "[CI] "
     schedule:
       interval: daily
       time: "04:00"
@@ -20,6 +23,9 @@ updates:
     directories:
       - /.github/workflows
       - /.github/actions/*
+    # The trailing space keeps Dependabot from adding a colon, so titles pass the PR title check
+    commit-message:
+      prefix: "[CI] "
     schedule:
       interval: daily
       time: "04:00"
@@ -34,6 +40,9 @@ updates:
   # Python
   - package-ecosystem: pip
     directory: docs/
+    # The trailing space keeps Dependabot from adding a colon, so titles pass the PR title check
+    commit-message:
+      prefix: "[Docs] "
     schedule:
       interval: weekly # Weekly, because material for mkdocs updates quite often
       time: "04:00"
