@@ -1,0 +1,65 @@
+// The initializers of global variables are evaluated at compile time, in the order of their uses
+type Pair struct {
+    int a
+    int b = 40 + 2
+}
+
+f<int> popcount(unsigned int value) {
+    unsigned int v = value;
+    result = 0;
+    while v != 0u {
+        result += cast<int>(v & 1u);
+        v >>= 1;
+    }
+}
+
+f<int> square(int x) { return x * x; }
+
+f<int> viaStruct() {
+    Pair pair;
+    pair.a = 1;
+    return pair.a + pair.b;
+}
+
+f<int> viaString() {
+    String s = String("hello");
+    s += " world";
+    return cast<int>(s.getLength());
+}
+
+type T dyn;
+f<int> sizeOf<T>(T _) { return cast<int>(sizeof<T>()); }
+
+// Declaration order does not matter
+const int TWICE = BASE * 2;
+const int BASE = square(5);
+public const unsigned int BITS = 0xF0Fu;
+int COUNTER = square(3) + 1;
+const bool FAST = popcount(BITS) > 4;
+const double HALF = 1.0 / 2.0;
+const long BIG = 1l << 40l;
+const char C = cast<char>(65);
+const short S = 3s + 4s;
+const byte B = cast<byte>(200);
+const int FROM_STRUCT = viaStruct();
+const int FROM_STRING = viaString();
+const int GENERIC = sizeOf<long>(1l);
+const int LAMBDA = square(TWICE) + popcount(3u);
+const int NEG = -BASE;
+
+static_assert(TWICE == 50, "twice");
+static_assert(FAST, "fast");
+
+f<int> main() {
+    if FAST {
+        printf("fast\n");
+    }
+    COUNTER++;
+    printf("%d %d %d %d\n", TWICE, BASE, COUNTER, cast<int>(FAST));
+    printf("%f %ld %c %d %d\n", HALF, BIG, C, S, cast<int>(B));
+    printf("%d %d %d %d %d\n", FROM_STRUCT, FROM_STRING, GENERIC, LAMBDA, NEG);
+    switch 25 {
+        case BASE: { printf("case ok\n"); }
+        default: { printf("case wrong\n"); }
+    }
+}

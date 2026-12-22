@@ -1,0 +1,16 @@
+import "lib";
+
+const int A = lib::useCfg() + lib::FROM_LIB;
+const int C = lib::lambdaUse();
+const int D = lib::unionDefault();
+
+type Holder struct {
+    int v = lib::FROM_LIB
+}
+
+static_assert(A == 2 * lib::FROM_LIB, "eq");
+
+f<int> main() {
+    Holder h;
+    printf("%d %d %d %d %d %d %d\n", A, lib::FROM_LIB, lib::useCfg(), lib::LIB_MUT, h.v, C, D);
+}

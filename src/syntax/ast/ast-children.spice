@@ -141,6 +141,7 @@ p collectGlobalVarDefChildren(const AstStore& store, NodeId id, Vector<NodeId>& 
     const GlobalVarDefNode& node = store.getGlobalVarDef(id);
     pushChild(out, node.dataType);
     pushChild(out, node.constant);
+    pushChild(out, node.value);
 }
 
 p collectExtDeclChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {

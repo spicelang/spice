@@ -202,6 +202,7 @@ public type StructDecl struct {
     public bool emitVTable // `core.compiler.alwaysEmitVTable`, or implied by the interfaces (`emitVTable || hasInterfaces`)
     public bool isPacked // `core.compiler.packed`
     public bool isArraySpan // `core.compiler.arraySpan`
+    public bool defaultsChecked // The default values of the fields are checked and folded
 }
 
 public p StructDecl.ctor() {
@@ -209,6 +210,7 @@ public p StructDecl.ctor() {
     this.emitVTable = false;
     this.isPacked = false;
     this.isArraySpan = false;
+    this.defaultsChecked = false;
 }
 
 public const f<bool> StructDecl.hasInterfaces() {
@@ -236,10 +238,12 @@ public type UnionDecl struct {
     public unsigned long customTypeId
     public Vector<GenericParamDecl> templateParams
     public Vector<FieldDecl> fields
+    public bool defaultsChecked // The default values of the fields are checked and folded
 }
 
 public p UnionDecl.ctor() {
     this.customTypeId = 0ul;
+    this.defaultsChecked = false;
 }
 
 // An enum item has no declaration of its own: the name registry knows it as `Enum::item` (`DeclKind::ENUM_ITEM`)
@@ -276,13 +280,15 @@ public p AliasDecl.ctor() {
 
 public type GlobalVarDecl struct {
     public NodeId typeExpr // `noNodeId()`: inferred from the value
-    public NodeId value
+    public NodeId value // The literal, `noNodeId()` if there is none
+    public NodeId computedValue // The initializer that is no literal, `noNodeId()` if there is none
     public bool isConst
 }
 
 public p GlobalVarDecl.ctor() {
     this.typeExpr = noNodeId();
     this.value = noNodeId();
+    this.computedValue = noNodeId();
     this.isConst = false;
 }
 

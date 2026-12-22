@@ -10,6 +10,7 @@ import "@/base/interner";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/sir/sir-ids";
+import "@/sema/types/type-store";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
 
@@ -87,4 +88,11 @@ public f<bool> BodyQueryCallees.getExtSymbol(DeclId decl, String& symbol) {
         return false;
     }
     return true;
+}
+
+/**
+ * @inheritDoc
+ */
+public p BodyQueryCallees.prepareDefaults(TypeId aggregate) {
+    this.query.prepareDefaults(aggregate);
 }

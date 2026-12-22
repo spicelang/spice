@@ -376,6 +376,11 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
         this.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span, String("Expected variable of type int"));
         return false;
     }
+    // The size is read before the bodies are checked, so there is no value of a computed initializer yet
+    if isNodeId(this.sema.decls.getGlobal(entry.decl).computedValue) {
+        this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The size of an array cannot be a global variable with a computed value yet"));
+        return false;
+    }
     size = this.readIntConstant(this.sema.decls.getGlobal(entry.decl).value);
     return true;
 }

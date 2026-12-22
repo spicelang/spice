@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:1:15:
+Wrong data type for operator: Expected int, but got long
+
+1  const int A = 1l + 2l;
+                 ^^^^^^^

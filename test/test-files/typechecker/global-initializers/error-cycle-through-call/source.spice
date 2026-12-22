@@ -1,0 +1,7 @@
+const int A = get();
+
+f<int> get() {
+    return A + 1;
+}
+
+f<int> main() {}

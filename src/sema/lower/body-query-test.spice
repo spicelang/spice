@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports
+import "@/sema/types/type-store";
 import "@/base/id";
 import "@/sema/lower/body-query";
 import "@/sema/check/call-checker-test";
@@ -33,6 +34,8 @@ p RunHost.ctor(CallRun* run) {
 f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
     return this.run.checkInstanceNow(instance);
 }
+
+public p RunHost.prepareDefaults(TypeId _aggregate) {}
 
 const string CALLER_AND_CALLEE = "f<int> callee() {\n    return 1;\n}\n\nf<int> caller() {\n    return callee() + 1;\n}\n";
 

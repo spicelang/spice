@@ -156,6 +156,7 @@ node ALIAS_DEF decl
 node GLOBAL_VAR_DEF decl
   child dataType: DATA_TYPE
   child constant?: CONSTANT
+  child value?: EXPR
   field varName: Symbol
 
 node EXT_DECL decl

@@ -106,6 +106,13 @@ public type ICalleeBodies interface {
      * @return Whether the declaration is an external function
      */
     public f<bool> getExtSymbol(DeclId decl, String& symbol);
+
+    /**
+     * Make sure that the folded default values of the fields of a union are known
+     *
+     * @param aggregate The type of the union
+     */
+    public p prepareDefaults(TypeId aggregate);
 }
 
 /**
@@ -211,6 +218,40 @@ public f<EvalStatus> Evaluator.evaluateStaticAssert(SirBody* body, SirId block) 
     }
     Completion completion = Completion::NORMAL;
     const bool ok = this.execStmt(frame, block, completion);
+    for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
+        this.memory.release(frame.locals.get(i));
+    }
+    for unsigned long i = 0ul; i < frame.temps.getSize(); i++ {
+        this.memory.release(frame.temps.get(i));
+    }
+    this.releaseAll(this.evaluationStorage);
+    this.evaluationStorage = Vector<ConstPointer>();
+    this.globals = UnorderedMap<unsigned int, ConstPointer>();
+    assert ok || this.status != EvalStatus::OK;
+    return this.status;
+}
+
+/**
+ * Evaluate the initializer of a global variable, which is a constant context
+ *
+ * @param body The body of the initializer: its root returns the value
+ * @param value Receives the value, which is a scalar, if the status is OK
+ */
+public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, ConstValue& value) {
+    this.status = EvalStatus::OK;
+    this.constantContext = true;
+    this.failedCalls = Vector<FailedCall>();
+    this.steps = 0ul;
+    Frame frame;
+    frame.body = body;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        frame.locals.pushBack(ConstPointer());
+    }
+    Completion completion = Completion::NORMAL;
+    const bool ok = this.execStmt(frame, body.root, completion);
+    if ok {
+        value = frame.value;
+    }
     for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
         this.memory.release(frame.locals.get(i));
     }
@@ -818,8 +859,8 @@ f<bool> Evaluator.evalFieldSlot(Frame& frame, SirId id, ConstPointer& out) {
 f<bool> Evaluator.evalIndexPlace(Frame& frame, SirId id, ConstPointer& out) {
     const IndexNode& node = frame.body.store.getIndex(id);
     const QualType baseType = this.typeOf(frame, node.base);
-    const TypeNode& baseNode = this.env.types.get(baseType.id);
-    const TypeNode& container = this.env.types.get(baseNode.kind == TypeKind::REF ? baseNode.inner : baseType.id);
+    const TypeNode baseNode = this.env.types.get(baseType.id);
+    const TypeNode container = this.env.types.get(baseNode.kind == TypeKind::REF ? baseNode.inner : baseType.id);
     const bool sized = container.kind == TypeKind::ARRAY && container.arraySize != ARRAY_SIZE_UNKNOWN;
     if !sized && container.kind != TypeKind::PTR && container.kind != TypeKind::STRING && container.kind != TypeKind::ARRAY {
         return this.unsupported(SirKind::INDEX, node.header.span);
@@ -1251,7 +1292,7 @@ f<bool> Evaluator.evalArrayLit(Frame& frame, SirId id, const ConstPointer& dest)
 f<bool> Evaluator.evalStructLit(Frame& frame, SirId id, const ConstPointer& dest) {
     const StructLitNode& node = frame.body.store.getStructLit(id);
     const QualType structType = node.header.valueType;
-    const StructInstance& instance = this.env.structs.get(node.structInstance);
+    const StructInstance instance = this.env.structs.get(node.structInstance);
     const bool hasVTablePtr = this.env.shapes.hasVTablePtr(structType.id);
     // A struct with a vtable has a pointer in its memory, which has no value at compile time
     if hasVTablePtr || !instance.interfaceTypes.isEmpty() {
@@ -1492,6 +1533,10 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
     if this.constantContext && !this.env.decls.getGlobal(global).isConst {
         return this.fail(EvalStatus::UNSUPPORTED, String("Access to a global variable that is not const"), span);
     }
+    // Without its value, the evaluation of its initializer failed: zero would be a wrong value
+    if this.env.resolved.isComputedGlobal(global) && !this.env.resolved.hasGlobalInit(global) {
+        return this.fail(EvalStatus::ERROR, String("The global variable has no value"), span);
+    }
     if this.globals.contains(global.index) {
         out = this.globals.get(global.index);
         return true;
@@ -1544,7 +1589,9 @@ f<bool> Evaluator.evalCallWith(Frame& frame, SirId id, const ConstPointer& dest,
         }
     }
     Vector<ConstPointer> args;
-    bool ok = this.evalArgs(frame, node.args, this.env.functions.get(node.callee).paramTypes, args);
+    // A copy: the arguments can check bodies, which grows the table
+    const Vector<QualType> paramTypes = this.env.functions.get(node.callee).paramTypes;
+    bool ok = this.evalArgs(frame, node.args, paramTypes, args);
     ok = ok && this.call(node.callee, args, dest, out, node.header.span, receiver);
     this.releaseAll(args);
     return ok;
@@ -1694,7 +1741,9 @@ f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest)
         return this.unsupported(SirKind::CTOR_CALL, node.header.span);
     }
     Vector<ConstPointer> args;
-    const bool ok = this.evalArgs(frame, node.args, this.env.functions.get(node.ctorFn).paramTypes, args) && this.callConstructor(node.ctorFn, object, args, node.header.span);
+    // A copy: the arguments can check bodies, which grows the table
+    const Vector<QualType> paramTypes = this.env.functions.get(node.ctorFn).paramTypes;
+    const bool ok = this.evalArgs(frame, node.args, paramTypes, args) && this.callConstructor(node.ctorFn, object, args, node.header.span);
     this.releaseAll(args);
     return ok;
 }
@@ -1704,7 +1753,7 @@ f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest)
 // visited and resolved one by one
 f<bool> Evaluator.evalOverloadCall(Frame& frame, SirId id, const ConstPointer& dest, ConstValue& out) {
     const OpOverloadCallNode& node = frame.body.store.getOpOverloadCall(id);
-    const FunctionInstance& function = this.env.functions.get(node.fnInstance);
+    const FunctionInstance function = this.env.functions.get(node.fnInstance);
     if cast<unsigned long>(node.operands.count) != function.paramTypes.getSize() {
         return this.unsupported(SirKind::OP_OVERLOAD_CALL, node.header.span);
     }
@@ -1920,7 +1969,9 @@ f<bool> Evaluator.evalNewCall(Frame& frame, SirId id, ConstValue& out) {
     if isFunctionInstanceId(node.ctorFn) {
         // The constructor builds the object in the memory
         Vector<ConstPointer> args;
-        const bool built = this.evalArgs(frame, node.args, this.env.functions.get(node.ctorFn).paramTypes, args) && this.callConstructor(node.ctorFn, target, args, node.header.span);
+        // A copy: the arguments can check bodies, which grows the table
+        const Vector<QualType> paramTypes = this.env.functions.get(node.ctorFn).paramTypes;
+        const bool built = this.evalArgs(frame, node.args, paramTypes, args) && this.callConstructor(node.ctorFn, target, args, node.header.span);
         this.releaseAll(args);
         if !built {
             return false;
@@ -1970,7 +2021,8 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
         case BodyAvailability::ERROR: { return this.fail(EvalStatus::ERROR, String("The function has no body that can be evaluated"), span); }
         default: {}
     }
-    if this.callBody(body, this.env.functions.get(target).returnType, args, dest, out, span, self, ConstPointer()) {
+    const QualType returnType = this.env.functions.get(target).returnType; // A copy: the body can check other bodies, which grows the table
+    if this.callBody(body, returnType, args, dest, out, span, self, ConstPointer()) {
         return true;
     }
     this.failedCalls.pushBack(FailedCall{target, span});
@@ -2328,6 +2380,7 @@ f<bool> Evaluator.storeUnionDefault(const ConstPointer& place, const QualType& u
     unsigned long size = 0ul;
     AggregateLayout layout;
     UnionInstanceId instanceId;
+    this.env.bodies.prepareDefaults(unionType.id);
     if !this.getSize(unionType, span, size) || !this.env.instances.findUnion(unionType.id, instanceId) ||
         !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, unionType.id, layout) {
         return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the union is unknown"), span);
@@ -2441,7 +2494,9 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
     Vector<ConstPointer> args;
     bool ok = true;
     if node.kind == InitKind::CTOR {
-        ok = this.evalArgs(frame, node.args, this.env.functions.get(node.ctorFn).paramTypes, args);
+        // A copy: the arguments can check bodies, which grows the table
+        const Vector<QualType> paramTypes = this.env.functions.get(node.ctorFn).paramTypes;
+        ok = this.evalArgs(frame, node.args, paramTypes, args);
     } else if node.kind != InitKind::DEFAULT {
         // The copy and the move constructor take the object that they copy from by reference
         ConstPointer source;
@@ -2648,7 +2703,7 @@ f<bool> Evaluator.buildIterator(Frame& frame, SirId callId, const ConstPointer& 
     if call.args.count != 2u {
         return this.unsupported(SirKind::CALL, span);
     }
-    const FunctionInstance& callee = this.env.functions.get(call.callee);
+    const FunctionInstance callee = this.env.functions.get(call.callee);
     Vector<ConstPointer> args;
     ConstPointer first;
     ConstPointer second;
@@ -2730,7 +2785,7 @@ f<bool> Evaluator.bindForeachItem(Frame& frame, const ForeachNode& node, const C
     const ConstPointer item = frame.locals.get(node.itemBinding.index);
     ConstPointer itemSource;
     if isSirId(node.idxDecl) {
-        const FunctionInstance& getIdx = this.env.functions.get(node.getIdx);
+        const FunctionInstance getIdx = this.env.functions.get(node.getIdx);
         unsigned long pairSize = 0ul;
         ConstPointer pair;
         if !this.getSize(getIdx.returnType, span, pairSize) || !this.allocateTemp(pairSize, span, pair) {

@@ -11,6 +11,7 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
+import "@/sema/model/resolved";
 import "@/sema/model/const-value";
 import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
@@ -33,6 +34,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
+import "@/source/span";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
@@ -375,7 +377,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
-    this.foldConstGlobal(entry.decl, globalType, expr);
+    this.foldConstGlobal(entry.decl, globalType, expr, this.ctx.getSpan(id));
     return expr;
 }
 
@@ -386,9 +388,16 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
  * @param global The global variable
  * @param globalType The type of the global
  * @param expr The checked reference. Gets the constant
+ * @param span Where the global is read
  */
-p AtomicChecker.foldConstGlobal(DeclId global, const QualType& globalType, TypedExpr& expr) {
-    if !globalType.quals.isConst() || !this.sema.resolved.hasGlobalInit(global) {
+p AtomicChecker.foldConstGlobal(DeclId global, const QualType& globalType, TypedExpr& expr, const Span& span) {
+    if !globalType.quals.isConst() {
+        return;
+    }
+    if this.sema.globals != nil<IGlobalEvaluation*> {
+        this.sema.globals.requireGlobal(global, span);
+    }
+    if !this.sema.resolved.hasGlobalInit(global) {
         return;
     }
     const TypeKind kind = getKind(*this.ctx.types, getBase(*this.ctx.types, globalType).id);

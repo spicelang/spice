@@ -260,6 +260,20 @@ f<bool> testParserDeclarations() {
     return true;
 }
 
+// An initializer of a global variable that is nothing but a literal is a constant, any other one is an expression
+#[test]
+f<bool> testGlobalVarInitializers() {
+    ParseRun run = ParseRun("int A = -1; int B = 1 + 2; int C = get(); int D = -A;\n");
+    assert run.ok();
+    const Vector<NodeId> globals = run.nodesOf(AstNodeKind::GLOBAL_VAR_DEF);
+    assert globals.getSize() == 4l;
+    for unsigned long i = 0ul; i < globals.getSize(); i++ {
+        const GlobalVarDefNode& global = run.store.getGlobalVarDef(globals.get(i));
+        assert isNodeId(global.constant) == (i == 0ul) && isNodeId(global.value) == (i != 0ul);
+    }
+    return true;
+}
+
 // The parameters of a signature can have default values
 #[test]
 f<bool> testSignatureParamDefaults() {
@@ -779,8 +793,6 @@ f<bool> testParserSuiteCases() {
     checkSuiteCase("error-enum-with-attribute"); // #1911
     checkSuiteCase("error-escaped-line-break-string");
     checkSuiteCase("error-extraneous-input");
-    checkSuiteCase("error-global-var-invalid-initializer");
-    checkSuiteCase("error-global-var-nil-initializer");
     checkSuiteCase("error-int-literal-missing-digits");
     checkSuiteCase("error-int-out-of-range");
     checkSuiteCase("error-interface-signature-start"); // #1911

@@ -1,3 +1,4 @@
+// The initializer may only read `const` globals
 int OTHER = 1;
 int TEST = OTHER;
 

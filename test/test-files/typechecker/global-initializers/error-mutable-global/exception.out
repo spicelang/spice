@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:15:
+Not supported at compile time: Access to a global variable that is not const
+
+2  const int A = X + 1;
+                 ^

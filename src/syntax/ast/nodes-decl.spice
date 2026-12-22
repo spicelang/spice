@@ -215,6 +215,7 @@ public type GlobalVarDefNode struct {
     public AstHeader header
     public NodeId dataType // DATA_TYPE
     public NodeId constant // CONSTANT (optional)
+    public NodeId value // EXPR (optional)
     public Symbol varName
 }
 
@@ -222,6 +223,7 @@ public p GlobalVarDefNode.ctor() {
     this.header = AstHeader(AstNodeKind::GLOBAL_VAR_DEF);
     this.dataType = noNodeId();
     this.constant = noNodeId();
+    this.value = noNodeId();
     this.varName = noSymbol();
 }
 

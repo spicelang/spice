@@ -68,6 +68,7 @@ public type SemaContext struct {
     public SpecialFunctions special
     public LinkInputs linkInputs
     public IManifestationHooks* manifestations // Told about the new manifestations of structs, nil if nobody listens
+    public IGlobalEvaluation* globals // Asked for the value of a global variable with a computed initializer, nil if nobody evaluates them
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 
@@ -77,6 +78,7 @@ public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
 public p SemaContext.ctor() {
     this.nextCustomTypeId = FIRST_CUSTOM_TYPE_ID;
     this.manifestations = nil<IManifestationHooks*>;
+    this.globals = nil<IGlobalEvaluation*>;
 }
 
 /**

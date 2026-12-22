@@ -18,6 +18,7 @@ import "@/driver/progress/compile-progress";
 import "@/driver/pipeline/decl-locations";
 import "@/driver/pipeline/export-collisions";
 import "@/driver/pipeline/field-default-service";
+import "@/driver/pipeline/global-evaluator";
 import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/runtime-requests";
 import "@/driver/options/options-types";
@@ -31,6 +32,7 @@ import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
 import "@/sema/check/module-rounds";
 import "@/sema/model/const-pool";
+import "@/sema/model/resolved";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
@@ -318,7 +320,22 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     visitor.progress = this.progress;
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
-    return rounds.run(mainModule) && !this.runtimeRequests.fatal;
+    // The values of the global variables with a computed initializer, which the checks of the bodies ask for
+    FieldDefaultService fieldDefaults = FieldDefaultService(this.loader, this.sema, this.interner, this.sourceManager, &this.ops, &this.bodies, &this.consts,
+        &this.calls, this.runtimeHooks);
+    GlobalEvaluator globals = GlobalEvaluator(&visitor, this.sema, this.interner, &this.bodies, &this.consts, &this.ops, this.getTargetLayout(), this.sink,
+        this.sourceManager, &fieldDefaults, this.options.buildMode != BuildMode::RELEASE);
+    IGlobalEvaluation* globalsPtr = &globals;
+    this.sema.globals = globalsPtr;
+    bool ok = rounds.run(mainModule);
+    if ok {
+        globals.requireAll();
+        ok = !visitor.hasHardError() && !visitor.hasSoftErrors();
+        // The evaluations checked bodies, whose instances wait for their check
+        ok = ok && rounds.run(mainModule);
+    }
+    this.sema.globals = nil<IGlobalEvaluation*>;
+    return ok && !this.runtimeRequests.fatal;
 }
 
 // The candidates of the calls cover the declarations of all modules that are prepared

@@ -23,6 +23,7 @@ import "@/sema/model/analysis";
 import "@/sema/model/ops-rules";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
+import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-children";
 
@@ -81,7 +82,7 @@ public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
         this.progress.finishTypeCheckerPost();
     }
     this.hardError = this.hardError || bodyChecker.hardErrorReported;
-    return !bodyChecker.hardErrorReported;
+    return !this.hardError; // A body that was checked on demand, in the middle of another one, counts as well
 }
 
 /**
@@ -101,6 +102,51 @@ public f<bool> BodyVisitor.checkInstanceNow(FunctionInstanceId instance) {
     const bool checked = bodyChecker.checkInstanceNow(instance);
     this.hardError = this.hardError || bodyChecker.hardErrorReported;
     return checked;
+}
+
+/**
+ * @inheritDoc
+ */
+public p BodyVisitor.prepareDefaults(TypeId aggregate) {
+    DeclId decl = noDeclId();
+    StructInstanceId structId;
+    UnionInstanceId unionId;
+    if this.sema.instances.findStruct(aggregate, structId) {
+        decl = this.sema.instances.structs.get(structId).decl;
+    } else if this.sema.instances.findUnion(aggregate, unionId) {
+        decl = this.sema.instances.unions.get(unionId).decl;
+    }
+    if !isDeclId(decl) {
+        return;
+    }
+    const ModuleId module = this.sema.decls.get(decl).module;
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+        this.consts, this.calls);
+    bodyChecker.setRuntimeHooks(this.runtimeHooks);
+    bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
+    bodyChecker.prepareFieldDefaults(decl);
+    this.hardError = this.hardError || bodyChecker.hardErrorReported;
+}
+
+/**
+ * @param global A global variable with a computed initializer
+ * @return The body of the initializer, `noSirBodyId()` if it has errors
+ */
+public f<SirBodyId> BodyVisitor.checkGlobalInitializer(DeclId global) {
+    const ModuleId module = this.sema.decls.get(global).module;
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+        this.consts, this.calls);
+    bodyChecker.setRuntimeHooks(this.runtimeHooks);
+    bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
+    const SirBodyId body = bodyChecker.checkGlobalInitializer(global);
+    this.hardError = this.hardError || bodyChecker.hardErrorReported;
+    return body;
+}
+
+public const f<bool> BodyVisitor.hasHardError() {
+    return this.hardError;
 }
 
 /**

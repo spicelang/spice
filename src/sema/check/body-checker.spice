@@ -41,6 +41,7 @@ import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-stmt" as sirn;
 import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -248,6 +249,27 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
 }
 
 /**
+ * Check the default values of the fields of a struct or a union of this module now, if the passes over the module did not reach them yet: the compile-time
+ * evaluation reads the folded values
+ *
+ * @param decl The declaration of the struct or union
+ */
+public p BodyChecker.prepareFieldDefaults(DeclId decl) {
+    const NodeId def = this.sema.decls.get(decl).node;
+    if !isNodeId(def) {
+        return;
+    }
+    const AstNodeKind kind = this.ast.getKind(def);
+    if kind == AstNodeKind::STRUCT_DEF {
+        this.checkFieldDefaults(def);
+        this.checkStructManifestationDefaults(def);
+    } else if kind == AstNodeKind::UNION_DEF {
+        this.checkUnionFieldDefaults(def);
+        this.checkUnionManifestationDefaults(def);
+    }
+}
+
+/**
  * The default values of the fields of a struct: each expression is checked in a context of its own, outside of a function. A value that folds to a constant is
  * recorded at the field, the code generation stores it in the constructors and in the default value of the struct. A default value of another kind is no
  * constant: the code generation does not support it yet
@@ -256,9 +278,10 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
  */
 p BodyChecker.checkFieldDefaults(NodeId def) {
     const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
-    if !isDeclId(structDecl) || this.sema.instances.getInstanceCount(structDecl) == 0ul {
+    if !isDeclId(structDecl) || this.sema.instances.getInstanceCount(structDecl) == 0ul || this.sema.decls.getStruct(structDecl).defaultsChecked {
         return;
     }
+    this.sema.decls.getStruct(structDecl).defaultsChecked = true;
     const unsigned long fieldCount = this.sema.decls.getStruct(structDecl).fields.getSize();
     const StructInstanceId instanceId = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, 0ul));
     for unsigned long i = 0ul; i < fieldCount; i++ {
@@ -312,6 +335,68 @@ p BodyChecker.checkStaticAssert(NodeId def) {
 }
 
 /**
+ * The initializer of a global variable that is no literal, checked like the condition of a `static_assert`: in a body of its own, which only the compile-time
+ * evaluation runs. The body returns the value. It may be checked in the middle of the check of another body
+ *
+ * @param global A global variable of this module with a computed initializer, which is prepared
+ * @return The body, `noSirBodyId()` if the initializer has errors
+ */
+public f<SirBodyId> BodyChecker.checkGlobalInitializer(DeclId global) {
+    const NodeId def = this.sema.decls.get(global).node;
+    const NodeId valueNode = this.ast.getGlobalVarDef(def).value;
+    const QualType globalType = this.sema.resolved.getDeclType(global);
+    SirBody checked;
+    SemaCallTargets targets = SemaCallTargets(this.sema);
+    ICallTargets* targetsPtr = &targets;
+    TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    resolver.setInstantiator(instantiatorPtr);
+    resolver.setRuntimeHooks(this.runtimeHooks);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
+    IGenericHooks* functionsPtr = &functions;
+    IGenericHooks* outerHooks = this.calls.matcher.getHooks();
+    this.calls.matcher.setHooks(functionsPtr);
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IRelationsEnv* envPtr = &env;
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+        &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
+    IExprChecker* exprsPtr = &exprs;
+    ctx.exprs = exprsPtr;
+    ctx.isStdFile = this.isStdFile;
+    ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    const TypedExpr value = exprs.checkExpr(valueNode);
+    bool matches = !isUnresolvedExpr(this.sema.types, value);
+    if matches && !matchesQual(this.sema.types, globalType, removeReferenceWrapper(this.sema.types, value.valueType), false, true, true) {
+        ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, valueNode,
+            "Expected " + printer.getName(globalType, false) + ", but got " + printer.getName(value.valueType, false));
+        matches = false;
+    }
+    if matches {
+        sirn::ReturnNode ret;
+        ret.value = value.node;
+        const SirId returnStmt = ctx.sir.addReturn(ret, QualType(), ctx.getSpan(valueNode));
+        exprs.closeStmtScope(valueNode, returnStmt);
+        sirn::BlockNode block;
+        Vector<SirId> statements;
+        statements.pushBack(returnStmt);
+        block.statements = ctx.sir.addChildren(statements);
+        checked.root = ctx.sir.addBlock(block, QualType(), ctx.getSpan(valueNode));
+    }
+    const bool failed = !isSirId(checked.root) || ctx.unsupported || ctx.incomplete || ctx.errored;
+    checked.hasErrors = failed;
+    checked.temps = ctx.lifetime.getTemps();
+    checked.cleanups = ctx.cleanups;
+    checked.locals = ctx.exportLocals();
+    this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
+    this.calls.matcher.setHooks(outerHooks);
+    const SirBodyId body = this.bodies.add(checked);
+    return failed ? noSirBodyId() : body;
+}
+
+/**
  * The default value of the field of a union that has one: it is checked like the default value of a struct field. The code generation takes the folded constant
  * for the default value of the union
  *
@@ -319,9 +404,10 @@ p BodyChecker.checkStaticAssert(NodeId def) {
  */
 p BodyChecker.checkUnionFieldDefaults(NodeId def) {
     const DeclId unionDecl = this.sema.decls.findByNode(this.module, def);
-    if !isDeclId(unionDecl) || this.sema.instances.getInstanceCount(unionDecl) == 0ul {
+    if !isDeclId(unionDecl) || this.sema.instances.getInstanceCount(unionDecl) == 0ul || this.sema.decls.getUnion(unionDecl).defaultsChecked {
         return;
     }
+    this.sema.decls.getUnion(unionDecl).defaultsChecked = true;
     const unsigned long fieldCount = this.sema.decls.getUnion(unionDecl).fields.getSize();
     const UnionInstanceId instanceId = Id<UnionInstance>(this.sema.instances.getInstanceIndex(unionDecl, 0ul));
     for unsigned long i = 0ul; i < fieldCount; i++ {
@@ -367,6 +453,7 @@ f<bool> BodyChecker.hasCheckableTemplateTypes(const Vector<QualType>& templateTy
  * @param def The `STRUCT_DEF` node
  * @return Whether a manifestation was checked
  */
+#[ignoreUnusedReturnValue]
 f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
     const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(structDecl) || this.sema.decls.getStruct(structDecl).templateParams.isEmpty() {
@@ -382,6 +469,7 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
         if instance.isPreset || instance.hasOwnDefaults || !this.hasCheckableTemplateTypes(instance.templateTypes) || instance.defaultGeneration > MAX_DEFAULT_GENERATION {
             continue;
         }
+        const unsigned int outerGeneration = this.sema.instances.creatingGeneration;
         this.sema.instances.creatingGeneration = instance.defaultGeneration + 1u;
         TemplateBinding binding;
         this.bindAggregateTypes(this.sema.decls.getStruct(structDecl).templateParams, instance.templateTypes, binding);
@@ -403,7 +491,7 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
         this.sema.instances.structs.get(id).defaultConsts = defaultConsts;
         this.sema.instances.structs.get(id).defaultGlobals = globals;
         this.sema.instances.structs.get(id).hasOwnDefaults = true;
-        this.sema.instances.creatingGeneration = 0u;
+        this.sema.instances.creatingGeneration = outerGeneration;
         checked = true;
     }
     return checked;
@@ -415,6 +503,7 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
  * @param def The `UNION_DEF` node
  * @return Whether a manifestation was checked
  */
+#[ignoreUnusedReturnValue]
 f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
     const DeclId unionDecl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(unionDecl) || this.sema.decls.getUnion(unionDecl).templateParams.isEmpty() {
@@ -428,6 +517,7 @@ f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
         if instance.isPreset || instance.hasOwnDefaults || !this.hasCheckableTemplateTypes(instance.templateTypes) || instance.defaultGeneration > MAX_DEFAULT_GENERATION {
             continue;
         }
+        const unsigned int outerGeneration = this.sema.instances.creatingGeneration;
         this.sema.instances.creatingGeneration = instance.defaultGeneration + 1u;
         TemplateBinding binding;
         this.bindAggregateTypes(this.sema.decls.getUnion(unionDecl).templateParams, instance.templateTypes, binding);
@@ -446,7 +536,7 @@ f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
         }
         this.sema.instances.unions.get(id).defaultConsts = defaultConsts;
         this.sema.instances.unions.get(id).hasOwnDefaults = true;
-        this.sema.instances.creatingGeneration = 0u;
+        this.sema.instances.creatingGeneration = outerGeneration;
         checked = true;
     }
     return checked;
@@ -509,6 +599,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     resolver.setBinding(binding);
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
     IGenericHooks* functionsPtr = &functions;
+    IGenericHooks* outerHooks = this.calls.matcher.getHooks(); // A constructor that is lowered on demand checks a default in the middle of another body
     this.calls.matcher.setHooks(functionsPtr);
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
@@ -549,7 +640,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
         defaultConst = noConstId();
     }
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
-    this.calls.matcher.setHooks(nil<IGenericHooks*>);
+    this.calls.matcher.setHooks(outerHooks);
     return defaultConst;
 }
 

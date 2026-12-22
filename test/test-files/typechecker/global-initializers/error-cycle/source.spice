@@ -1,0 +1,4 @@
+const int A = B + 1;
+const int B = A + 1;
+
+f<int> main() {}

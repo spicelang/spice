@@ -1,0 +1,7 @@
+f<string> get() {
+    return "a";
+}
+
+const string A = get();
+
+f<int> main() {}
