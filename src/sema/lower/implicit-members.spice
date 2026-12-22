@@ -373,6 +373,8 @@ p ImplicitMemberLowering.lowerMember(FunctionInstanceId member) {
         this.addPreamble(statements);
     }
     built.root = this.makeRoot(statements, exits);
+    // The exits hold the drops and frees already, so the elaboration of the drops has nothing left to do for the body
+    built.dropsElaborated = true;
     const SirBodyId id = this.bodies.add(built);
     this.sema.instances.functions.get(member).body = id;
 }

@@ -34,7 +34,7 @@ public type IBodyHost interface {
  * yet. The rounds stay the default order, a request is the exception. Both go through the same state of the instance (`alreadyTypeChecked`, `checking`), so a body
  * is checked once, whoever asks first. The compile-time evaluation uses it to run a callee.
  *
- * Not covered yet: the lambdas of a body and the implicit members, which `sema/lower` lowers for the whole program at the end.
+ * Not covered yet: the lowering of the implicit members on demand. They have a body only after `sema/lower` lowered the structs of the whole program.
  */
 public type BodyQuery struct {
     SemaContext* sema
@@ -57,7 +57,9 @@ public f<RequireResult> BodyQuery.require(FunctionInstanceId instance) {
     if this.sema.analysis.functionState(instance).checking {
         return RequireResult::CYCLE;
     }
-    if !this.sema.analysis.functionState(instance).alreadyTypeChecked && !this.host.checkInstanceNow(instance) {
+    // An implicit member has its body from the lowering of the structs, and no check of its own
+    const bool hasBody = this.sema.instances.functions.get(instance).body != noSirBodyId();
+    if !hasBody && !this.sema.analysis.functionState(instance).alreadyTypeChecked && !this.host.checkInstanceNow(instance) {
         return RequireResult::ERROR;
     }
     // The outcome of the check of this instance, which is kept: a later request finds it as well
