@@ -53,6 +53,16 @@ public p LinkInputs.addAdditionalSource(const String& canonicalPath) {
 }
 
 /**
+ * A check that needs the field defaults of a struct, which the passes over its module did not reach yet, asks for them here
+ */
+public type IAggregatePreparation interface {
+    /**
+     * @param aggregate The type of a struct or union
+     */
+    public p prepareDefaults(TypeId aggregate);
+}
+
+/**
  * The state of the analysis of one compilation: the type store, the declarations and instances, the names and the side tables. The
  * collector fills the declarations and the names, the later passes the instances and the analysis results. It must not be moved or copied while a
  * compilation runs: the environments and the printers hold pointers into it.
@@ -69,6 +79,7 @@ public type SemaContext struct {
     public LinkInputs linkInputs
     public IManifestationHooks* manifestations // Told about the new manifestations of structs, nil if nobody listens
     public IGlobalEvaluation* globals // Asked for the value of a global variable with a computed initializer, nil if nobody evaluates them
+    public IAggregatePreparation* aggregates // Asked to check the field defaults of a struct early, nil if nobody can
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 
@@ -79,6 +90,7 @@ public p SemaContext.ctor() {
     this.nextCustomTypeId = FIRST_CUSTOM_TYPE_ID;
     this.manifestations = nil<IManifestationHooks*>;
     this.globals = nil<IGlobalEvaluation*>;
+    this.aggregates = nil<IAggregatePreparation*>;
 }
 
 /**

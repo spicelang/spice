@@ -1,0 +1,15 @@
+f<int> next() {
+    return 1;
+}
+
+type Counter struct {
+    int count = next()
+}
+
+p Counter.ctor(int start) {
+    this.count = start;
+}
+
+f<int> main() {
+    Counter counter = Counter{};
+}

@@ -9,6 +9,26 @@ type Holder struct {
     String plain
 }
 
+// An empty struct literal runs the implicit constructor for such defaults, also of nested and generic structs
+type Outer struct {
+    Holder holder
+    int plain = 1
+}
+
+type T dyn;
+
+type Box<T> struct {
+    T value
+    String name = makeName()
+}
+
+f<int> getLength() {
+    Outer outer = Outer{};
+    return outer.plain;
+}
+
+const int AT_COMPILE_TIME = getLength();
+
 f<int> main() {
     for int i = 0; i < 10; i++ {
         Holder holder;
@@ -16,4 +36,7 @@ f<int> main() {
     }
     Holder holder;
     printf("'%s' '%s' '%s'\n", holder.direct.getRaw(), holder.made.getRaw(), holder.plain.getRaw());
+    Outer outer = Outer{};
+    Box<long> box = Box<long>{};
+    printf("'%s' %d '%s' %d\n", outer.holder.made.getRaw(), outer.plain, box.name.getRaw(), AT_COMPILE_TIME);
 }

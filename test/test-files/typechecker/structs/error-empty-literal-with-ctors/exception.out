@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:14:23:
+Field default value not supported: An empty struct literal cannot run the default values of the fields, because the struct has its own constructors. Call one of them instead
+
+14  Counter counter = Counter{};
+                      ^^^^^^^^^
