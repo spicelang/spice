@@ -377,6 +377,7 @@ public f<SirBodyId> BodyChecker.checkGlobalInitializer(DeclId global) {
     if matches {
         sirn::ReturnNode ret;
         ret.value = value.node;
+        ctx.takeOverTemp(value.temp); // The global takes the value over, which is never destructed
         const SirId returnStmt = ctx.sir.addReturn(ret, QualType(), ctx.getSpan(valueNode));
         exprs.closeStmtScope(valueNode, returnStmt);
         sirn::BlockNode block;

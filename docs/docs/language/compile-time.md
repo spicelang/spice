@@ -91,9 +91,33 @@ f<int> main() {
 }
 ```
 
-Every element of the result has to be set. Pointers, strings, unions and interfaces are not supported in such a value yet,
-and neither is a struct that has a copy constructor, needs one or has virtual methods. A computed value takes at most
-16 MiB.
+Every element of the result has to be set. Unions, function values and interface values are not supported in such a value
+yet. A computed value takes at most 16 MiB.
+
+## Heap memory
+
+The result of an evaluation may own heap memory, like a `String` or a `Vector`. That memory becomes a read-only part of the
+program. Using the constant at runtime copies it with the copy constructor, which allocates new heap memory.
+
+```spice
+f<String> makeGreeting() {
+    String greeting = String("Hello");
+    greeting.append(" World");
+    return greeting;
+}
+
+const String GREETING = makeGreeting();
+
+f<int> main() {
+    String copy = GREETING;
+    copy.append("!");
+    printf("%s\n", copy.getRaw());
+}
+```
+
+Such a global has to be `const`, because the memory can neither be freed nor reallocated. For the same reason, calling a
+method without `const` on it is an error. Writing to it in another way, like through a `const String&` parameter, is
+undefined behavior. A result that points to a local variable of the evaluated function, or to freed memory, is an error.
 
 ## What can be evaluated
 

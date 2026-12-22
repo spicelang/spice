@@ -132,11 +132,18 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
     Evaluator evaluator = Evaluator(env, EvalLimits());
     ConstValue value;
     Vector<ConstValue> image;
-    const EvalStatus status = evaluator.evaluateInitializer(body, globalType, value, image);
+    Vector<ImageBlob> blobs;
+    const EvalStatus status = evaluator.evaluateInitializer(body, globalType, value, image, blobs);
+    // The heap memory becomes a constant, which a global that is not const could free or reallocate
+    if status == EvalStatus::OK && !globalType.quals.isConst() && this.holdsHeapMemory(blobs) {
+        this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("A global variable that is not const cannot point to promoted memory"));
+        return false;
+    }
     if status == EvalStatus::OK {
         GlobalInit init;
         init.value = value;
         init.image = image;
+        init.blobs = blobs;
         init.span = span;
         this.sema.resolved.setGlobalInit(global, init);
         return true;
@@ -160,14 +167,24 @@ p GlobalEvaluator.report(SemanticErrorType code, const Span& span, const String&
     this.sink.report(span.file, diagnostic);
 }
 
-// Scalars, and arrays and structs that are copied bit by bit: a read of the global does not call a copy constructor then
+// The text of string literals is never freed, unlike every other memory that a pointer of a value points to
+f<bool> GlobalEvaluator.holdsHeapMemory(const Vector<ImageBlob>& blobs) {
+    for unsigned long i = 0ul; i < blobs.getSize(); i++ {
+        if !blobs.get(i).isText {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Scalars, arrays that are copied bit by bit, and structs. A read of a `const` struct calls its copy constructor, any other one is copied bit by bit
 f<bool> GlobalEvaluator.isSupportedType(const QualType& globalType) {
     const TypeKind kind = this.sema.types.get(globalType.id).kind;
     if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT {
         return isScalarResultKind(kind);
     }
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
-    return isTriviallyCopyable(queries, globalType);
+    return (kind == TypeKind::STRUCT && globalType.quals.isConst()) || isTriviallyCopyable(queries, globalType);
 }
 
 f<bool> isScalarResultKind(TypeKind kind) {

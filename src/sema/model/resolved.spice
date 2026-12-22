@@ -43,6 +43,34 @@ public type EnumItemValues struct {
 public p EnumItemValues.ctor() {}
 
 /**
+ * Memory that the value of a global points to: the heap memory of its evaluation, or the text of a string literal. It becomes a constant of its own
+ */
+public type ImageBlob struct {
+    public QualType itemType
+    public unsigned long count // The number of items
+    public Vector<ConstValue> leaves // Their scalars, like `GlobalInit.image`
+    public bool isText // The text of a string literal, which nothing ever frees
+}
+
+public p ImageBlob.ctor() {
+    this.count = 0ul;
+    this.isText = false;
+}
+
+// A pointer in an image: the index of the blob and the byte offset in it
+public f<long> getBlobPointer(unsigned long blob, unsigned long offset) {
+    return cast<long>(((blob + 1ul) << 32ul) | offset);
+}
+
+public f<unsigned long> getPointedBlob(long pointer) {
+    return (cast<unsigned long>(pointer) >> 32ul) - 1ul;
+}
+
+public f<unsigned long> getPointedOffset(long pointer) {
+    return cast<unsigned long>(pointer) & 4294967295ul;
+}
+
+/**
  * The value that a global variable starts with: the literal of its declaration. The text is the value of a string literal, which the constant pool does not hold
  * here, the code generation creates the global of the string from it
  */
@@ -50,6 +78,7 @@ public type GlobalInit struct {
     public ConstValue value
     public String text
     public Vector<ConstValue> image // The scalars of an array or a struct, in the order of its elements and fields. Empty for any other value
+    public Vector<ImageBlob> blobs // What the pointers in the images point to. A pointer scalar is `getBlobPointer`, 0 is the null pointer
     public Span span // The position of the literal, which the debug info of a string refers to
 }
 

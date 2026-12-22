@@ -156,6 +156,7 @@ public f<SemanticErrorType> getEvalErrorType(EvalStatus status) {
         case EvalStatus::UNDEFINED_BEHAVIOR: { return SemanticErrorType::COMPTIME_UB; }
         case EvalStatus::LIMIT: { return SemanticErrorType::COMPTIME_LIMIT; }
         case EvalStatus::CYCLE: { return SemanticErrorType::COMPTIME_CYCLE; }
+        case EvalStatus::ESCAPE: { return SemanticErrorType::COMPTIME_ESCAPE; }
         default: { return SemanticErrorType::COMPTIME_NOT_CONSTANT; }
     }
 }

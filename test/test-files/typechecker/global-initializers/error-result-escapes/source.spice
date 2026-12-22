@@ -1,0 +1,16 @@
+type Pointer struct {
+    int* target
+}
+
+f<Pointer> make() {
+    int local = 1;
+    Pointer value;
+    unsafe {
+        value.target = &local;
+    }
+    return value;
+}
+
+const Pointer BAD = make();
+
+f<int> main() {}

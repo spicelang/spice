@@ -1,8 +1,0 @@
-[Error|Compiler]:
-Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
-
-[Error|Semantic] ./source.spice:10:1:
-Not supported at compile time: A computed value of type S is not supported yet
-
-10  const S BAD = make();
-    ^^^^^^^^^^^^^^^^^^^^^

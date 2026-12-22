@@ -1,0 +1,58 @@
+// The heap memory of a computed const global becomes read-only memory, which a copy at runtime reads
+import "std/data/vector";
+
+type Names struct {
+    Vector<String> list
+    Vector<int> numbers
+    string[2] tags
+}
+
+f<String> greeting() {
+    String s = String("hello");
+    s.append(" world");
+    return s;
+}
+
+f<Vector<int>> numbers() {
+    Vector<int> v;
+    for int i = 0; i < 5; i++ {
+        v.pushBack(i * i);
+    }
+    return v;
+}
+
+f<Vector<String>> names() {
+    Vector<String> v;
+    v.pushBack(String("ada"));
+    v.pushBack(greeting());
+    return v;
+}
+
+const String GREETING = greeting();
+const String SAME = GREETING;
+const Vector<int> NUMBERS = numbers();
+const Vector<String> NAMES = names();
+const string[2] TAGS = ["a", "bc"];
+const int LENGTH = cast<int>(GREETING.getLength() + NAMES.get(1).getLength());
+const int FOURTH = NUMBERS.get(3);
+public string[2] MUTABLE_TAGS = ["x", "y"];
+
+f<int> main() {
+    for int i = 0; i < 100; i++ {
+        String copy = GREETING;
+        copy.append("!");
+        Vector<int> more = NUMBERS;
+        more.pushBack(i);
+        Vector<String> others = NAMES;
+        others.pushBack(copy);
+    }
+    String copy = GREETING;
+    copy.append("!");
+    Vector<int> more = NUMBERS;
+    more.pushBack(7);
+    printf("%s|%s|%s|%d\n", GREETING.getRaw(), copy.getRaw(), SAME.getRaw(), LENGTH);
+    printf("%d %d %d\n", NUMBERS.get(4), more.get(5), NAMES.getSize());
+    printf("%s %s %s %s\n", NAMES.get(0).getRaw(), NAMES.get(1).getRaw(), TAGS[0], TAGS[1]);
+    MUTABLE_TAGS[1] = "z";
+    printf("%d %s%s\n", FOURTH, MUTABLE_TAGS[0], MUTABLE_TAGS[1]);
+}

@@ -1,0 +1,18 @@
+type Number union {
+    int integer
+    double real
+}
+
+type S struct {
+    Number number
+}
+
+f<S> make() {
+    S value;
+    value.number.integer = 1;
+    return value;
+}
+
+const S BAD = make();
+
+f<int> main() {}

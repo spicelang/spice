@@ -1,0 +1,30 @@
+import "std/data/vector";
+
+ext f<byte*> malloc(unsigned long);
+
+f<Vector<int>> make() {
+    Vector<int> numbers;
+    numbers.pushBack(1);
+    return numbers;
+}
+
+// A global that is not const could free or reallocate the memory
+public string[1] TEXTS = ["ok"];
+public const Vector<int> FINE = make();
+
+type Holder struct {
+    int* value
+}
+
+f<Holder> allocate() {
+    unsafe {
+        Holder holder;
+        holder.value = cast<int*>(malloc(4ul));
+        *holder.value = 1;
+        return holder;
+    }
+}
+
+public Holder BAD = allocate();
+
+f<int> main() {}

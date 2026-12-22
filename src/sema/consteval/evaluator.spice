@@ -59,7 +59,8 @@ public type EvalStatus enum {
     LIMIT, // A limit was exceeded: the number of steps, the call depth or the size of the memory
     CYCLE, // A callee is being checked further up the chain
     ERROR, // A callee has no body that can be used. A diagnostic was reported already if there is one to report
-    NOT_CONSTANT // The expression of a constant context reads a value that only exists at runtime
+    NOT_CONSTANT, // The expression of a constant context reads a value that only exists at runtime
+    ESCAPE // The result points to memory that does not outlive the evaluation
 }
 
 // A call that the evaluation was in when it stopped
@@ -147,6 +148,17 @@ type Completion enum {
     CONTINUE,
     FALLTHROUGH,
     RETURN
+}
+
+// The state of the extraction of an image: the memory that was turned into a blob already
+type ImageBuilder struct {
+    Vector<ImageBlob> blobs
+    Vector<unsigned int> allocations // Of each blob
+    unsigned long bytes // The size of the blobs
+}
+
+p ImageBuilder.ctor() {
+    this.bytes = 0ul;
 }
 
 // The largest array or struct that a global can be computed as
@@ -241,8 +253,10 @@ public f<EvalStatus> Evaluator.evaluateStaticAssert(SirBody* body, SirId block) 
  * @param resultType The type of the global
  * @param value Receives a scalar value, if the status is OK
  * @param image Receives the scalars of an array or a struct, if the status is OK
+ * @param blobs Receives what the pointers of the image point to
  */
-public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType& resultType, ConstValue& value, Vector<ConstValue>& image) {
+public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType& resultType, ConstValue& value, Vector<ConstValue>& image,
+    Vector<ImageBlob>& blobs) {
     this.status = EvalStatus::OK;
     this.constantContext = true;
     this.failedCalls = Vector<FailedCall>();
@@ -266,7 +280,9 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType
         if ok {
             this.evaluationStorage.pushBack(frame.returnDest);
         }
-        ok = ok && this.execStmt(frame, body.root, completion) && this.readImage(frame.returnDest, resultType, span, image);
+        ImageBuilder builder;
+        ok = ok && this.execStmt(frame, body.root, completion) && this.readImage(frame.returnDest, resultType, span, builder, false, image);
+        blobs = builder.blobs;
     } else {
         ok = this.execStmt(frame, body.root, completion);
         if ok {
@@ -449,6 +465,7 @@ f<bool> Evaluator.storePointer(const ConstPointer& slot, const ConstPointer& poi
         return false;
     }
     const MemResult written = this.memory.writeInt(slot, 8ul, cast<unsigned long>(encodePointer(pointer)));
+    this.memory.markPointer(slot);
     return written == MemResult::OK || this.failMemory(written, span);
 }
 
@@ -1560,60 +1577,205 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
  * The memory of a global variable. It is created on the first use with the literal of its declaration, or zero, and lives until the evaluation ends, so the
  * writes of one call are visible to the next one
  */
-// Read the scalars of an array or a struct, in the order of its elements and fields
-f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType, const Span& span, Vector<ConstValue>& image) {
+// Read the scalars of an array or a struct, in the order of its elements and fields. In a blob, memory that was never written is zero, like the unused capacity
+// of a container
+f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType, const Span& span, ImageBuilder& builder, bool inBlob, Vector<ConstValue>& image) {
     Vector<ConstPointer> places;
     Vector<QualType> types;
+    Vector<ConstPointer> vtableSlots;
     bool isAggregate = false;
-    if !this.getParts(place, valueType, span, isAggregate, places, types) {
+    if !this.getParts(place, valueType, span, isAggregate, vtableSlots, places, types) {
         return false;
     }
-    if !isAggregate {
-        ConstValue value;
-        if !this.readScalar(place, valueType, span, value) {
-            return false;
+    if isAggregate {
+        // A vtable pointer keeps the token of the interpreter, which the code generation turns into the address of the vtable
+        for unsigned long i = 0ul; i < vtableSlots.getSize(); i++ {
+            unsigned long token = 0ul;
+            if this.memory.isWritten(vtableSlots.get(i), 8ul) {
+                const MemResult read = this.memory.readInt(vtableSlots.get(i), 8ul, token);
+                if read != MemResult::OK {
+                    return this.failMemory(read, span);
+                }
+            }
+            image.pushBack(ConstValue(ConstKind::LONG, cast<long>(token)));
         }
-        image.pushBack(value);
+        for unsigned long i = 0ul; i < places.getSize(); i++ {
+            if !this.step(span) || !this.readImage(places.get(i), types.get(i), span, builder, inBlob, image) {
+                return false;
+            }
+        }
         return true;
     }
-    for unsigned long i = 0ul; i < places.getSize(); i++ {
-        if !this.step(span) || !this.readImage(places.get(i), types.get(i), span, image) {
+    unsigned long size = 0ul;
+    if !this.getScalarSize(valueType, span, size) {
+        return false;
+    }
+    if inBlob && !this.memory.isWritten(place, size) {
+        image.pushBack(ConstValue(ConstKind::LONG, 0l));
+        return true;
+    }
+    const TypeKind kind = this.env.types.get(valueType.id).kind;
+    if kind == TypeKind::PTR || kind == TypeKind::STRING {
+        long pointer = 0l;
+        if !this.readImagePointer(place, valueType, span, builder, pointer) {
             return false;
         }
+        image.pushBack(ConstValue(ConstKind::LONG, pointer));
+        return true;
     }
+    ConstValue value;
+    if !this.readScalar(place, valueType, span, value) {
+        return false;
+    }
+    image.pushBack(value);
     return true;
 }
 
-// Write the scalars of an image back to memory, starting at the given one
-f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueType, const Span& span, const Vector<ConstValue>& image, unsigned long& next) {
-    Vector<ConstPointer> places;
-    Vector<QualType> types;
-    bool isAggregate = false;
-    if !this.getParts(place, valueType, span, isAggregate, places, types) {
+// The pointer scalar of an image, whose memory is turned into a blob when it is met first: the promotion of the heap memory of the evaluation
+f<bool> Evaluator.readImagePointer(const ConstPointer& slot, const QualType& pointerType, const Span& span, ImageBuilder& builder, long& out) {
+    ConstPointer target;
+    if !this.loadPointer(slot, span, target) {
         return false;
     }
-    if !isAggregate {
-        return this.writeScalar(place, valueType, span, image.get(next++));
+    if target.isNull() {
+        out = 0l;
+        return true;
     }
-    for unsigned long i = 0ul; i < places.getSize(); i++ {
-        if !this.writeImage(places.get(i), types.get(i), span, image, next) {
+    AllocKind allocKind = AllocKind::STACK;
+    unsigned long size = 0ul;
+    bool live = false;
+    bool holdsPointers = false;
+    if !this.memory.describe(target, allocKind, size, live, holdsPointers) || !live || allocKind == AllocKind::STACK {
+        return this.fail(EvalStatus::ESCAPE, String("The result points to a variable or to freed memory"), span);
+    }
+    const TypeNode node = this.env.types.get(pointerType.id); // A copy: the lookups can grow the table
+    const TypeId itemType = node.kind == TypeKind::STRING ? this.env.types.getSimple(TypeKind::CHAR) : node.inner;
+    for unsigned long i = 0ul; i < builder.allocations.getSize(); i++ {
+        if builder.allocations.get(i) != target.allocation {
+            continue;
+        }
+        if builder.blobs.get(i).itemType.id != itemType {
+            return this.failImageType(span);
+        }
+        out = getBlobPointer(i, target.offset);
+        return true;
+    }
+    unsigned long itemSize = 0ul;
+    if !this.getSize(QualType(itemType, pointerType.quals), span, itemSize) {
+        return false;
+    }
+    const TypeKind itemKind = this.env.types.get(itemType).kind;
+    // Raw memory that pointers were stored in would keep addresses of the interpreter
+    if itemSize == 0ul || size % itemSize != 0ul || (holdsPointers && itemKind != TypeKind::PTR && itemKind != TypeKind::STRING &&
+        itemKind != TypeKind::STRUCT && itemKind != TypeKind::ARRAY) {
+        return this.failImageType(span);
+    }
+    builder.bytes += size;
+    if builder.bytes > MAX_IMAGE_SIZE {
+        return this.fail(EvalStatus::LIMIT, String("The constant is larger than 16 MiB"), span);
+    }
+    const unsigned long index = builder.blobs.getSize();
+    ImageBlob blob;
+    blob.itemType = QualType(itemType, pointerType.quals);
+    blob.count = size / itemSize;
+    blob.isText = allocKind == AllocKind::STRING;
+    // Listed before its items are read, which may point back to it
+    builder.blobs.pushBack(blob);
+    builder.allocations.pushBack(target.allocation);
+    out = getBlobPointer(index, target.offset);
+    Vector<ConstValue> leaves;
+    for unsigned long i = 0ul; i < blob.count; i++ {
+        const ConstPointer item = ConstPointer(target.allocation, i * itemSize);
+        if !this.step(span) || !this.readImage(item, QualType(itemType, pointerType.quals), span, builder, true, leaves) {
             return false;
         }
+    }
+    ImageBlob& listed = builder.blobs.get(index);
+    listed.leaves = leaves;
+    return true;
+}
+
+// Write the scalars of an image back to memory, starting at the given one. The pointers of the blobs become pointers to the given memory
+f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueType, const Span& span, const Vector<ConstValue>& image,
+    const Vector<ConstPointer>& blobs, unsigned long& next) {
+    Vector<ConstPointer> places;
+    Vector<QualType> types;
+    Vector<ConstPointer> vtableSlots;
+    bool isAggregate = false;
+    if !this.getParts(place, valueType, span, isAggregate, vtableSlots, places, types) {
+        return false;
+    }
+    if isAggregate {
+        for unsigned long i = 0ul; i < vtableSlots.getSize(); i++ {
+            const MemResult written = this.memory.writeInt(vtableSlots.get(i), 8ul, cast<unsigned long>(image.get(next++).bits));
+            if written != MemResult::OK {
+                return this.failMemory(written, span);
+            }
+        }
+        for unsigned long i = 0ul; i < places.getSize(); i++ {
+            if !this.writeImage(places.get(i), types.get(i), span, image, blobs, next) {
+                return false;
+            }
+        }
+        return true;
+    }
+    const TypeKind kind = this.env.types.get(valueType.id).kind;
+    const ConstValue value = image.get(next++);
+    if kind != TypeKind::PTR && kind != TypeKind::STRING {
+        return this.writeScalar(place, valueType, span, value);
+    }
+    ConstPointer target;
+    if value.bits != 0l {
+        target = blobs.get(getPointedBlob(value.bits)).advance(getPointedOffset(value.bits));
+    }
+    return this.storePointer(place, target, span);
+}
+
+// The memory of the blobs of a global, which lives until the evaluation ends
+f<bool> Evaluator.restoreBlobs(const GlobalInit& init, const Span& span, Vector<ConstPointer>& blobs) {
+    // A copy: the lookups of the fields can grow the tables
+    const Vector<ImageBlob> images = init.blobs;
+    Vector<unsigned long> itemSizes;
+    for unsigned long i = 0ul; i < images.getSize(); i++ {
+        unsigned long itemSize = 0ul;
+        ConstPointer blob;
+        if !this.getSize(images.get(i).itemType, span, itemSize) {
+            return false;
+        }
+        const MemResult allocated = this.memory.allocate(AllocKind::HEAP, itemSize * images.get(i).count, blob);
+        if allocated != MemResult::OK {
+            return this.failMemory(allocated, span);
+        }
+        itemSizes.pushBack(itemSize);
+        blobs.pushBack(blob);
+    }
+    for unsigned long i = 0ul; i < images.getSize(); i++ {
+        unsigned long next = 0ul;
+        for unsigned long item = 0ul; item < images.get(i).count; item++ {
+            const ConstPointer place = blobs.get(i).advance(item * itemSizes.get(i));
+            if !this.writeImage(place, images.get(i).itemType, span, images.get(i).leaves, blobs, next) {
+                return false;
+            }
+        }
+    }
+    for unsigned long i = 0ul; i < blobs.getSize(); i++ {
+        this.memory.seal(blobs.get(i));
     }
     return true;
 }
 
 f<bool> Evaluator.failImageType(const Span& span) {
-    return this.fail(EvalStatus::UNSUPPORTED, String("A constant with pointers, strings, unions or interfaces is not supported yet"), span);
+    return this.fail(EvalStatus::UNSUPPORTED, String("A constant with such pointers, unions, functions or interfaces is not supported yet"), span);
 }
 
 // The elements of an array or the fields of a struct at a place. A scalar has none. A type that an image cannot hold is an error
-f<bool> Evaluator.getParts(const ConstPointer& place, const QualType& valueType, const Span& span, bool& isAggregate, Vector<ConstPointer>& places,
-    Vector<QualType>& types) {
+f<bool> Evaluator.getParts(const ConstPointer& place, const QualType& valueType, const Span& span, bool& isAggregate, Vector<ConstPointer>& vtableSlots,
+    Vector<ConstPointer>& places, Vector<QualType>& types) {
     const TypeNode node = this.env.types.get(valueType.id); // A copy: the lookups can grow the table
     isAggregate = true;
     switch node.kind {
-        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM: {
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM, TypeKind::PTR,
+            TypeKind::STRING: {
             isAggregate = false;
             return true;
         }
@@ -1640,11 +1802,12 @@ f<bool> Evaluator.getParts(const ConstPointer& place, const QualType& valueType,
                 return this.failImageType(span);
             }
             const StructInstance instance = this.env.instances.structs.get(instanceId);
-            if this.env.shapes.hasVTablePtr(valueType.id) || !instance.interfaceTypes.isEmpty() {
-                return this.failImageType(span);
+            const unsigned long slotCount = this.env.shapes.hasVTablePtr(valueType.id) ? 1ul : instance.interfaceTypes.getSize();
+            for unsigned long i = 0ul; i < slotCount; i++ {
+                vtableSlots.pushBack(place.advance(layout.offsets.get(i)));
             }
             for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-                places.pushBack(place.advance(layout.offsets.get(i)));
+                places.pushBack(place.advance(layout.offsets.get(slotCount + i)));
                 types.pushBack(instance.fieldTypes.get(i));
             }
             return true;
@@ -1684,7 +1847,8 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
     if kind == TypeKind::ARRAY || kind == TypeKind::STRUCT {
         const Vector<ConstValue> image = init.image; // A copy: the lookups of the fields can grow the tables
         unsigned long next = 0ul;
-        return this.writeImage(out, valueType, span, image, next);
+        Vector<ConstPointer> blobs;
+        return this.restoreBlobs(init, span, blobs) && this.writeImage(out, valueType, span, image, blobs, next);
     }
     if !isString {
         return this.writeScalar(out, valueType, span, init.value);
