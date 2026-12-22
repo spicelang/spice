@@ -7,7 +7,7 @@ f<int> square(int x) {
     return x * x;
 }
 
-f<Color> favourite() {
+f<Color> favorite() {
     return Color::BLUE;
 }
 
@@ -25,7 +25,7 @@ f<int> classify(int value) {
 
 f<int> name(Color color) {
     switch color {
-        case favourite(): { return 1; }
+        case favorite(): { return 1; }
         case Color::RED: { return 2; }
         default: { return 3; }
     }
