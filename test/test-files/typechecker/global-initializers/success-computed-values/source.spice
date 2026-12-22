@@ -56,7 +56,7 @@ f<int> main() {
     }
     COUNTER++;
     printf("%d %d %d %d\n", TWICE, BASE, COUNTER, cast<int>(FAST));
-    printf("%f %ld %c %d %d\n", HALF, BIG, C, S, cast<int>(B));
+    printf("%f %d %c %d %d\n", HALF, cast<int>(BIG >> 20l), C, S, cast<int>(B));
     printf("%d %d %d %d %d\n", FROM_STRUCT, FROM_STRING, GENERIC, LAMBDA, NEG);
     switch 25 {
         case BASE: { printf("case ok\n"); }
