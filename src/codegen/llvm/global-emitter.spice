@@ -87,7 +87,9 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     llvm::Value initializer;
     if this.resolved.hasGlobalInit(decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);
-        if init.image.isEmpty() {
+        // The type decides: the image of an empty struct has no scalars
+        const TypeKind kind = this.store.get(globalType.id).kind;
+        if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT {
             initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
         } else {
             unsigned long next = 0ul;

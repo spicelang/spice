@@ -52,6 +52,23 @@ const int[2][3] GRID = [[1, 2], [3, 4], [5, 6]];
 public int[4] MUTABLE = squares();
 const int FROM_TABLE = SQUARES[3] + ENTRY.pair[1] + ENTRIES[1].id + GRID[2][1];
 
+// A global that is copied as a whole, and structs without fields
+type Empty struct {}
+
+const int[4] COPY = SQUARES;
+const int[4][2] COPIES = [SQUARES, COPY];
+const Empty EMPTY = Empty{};
+
+f<int> last(int[4] values) {
+    return values[3];
+}
+
+f<int> useEmpty(const Empty& _empty) {
+    return 1;
+}
+
+const int FROM_COPY = last(COPY) + useEmpty(EMPTY);
+
 f<int> main() {
     static_assert(SQUARES[2] == 4, "table");
     MUTABLE[0] = 42;
@@ -65,4 +82,5 @@ f<int> main() {
     printf("%d %d %.1f %d %d %d\n", copy.id, ENTRY.id, ENTRY.scale, ENTRY.color == Color::BLUE, ENTRY.pair[0], ENTRY.pair[1]);
     printf("%d %d %d\n", ENTRIES[1].pair[1], GRID[2][1], FROM_TABLE);
     printf("%x %x\n", CRC_TABLE[1], CRC_TABLE[255]);
+    printf("%d %d %d\n", COPY[2], COPIES[1][3], FROM_COPY);
 }

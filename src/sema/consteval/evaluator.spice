@@ -1272,7 +1272,19 @@ f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
             return this.evalFnPtrCallWith(frame, id, dest, ignored);
         }
         case SirKind::LAMBDA: { return this.evalLambda(frame, id, dest); }
-        case SirKind::GLOBAL_REF: { return this.evalFunctionRef(frame, id, dest); }
+        case SirKind::GLOBAL_REF: {
+            if this.isFunctionType(header.valueType) {
+                return this.evalFunctionRef(frame, id, dest);
+            }
+            // An array or a struct is copied from the memory of the global
+            ConstPointer source;
+            unsigned long size = 0ul;
+            if !this.getGlobalPlace(store.getGlobalRef(id).global, header.valueType, header.span, source) || !this.getSize(header.valueType, header.span, size) {
+                return false;
+            }
+            const MemResult copied = this.memory.transfer(dest, source, size);
+            return copied == MemResult::OK || this.failMemory(copied, header.span);
+        }
         case SirKind::CTOR_CALL: { return this.evalCtorCall(frame, id, dest); }
         case SirKind::OP_OVERLOAD_CALL: {
             ConstValue ignored;
@@ -1611,7 +1623,11 @@ f<bool> Evaluator.getParts(const ConstPointer& place, const QualType& valueType,
             if node.arraySize == ARRAY_SIZE_UNKNOWN || !this.getSize(itemType, span, itemSize) {
                 return this.failImageType(span);
             }
+            // A step for each element before it is listed: elements without a size take no memory, which no other limit bounds
             for unsigned long i = 0ul; i < node.arraySize; i++ {
+                if !this.step(span) {
+                    return false;
+                }
                 places.pushBack(place.advance(i * itemSize));
                 types.pushBack(itemType);
             }
@@ -1664,7 +1680,8 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
         return zeroed == MemResult::OK || this.failMemory(zeroed, span);
     }
     const GlobalInit& init = this.env.resolved.getGlobalInit(global);
-    if !init.image.isEmpty() {
+    const TypeKind kind = this.env.types.get(valueType.id).kind;
+    if kind == TypeKind::ARRAY || kind == TypeKind::STRUCT {
         const Vector<ConstValue> image = init.image; // A copy: the lookups of the fields can grow the tables
         unsigned long next = 0ul;
         return this.writeImage(out, valueType, span, image, next);
