@@ -318,6 +318,8 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
         this.runtimeHooks);
     visitor.setEngine(this.engine);
     visitor.progress = this.progress;
+    IAggregatePreparation* aggregatesPtr = &visitor;
+    this.sema.aggregates = aggregatesPtr;
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
     // The values of the global variables with a computed initializer, which the checks of the bodies ask for

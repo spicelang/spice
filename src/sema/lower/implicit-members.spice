@@ -208,8 +208,10 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
         if this.sema.decls.getStruct(this.instance.decl).fields.get(k).isManual {
             continue;
         }
+        // A default value of the declaration replaces the default constructor of a struct field
+        const bool hasDefault = isNodeId(this.sema.decls.getStruct(this.instance.decl).fields.get(k).defaultValue);
         StructInstanceId fieldStruct;
-        if this.getStructOfField(fieldType, fieldStruct) {
+        if !hasDefault && this.getStructOfField(fieldType, fieldStruct) {
             const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
             if isFunctionInstanceId(ctor) {
                 CtorCallNode call;
@@ -219,7 +221,7 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
             }
             continue;
         }
-        if isNodeId(this.sema.decls.getStruct(this.instance.decl).fields.get(k).defaultValue) {
+        if hasDefault {
             DefaultValueInitNode node;
             node.place = this.memberPlace(this.thisLocal, member);
             node.fieldIndex = cast<unsigned int>(k);

@@ -1,0 +1,11 @@
+f<String> greet(const String& name) {
+    return String("hi ") + name;
+}
+
+type Holder struct {
+    String text = greet(String("x"))
+}
+
+f<int> main() {
+    Holder holder;
+}

@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:6:5:
+Field default value not supported: The default value creates temporaries, which a field default does not support yet. Set the field in a constructor instead
+
+6  String text = greet(String("x"))
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
