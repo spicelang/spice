@@ -74,6 +74,7 @@ public type IAstVisitor interface {
     public p visitContinueStmt(NodeId id);
     public p visitFallthroughStmt(NodeId id);
     public p visitAssertStmt(NodeId id);
+    public p visitStaticAssertStmt(NodeId id);
     public p visitAssignExpr(NodeId id);
     public p visitTernaryExpr(NodeId id);
     public p visitLogicalOrExpr(NodeId id);
@@ -328,6 +329,10 @@ public p IAstVisitor.visitAssertStmt(NodeId id) {
     this.visitChildren(id);
 }
 
+public p IAstVisitor.visitStaticAssertStmt(NodeId id) {
+    this.visitChildren(id);
+}
+
 public p IAstVisitor.visitAssignExpr(NodeId id) {
     this.visitChildren(id);
 }
@@ -487,6 +492,7 @@ public p acceptAstNode(const AstStore& store, NodeId id, IAstVisitor* visitor) {
         case AstNodeKind::CONTINUE_STMT: { visitor.visitContinueStmt(id); }
         case AstNodeKind::FALLTHROUGH_STMT: { visitor.visitFallthroughStmt(id); }
         case AstNodeKind::ASSERT_STMT: { visitor.visitAssertStmt(id); }
+        case AstNodeKind::STATIC_ASSERT_STMT: { visitor.visitStaticAssertStmt(id); }
         case AstNodeKind::ASSIGN_EXPR: { visitor.visitAssignExpr(id); }
         case AstNodeKind::TERNARY_EXPR: { visitor.visitTernaryExpr(id); }
         case AstNodeKind::LOGICAL_OR_EXPR: { visitor.visitLogicalOrExpr(id); }

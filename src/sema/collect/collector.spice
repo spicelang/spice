@@ -451,6 +451,7 @@ p DeclCollector.collectTopLevelDef(NodeId def) {
         case AstNodeKind::ALIAS_DEF: { this.collectAliasDef(def); }
         case AstNodeKind::GLOBAL_VAR_DEF: { this.collectGlobalVarDef(def); }
         case AstNodeKind::EXT_DECL: { this.collectExtDecl(def); }
+        case AstNodeKind::STATIC_ASSERT_STMT: {} // Declares no name
         default: { assert false; } // The parser only puts these kinds below the entry
     }
 }

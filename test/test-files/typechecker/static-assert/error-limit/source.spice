@@ -1,0 +1,8 @@
+f<bool> forever() {
+    while true {}
+    return true;
+}
+
+static_assert(forever(), "forever");
+
+f<int> main() {}

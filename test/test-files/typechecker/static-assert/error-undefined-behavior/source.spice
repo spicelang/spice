@@ -1,0 +1,11 @@
+f<int> divide(int a) {
+    return 10 / a;
+}
+
+f<int> outer() {
+    return divide(0);
+}
+
+static_assert(outer() == 0, "division");
+
+f<int> main() {}

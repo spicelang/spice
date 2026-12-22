@@ -171,6 +171,7 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::CONTINUE_STMT: { return this.checkContinueStmt(stmt); }
         case AstNodeKind::FALLTHROUGH_STMT: { return this.checkFallthroughStmt(stmt); }
         case AstNodeKind::ASSERT_STMT: { return this.checkAssertStmt(stmt); }
+        case AstNodeKind::STATIC_ASSERT_STMT: { return this.checkStaticAssertStmt(stmt); }
         case AstNodeKind::UNSAFE_BLOCK: { return this.checkUnsafeBlock(stmt); }
         case AstNodeKind::ANONYMOUS_BLOCK_STMT: { return this.checkAnonymousBlock(stmt); }
         case AstNodeKind::IF_STMT: { return this.checkIfStmt(stmt); }
@@ -584,6 +585,37 @@ f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
     // The failed assertion prints the condition as it is written
     node.message = this.ctx.consts.addString(this.ctx.exprs.getSourceText(condNode));
     return this.ctx.sir.addAssert(node, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * The condition of a `static_assert` is checked in a scope of its own. It is evaluated at compile time once all bodies are checked
+ *
+ * @param id The `STATIC_ASSERT_STMT` node
+ */
+public f<SirId> StmtChecker.checkStaticAssertStmt(NodeId id) {
+    const NodeId condNode = this.ctx.ast.getStaticAssertStmt(id).condition;
+    this.ctx.enterScope(ScopeKind::ANONYMOUS_BLOCK_BODY);
+    const TypedExpr cond = this.ctx.exprs.checkExpr(condNode);
+    SirId checked = noSirId();
+    if !isUnresolvedExpr(*this.ctx.types, cond) {
+        if !is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, cond.valueType), TypeKind::BOOL) {
+            this.ctx.softError(SemanticErrorType::ASSERTION_CONDITION_BOOL, condNode, String("The asserted condition must be of type bool"));
+        } else {
+            sirn::AssertNode assertion;
+            assertion.cond = this.getLoopCondition(cond);
+            assertion.message = this.ctx.consts.addString(this.ctx.exprs.getSourceText(condNode));
+            Vector<SirId> items;
+            items.pushBack(this.ctx.sir.addAssert(assertion, QualType(), this.ctx.getSpan(id)));
+            sirn::StaticAssertNode node;
+            node.block = this.makeBlock(items, id, false);
+            this.ctx.exprs.closeStmtScope(id, node.block);
+            const TypedExpr message = this.ctx.exprs.checkExpr(this.ctx.ast.getStaticAssertStmt(id).message);
+            node.message = this.ctx.sir.getStringLit(message.node).stringId;
+            checked = this.ctx.sir.addStaticAssert(node, QualType(), this.ctx.getSpan(id));
+        }
+    }
+    this.ctx.leaveScope();
+    return checked;
 }
 
 // An unsafe block is a scope of its own around a statement list

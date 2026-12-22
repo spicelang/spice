@@ -77,6 +77,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::CONTINUE: { this.emitContinue(id); }
         case SirKind::FALLTHROUGH: { this.emitFallthrough(id); }
         case SirKind::ASSERT: { this.emitAssert(id); }
+        case SirKind::STATIC_ASSERT: {} // Checked at compile time
         case SirKind::ZERO_INIT: { this.emitZeroInit(id); }
         case SirKind::DEFAULT_VALUE_INIT: { this.emitDefaultValueInit(id); }
         case SirKind::HEAP_TRANSFER: { this.emitHeapTransferStmt(id); }

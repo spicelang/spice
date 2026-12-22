@@ -282,6 +282,11 @@ p collectAssertChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     pushChild(out, node.cond);
 }
 
+p collectStaticAssertChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const StaticAssertNode& node = store.getStaticAssert(id);
+    pushChild(out, node.block);
+}
+
 p collectVtableStoreChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const VtableStoreNode& node = store.getVtableStore(id);
     pushChild(out, node.target);
@@ -545,6 +550,13 @@ p collectAssertMissing(const SirStore& store, SirId id, Vector<String>& out) {
     const AssertNode& node = store.getAssert(id);
     if !isSirId(node.cond) {
         out.pushBack(String("cond"));
+    }
+}
+
+p collectStaticAssertMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const StaticAssertNode& node = store.getStaticAssert(id);
+    if !isSirId(node.block) {
+        out.pushBack(String("block"));
     }
 }
 
@@ -868,6 +880,11 @@ p collectAssertSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
     out.pushBack(SirSlot(SirSlotKind::CHILD, node.cond, SirRange(), "cond"));
 }
 
+p collectStaticAssertSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
+    const StaticAssertNode& node = store.getStaticAssert(id);
+    out.pushBack(SirSlot(SirSlotKind::CHILD, node.block, SirRange(), "block"));
+}
+
 p collectVtableStoreSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) {
     const VtableStoreNode& node = store.getVtableStore(id);
     out.pushBack(SirSlot(SirSlotKind::CHILD, node.target, SirRange(), "target"));
@@ -953,6 +970,7 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::FALLTHROUGH: { return &store.getFallthrough(id).header; }
         case SirKind::RETURN: { return &store.getReturn(id).header; }
         case SirKind::ASSERT: { return &store.getAssert(id).header; }
+        case SirKind::STATIC_ASSERT: { return &store.getStaticAssert(id).header; }
         case SirKind::VTABLE_STORE: { return &store.getVtableStore(id).header; }
         case SirKind::ZERO_INIT: { return &store.getZeroInit(id).header; }
         case SirKind::DEFAULT_VALUE_INIT: { return &store.getDefaultValueInit(id).header; }
@@ -1015,6 +1033,7 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::FALLTHROUGH: { collectFallthroughChildren(store, id, out); }
         case SirKind::RETURN: { collectReturnChildren(store, id, out); }
         case SirKind::ASSERT: { collectAssertChildren(store, id, out); }
+        case SirKind::STATIC_ASSERT: { collectStaticAssertChildren(store, id, out); }
         case SirKind::VTABLE_STORE: { collectVtableStoreChildren(store, id, out); }
         case SirKind::ZERO_INIT: { collectZeroInitChildren(store, id, out); }
         case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitChildren(store, id, out); }
@@ -1062,6 +1081,7 @@ public p collectSirMissingChildren(const SirStore& store, SirId id, Vector<Strin
         case SirKind::CASE: { collectCaseMissing(store, id, out); }
         case SirKind::SWITCH: { collectSwitchMissing(store, id, out); }
         case SirKind::ASSERT: { collectAssertMissing(store, id, out); }
+        case SirKind::STATIC_ASSERT: { collectStaticAssertMissing(store, id, out); }
         case SirKind::VTABLE_STORE: { collectVtableStoreMissing(store, id, out); }
         case SirKind::ZERO_INIT: { collectZeroInitMissing(store, id, out); }
         case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitMissing(store, id, out); }
@@ -1124,6 +1144,7 @@ public p collectSirSlots(const SirStore& store, SirId id, Vector<SirSlot>& out) 
         case SirKind::FALLTHROUGH: { collectFallthroughSlots(store, id, out); }
         case SirKind::RETURN: { collectReturnSlots(store, id, out); }
         case SirKind::ASSERT: { collectAssertSlots(store, id, out); }
+        case SirKind::STATIC_ASSERT: { collectStaticAssertSlots(store, id, out); }
         case SirKind::VTABLE_STORE: { collectVtableStoreSlots(store, id, out); }
         case SirKind::ZERO_INIT: { collectZeroInitSlots(store, id, out); }
         case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitSlots(store, id, out); }

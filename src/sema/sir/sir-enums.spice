@@ -265,6 +265,7 @@ public type SirKind enum {
     FALLTHROUGH,
     RETURN,
     ASSERT,
+    STATIC_ASSERT,
     VTABLE_STORE,
     ZERO_INIT,
     DEFAULT_VALUE_INIT,
@@ -333,6 +334,7 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::FALLTHROUGH: { return "Fallthrough"; }
         case SirKind::RETURN: { return "Return"; }
         case SirKind::ASSERT: { return "Assert"; }
+        case SirKind::STATIC_ASSERT: { return "StaticAssert"; }
         case SirKind::VTABLE_STORE: { return "VtableStore"; }
         case SirKind::ZERO_INIT: { return "ZeroInit"; }
         case SirKind::DEFAULT_VALUE_INIT: { return "DefaultValueInit"; }

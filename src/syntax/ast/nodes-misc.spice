@@ -13,7 +13,7 @@ public type EntryNode struct {
     public AstHeader header
     public ChildRange modAttrs // MOD_ATTR
     public ChildRange importDefs // IMPORT_DEF
-    public ChildRange topLevelDefs // MAIN_FCT_DEF or FCT_DEF or PROC_DEF or STRUCT_DEF or INTERFACE_DEF or UNION_DEF or ENUM_DEF or GENERIC_TYPE_DEF or ALIAS_DEF or GLOBAL_VAR_DEF or EXT_DECL
+    public ChildRange topLevelDefs // MAIN_FCT_DEF or FCT_DEF or PROC_DEF or STRUCT_DEF or INTERFACE_DEF or UNION_DEF or ENUM_DEF or GENERIC_TYPE_DEF or ALIAS_DEF or GLOBAL_VAR_DEF or EXT_DECL or STATIC_ASSERT_STMT
 }
 
 public p EntryNode.ctor() {

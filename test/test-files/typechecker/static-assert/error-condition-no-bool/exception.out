@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:19:
+Assertion condition must be bool: The asserted condition must be of type bool
+
+2  static_assert(1, "one");
+                 ^

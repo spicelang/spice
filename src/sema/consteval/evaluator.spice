@@ -21,6 +21,7 @@ import "@/sema/model/instances";
 import "@/sema/model/ops-rules";
 import "@/sema/model/ops-enums";
 import "@/sema/model/resolved";
+import "@/sema/model/temps";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-op";
@@ -57,7 +58,14 @@ public type EvalStatus enum {
     ASSERTION, // An `assert` of the evaluated program failed
     LIMIT, // A limit was exceeded: the number of steps, the call depth or the size of the memory
     CYCLE, // A callee is being checked further up the chain
-    ERROR // A callee has no body that can be used. A diagnostic was reported already if there is one to report
+    ERROR, // A callee has no body that can be used. A diagnostic was reported already if there is one to report
+    NOT_CONSTANT // The expression of a constant context reads a value that only exists at runtime
+}
+
+// A call that the evaluation was in when it stopped
+public type FailedCall struct {
+    public FunctionInstanceId callee
+    public Span span // Where it was called
 }
 
 /**
@@ -147,6 +155,7 @@ type Frame struct {
     bool returnsReference
     Vector<ConstPointer> temps // Temporaries that live as long as the frame: the value that a reference parameter or variable is bound to
     SirId jumpTarget // The loop that a `break` or `continue` goes to
+    UnorderedMap<unsigned int, ConstPointer> tempPlaces // By `TempId`: where the temporaries of the body are that exist right now
     ConstPointer captures // The captures of the lambda that the body belongs to: one slot per capture, which holds the address of the captured variable
 }
 
@@ -165,6 +174,8 @@ public type Evaluator struct {
     public EvalStatus status
     public String detail // What went wrong, for the first problem
     public Span errorSpan // Where, in the body that was evaluated at the time
+    public Vector<FailedCall> failedCalls // The call chain of the first problem, innermost first
+    bool constantContext // The expression of a constant context: it cannot see the variables around it or mutable globals
     unsigned long steps
     unsigned int depth
     Vector<unsigned int> stringAllocations // By string id: the allocation of the text of a string literal, 0 if there is none yet
@@ -179,6 +190,38 @@ public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
     this.status = EvalStatus::OK;
     this.steps = 0ul;
     this.depth = 0u;
+    this.constantContext = false;
+}
+
+/**
+ * Evaluate the block of a `static_assert`. A false condition is the status `ASSERTION` without a failed call, at the span of the block
+ *
+ * @param body The body that holds the block
+ * @param block The block, which holds the assertion of the condition
+ */
+public f<EvalStatus> Evaluator.evaluateStaticAssert(SirBody* body, SirId block) {
+    this.status = EvalStatus::OK;
+    this.constantContext = true;
+    this.failedCalls = Vector<FailedCall>();
+    this.steps = 0ul;
+    Frame frame;
+    frame.body = body;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        frame.locals.pushBack(ConstPointer());
+    }
+    Completion completion = Completion::NORMAL;
+    const bool ok = this.execStmt(frame, block, completion);
+    for unsigned long i = 0ul; i < frame.locals.getSize(); i++ {
+        this.memory.release(frame.locals.get(i));
+    }
+    for unsigned long i = 0ul; i < frame.temps.getSize(); i++ {
+        this.memory.release(frame.temps.get(i));
+    }
+    this.releaseAll(this.evaluationStorage);
+    this.evaluationStorage = Vector<ConstPointer>();
+    this.globals = UnorderedMap<unsigned int, ConstPointer>();
+    assert ok || this.status != EvalStatus::OK;
+    return this.status;
 }
 
 /**
@@ -546,11 +589,30 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
         case SirKind::LOCAL_REF: {
             const LocalId local = store.getLocalRef(id).local;
             out = frame.locals.get(local.index);
+            if out.isNull() && this.constantContext && this.depth == 0u {
+                return this.fail(EvalStatus::NOT_CONSTANT, String("The condition reads a variable"), header.span);
+            }
             if out.isNull() {
                 return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A variable is used outside of its lifetime"), header.span);
             }
             // The memory of a reference variable holds the address of its referent
             return !this.isReferenceType(header.valueType) || this.loadPointer(out, header.span, out);
+        }
+        case SirKind::CTOR_CALL: {
+            // A call on an object that exists has no value
+            if isSirId(store.getCtorCall(id).targetPlace) {
+                return this.unsupported(SirKind::CTOR_CALL, header.span);
+            }
+            return this.materialize(frame, id, out);
+        }
+        case SirKind::STRUCT_LIT, SirKind::ARRAY_LIT: { return this.materialize(frame, id, out); }
+        case SirKind::TEMP_REF: {
+            const unsigned int temp = store.getTempRef(id).temp.index;
+            if !frame.tempPlaces.contains(temp) {
+                return this.unsupported(SirKind::TEMP_REF, header.span);
+            }
+            out = frame.tempPlaces.get(temp);
+            return true;
         }
         case SirKind::GLOBAL_REF: {
             if !this.isFunctionType(header.valueType) {
@@ -591,7 +653,7 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
         case SirKind::CALL: {
             // A function that returns a reference gives the address of its referent
             if !this.isReferenceType(header.valueType) {
-                return this.unsupported(SirKind::CALL, header.span);
+                return this.materialize(frame, id, out);
             }
             ConstValue pointer;
             if !this.evalCallWith(frame, id, ConstPointer(), pointer) {
@@ -602,7 +664,7 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
         }
         case SirKind::FN_PTR_CALL: {
             if !this.isReferenceType(header.valueType) {
-                return this.unsupported(SirKind::FN_PTR_CALL, header.span);
+                return this.materialize(frame, id, out);
             }
             ConstValue pointer;
             if !this.evalFnPtrCallWith(frame, id, ConstPointer(), pointer) {
@@ -614,7 +676,7 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
         case SirKind::OP_OVERLOAD_CALL: {
             // An overloaded operator that returns a reference (the subscript) gives the address of its referent
             if !this.isReferenceType(header.valueType) {
-                return this.unsupported(SirKind::OP_OVERLOAD_CALL, header.span);
+                return this.materialize(frame, id, out);
             }
             ConstValue pointer;
             if !this.evalOverloadCall(frame, id, ConstPointer(), pointer) {
@@ -977,14 +1039,52 @@ f<bool> Evaluator.evalRefAssign(Frame& frame, SirId id, ConstValue& out) {
     return copied == MemResult::OK || this.failMemory(copied, node.header.span);
 }
 
+// An assignment of a struct that runs its destructor or its copy or move constructor. Nothing happens if a struct with a destructor is assigned to itself
+f<bool> Evaluator.assignStruct(Frame& frame, const AssignNode& node) {
+    const Span& span = node.header.span;
+    ConstPointer place;
+    ConstPointer source;
+    if !this.evalPlace(frame, node.lhs, place) || !this.evalRefTarget(frame, node.rhs, source) {
+        return false;
+    }
+    if isFunctionInstanceId(node.dtorFn) {
+        if place.allocation == source.allocation && place.offset == source.offset {
+            return true;
+        }
+        if !this.callConstructor(node.dtorFn, place, Vector<ConstPointer>(), span) {
+            return false;
+        }
+    }
+    if node.kind == AssignKind::MEMCPY {
+        unsigned long size = 0ul;
+        if !this.getSize(this.valueTypeOf(this.typeOf(frame, node.lhs)), span, size) {
+            return false;
+        }
+        const MemResult copied = this.memory.transfer(place, source, size);
+        return copied == MemResult::OK || this.failMemory(copied, span);
+    }
+    // The constructor takes the object that it copies or moves from by reference
+    ConstPointer slot;
+    if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, slot) {
+        return false;
+    }
+    Vector<ConstPointer> args;
+    args.pushBack(slot);
+    const bool ok = this.storePointer(slot, source, span) && this.callConstructor(node.fnInstance, place, args, span);
+    this.releaseAll(args);
+    return ok;
+}
+
 f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
     const AssignNode& node = frame.body.store.getAssign(id);
     const QualType lhsType = this.valueTypeOf(this.typeOf(frame, node.lhs));
     if this.isAggregateType(lhsType) {
-        // The value is built aside first, because the right side may read the place (`a = f(a)`)
-        if node.kind != AssignKind::STORE && node.kind != AssignKind::MEMCPY {
-            return this.unsupported(SirKind::ASSIGN, node.header.span);
+        out = ConstValue();
+        const bool isPlainCopy = node.kind == AssignKind::STORE || (node.kind == AssignKind::MEMCPY && !isFunctionInstanceId(node.dtorFn));
+        if !isPlainCopy && node.kind != AssignKind::STEAL_TEMPORARY {
+            return this.assignStruct(frame, node);
         }
+        // The value is built aside first, because the right side may read the place (`a = f(a)`)
         unsigned long size = 0ul;
         ConstPointer temp;
         if !this.getSize(lhsType, node.header.span, size) || !this.allocateTemp(size, node.header.span, temp) {
@@ -992,6 +1092,10 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
         }
         ConstPointer place;
         bool ok = this.evalInto(frame, node.rhs, temp) && this.evalPlace(frame, node.lhs, place);
+        // The old value is destructed before the temporary takes its place
+        if ok && node.kind == AssignKind::STEAL_TEMPORARY && isFunctionInstanceId(node.dtorFn) {
+            ok = this.callConstructor(node.dtorFn, place, Vector<ConstPointer>(), node.header.span);
+        }
         if ok {
             const MemResult copied = this.memory.transfer(place, temp, size);
             ok = copied == MemResult::OK || this.failMemory(copied, node.header.span);
@@ -1016,9 +1120,30 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
  * Evaluate an expression and build its value in the memory at `dest`: a scalar is written, an aggregate is built field by field, element by element or copied
  * from the place that it names
  */
+// A value that only exists as a value, but is used as a place: it is built in a temporary that lives as long as the frame
+f<bool> Evaluator.materialize(Frame& frame, SirId id, ConstPointer& out) {
+    const SirHeader* header = getSirHeader(frame.body.store, id);
+    if !this.isAggregateType(header.valueType) {
+        return this.unsupported(frame.body.store.getKind(id), header.span);
+    }
+    unsigned long size = 0ul;
+    if !this.getSize(header.valueType, header.span, size) || !this.allocateTemp(size, header.span, out) {
+        return false;
+    }
+    frame.temps.pushBack(out);
+    return this.evalInto(frame, id, out);
+}
+
 f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
     const SirStore& store = frame.body.store;
     const SirHeader* header = getSirHeader(store, id);
+    // The drop of a temporary names it by the node that makes it, which the temporary is at the destination of
+    for unsigned long i = 0ul; i < frame.body.temps.getSize(); i++ {
+        const TempInfo& temp = frame.body.temps.get(i);
+        if temp.producer == id.index && temp.suffix == 0u {
+            frame.tempPlaces.upsert(cast<unsigned int>(i), dest);
+        }
+    }
     if this.isReferenceType(header.valueType) {
         // The value of a reference is the value of its referent
         const QualType referent = this.valueTypeOf(header.valueType);
@@ -1342,6 +1467,9 @@ f<bool> Evaluator.getGlobalPlace(DeclId global, const QualType& valueType, const
     if this.env.resolved == nil<ResolvedTables*> {
         return this.unsupported(SirKind::GLOBAL_REF, span);
     }
+    if this.constantContext && !valueType.quals.isConst() {
+        return this.fail(EvalStatus::UNSUPPORTED, String("Access to a global variable that is not const"), span);
+    }
     if this.globals.contains(global.index) {
         out = this.globals.get(global.index);
         return true;
@@ -1654,8 +1782,12 @@ f<bool> Evaluator.runCleanups(Frame& frame, const SirRange& cleanups, const Span
  */
 f<bool> Evaluator.dropPlace(Frame& frame, const DropNode& node, const Span& span) {
     const SirKind kind = frame.body.store.getKind(node.place);
-    if kind != SirKind::LOCAL_REF && kind != SirKind::FIELD_ACCESS && kind != SirKind::INDEX {
+    if kind != SirKind::LOCAL_REF && kind != SirKind::FIELD_ACCESS && kind != SirKind::INDEX && kind != SirKind::TEMP_REF {
         return this.unsupported(kind, span);
+    }
+    // A temporary that the expression did not make has nothing to destruct
+    if kind == SirKind::TEMP_REF && !frame.tempPlaces.contains(frame.body.store.getTempRef(node.place).temp.index) {
+        return true;
     }
     if kind == SirKind::LOCAL_REF && frame.locals.get(frame.body.store.getLocalRef(node.place).local.index).isNull() {
         return true;
@@ -1664,7 +1796,11 @@ f<bool> Evaluator.dropPlace(Frame& frame, const DropNode& node, const Span& span
     if !this.evalPlace(frame, node.place, object) {
         return false;
     }
-    return this.callConstructor(node.dtorFn, object, Vector<ConstPointer>(), span);
+    const bool dropped = this.callConstructor(node.dtorFn, object, Vector<ConstPointer>(), span);
+    if dropped && kind == SirKind::TEMP_REF {
+        frame.tempPlaces.remove(frame.body.store.getTempRef(node.place).temp.index);
+    }
+    return dropped;
 }
 
 /**
@@ -1812,7 +1948,11 @@ f<bool> Evaluator.call(FunctionInstanceId instance, const Vector<ConstPointer>& 
         case BodyAvailability::ERROR: { return this.fail(EvalStatus::ERROR, String("The function has no body that can be evaluated"), span); }
         default: {}
     }
-    return this.callBody(body, this.env.functions.get(target).returnType, args, dest, out, span, self, ConstPointer());
+    if this.callBody(body, this.env.functions.get(target).returnType, args, dest, out, span, self, ConstPointer()) {
+        return true;
+    }
+    this.failedCalls.pushBack(FailedCall{target, span});
+    return false;
 }
 
 /**

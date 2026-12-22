@@ -39,7 +39,7 @@ public f<bool> isTypeLstToken(TokenType t) {
 public f<bool> isStmtStartKeyword(TokenType t) {
     return t == TokenType::RETURN || t == TokenType::IF || t == TokenType::FOR || t == TokenType::FOREACH || t == TokenType::WHILE ||
         t == TokenType::DO || t == TokenType::SWITCH || t == TokenType::CASE || t == TokenType::DEFAULT || t == TokenType::BREAK ||
-        t == TokenType::CONTINUE || t == TokenType::FALLTHROUGH || t == TokenType::ASSERT || t == TokenType::UNSAFE ||
+        t == TokenType::CONTINUE || t == TokenType::FALLTHROUGH || t == TokenType::ASSERT || t == TokenType::STATIC_ASSERT || t == TokenType::UNSAFE ||
         isQualifierType(t) || isBaseDataTypeKeyword(t);
 }
 

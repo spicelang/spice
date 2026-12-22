@@ -12,6 +12,7 @@ import "@/diag/codes";
 import "@/diag/diagnostic-engine";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
+import "@/driver/pipeline/comptime-eval";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/progress/compile-progress";
 import "@/driver/pipeline/decl-locations";
@@ -214,6 +215,10 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
         IFieldDefaultChecker* fieldDefaultsPtr = &fieldDefaults;
         lowerImplicitMembers(*this.sema, this.bodies, *this.interner, this.options.buildMode != BuildMode::RELEASE, fieldDefaultsPtr);
         ok = this.verifyBodies(mainModule);
+        if ok {
+            // A failed assertion is a soft error, which the scheduler reports with the others of the middle end
+            checkStaticAsserts(*this.sema, *this.interner, this.bodies, this.consts, this.ops, this.getTargetLayout(), this.sink, *this.sourceManager);
+        }
     }
     this.sema.manifestations = nil<IManifestationHooks*>;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;

@@ -305,6 +305,12 @@ p collectAssertStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& ou
     pushChild(out, node.assignExpr);
 }
 
+p collectStaticAssertStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
+    const StaticAssertStmtNode& node = store.getStaticAssertStmt(id);
+    pushChild(out, node.condition);
+    pushChild(out, node.message);
+}
+
 p collectAssignExprChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const AssignExprNode& node = store.getAssignExpr(id);
     pushChild(out, node.lhs);
@@ -512,6 +518,7 @@ public f<const AstHeader*> getHeader(const AstStore& store, NodeId id) {
         case AstNodeKind::CONTINUE_STMT: { return &store.getContinueStmt(id).header; }
         case AstNodeKind::FALLTHROUGH_STMT: { return &store.getFallthroughStmt(id).header; }
         case AstNodeKind::ASSERT_STMT: { return &store.getAssertStmt(id).header; }
+        case AstNodeKind::STATIC_ASSERT_STMT: { return &store.getStaticAssertStmt(id).header; }
         case AstNodeKind::ASSIGN_EXPR: { return &store.getAssignExpr(id).header; }
         case AstNodeKind::TERNARY_EXPR: { return &store.getTernaryExpr(id).header; }
         case AstNodeKind::LOGICAL_OR_EXPR: { return &store.getLogicalOrExpr(id).header; }
@@ -604,6 +611,7 @@ public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
         case AstNodeKind::CASE_CONSTANT: { collectCaseConstantChildren(store, id, out); }
         case AstNodeKind::RETURN_STMT: { collectReturnStmtChildren(store, id, out); }
         case AstNodeKind::ASSERT_STMT: { collectAssertStmtChildren(store, id, out); }
+        case AstNodeKind::STATIC_ASSERT_STMT: { collectStaticAssertStmtChildren(store, id, out); }
         case AstNodeKind::ASSIGN_EXPR: { collectAssignExprChildren(store, id, out); }
         case AstNodeKind::TERNARY_EXPR: { collectTernaryExprChildren(store, id, out); }
         case AstNodeKind::LOGICAL_OR_EXPR: { collectLogicalOrExprChildren(store, id, out); }

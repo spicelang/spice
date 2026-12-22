@@ -396,6 +396,19 @@ f<bool> testParserStatements() {
 }
 
 #[test]
+f<bool> testParserStaticAsserts() {
+    ParseRun run = ParseRun("static_assert(true, \"a\"); f<int> main() { static_assert(1 == 1, \"b\"); return 0; }");
+    assert run.ok();
+    const Vector<NodeId> asserts = run.nodesOf(AstNodeKind::STATIC_ASSERT_STMT);
+    assert asserts.getSize() == 2l;
+    assert run.textOf(asserts.get(1l)) == "static_assert(1 == 1, \"b\");";
+    // The message has to be a string literal
+    ParseRun noLiteral = ParseRun("static_assert(true, 1);");
+    assert !noLiteral.ok();
+    return true;
+}
+
+#[test]
 f<bool> testParserSpansAndClosingBrace() {
     ParseRun run = ParseRun("f<int> main() { return 1; assert true; x = 5; }");
     assert run.ok();

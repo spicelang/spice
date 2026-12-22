@@ -191,6 +191,7 @@ public type AstNodeKind enum {
     CONTINUE_STMT,
     FALLTHROUGH_STMT,
     ASSERT_STMT,
+    STATIC_ASSERT_STMT,
     ASSIGN_EXPR,
     TERNARY_EXPR,
     LOGICAL_OR_EXPR,
@@ -280,6 +281,7 @@ public f<string> getAstNodeKindName(AstNodeKind kind) {
         case AstNodeKind::CONTINUE_STMT: { return "ContinueStmtNode"; }
         case AstNodeKind::FALLTHROUGH_STMT: { return "FallthroughStmtNode"; }
         case AstNodeKind::ASSERT_STMT: { return "AssertStmtNode"; }
+        case AstNodeKind::STATIC_ASSERT_STMT: { return "StaticAssertStmtNode"; }
         case AstNodeKind::ASSIGN_EXPR: { return "AssignExprNode"; }
         case AstNodeKind::TERNARY_EXPR: { return "TernaryExprNode"; }
         case AstNodeKind::LOGICAL_OR_EXPR: { return "LogicalOrExprNode"; }

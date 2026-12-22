@@ -228,7 +228,7 @@ node EXPR_SCOPE temp
 
 # Statements
 node BLOCK stmt
-  list statements: EXPR_STMT|DECL|BLOCK|IF|WHILE|DO_WHILE|FOR|FOREACH|SWITCH|BREAK|CONTINUE|FALLTHROUGH|RETURN|ASSERT|VTABLE_STORE|ZERO_INIT|DEFAULT_VALUE_INIT|HEAP_TRANSFER
+  list statements: EXPR_STMT|DECL|BLOCK|IF|WHILE|DO_WHILE|FOR|FOREACH|SWITCH|BREAK|CONTINUE|FALLTHROUGH|RETURN|ASSERT|STATIC_ASSERT|VTABLE_STORE|ZERO_INIT|DEFAULT_VALUE_INIT|HEAP_TRANSFER
   list exitCleanups: DROP|FREE|LIFETIME_END
   ids locals: LocalId
   field isUnsafe: bool
@@ -314,6 +314,12 @@ node RETURN stmt
 
 node ASSERT stmt
   child cond: EXPR
+  field message: StringId
+
+# `static_assert`: the block holds one ASSERT of the condition, in a scope of its own for the temporaries. The block is not part of the program: the
+# compile-time evaluation runs it, the code generation skips it
+node STATIC_ASSERT stmt
+  child block: BLOCK
   field message: StringId
 
 # The statements of the implicit members and of the preamble of a constructor (5i.3). `target` is the place that the vtable pointer is stored to: the struct itself
