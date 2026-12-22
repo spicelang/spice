@@ -466,7 +466,11 @@ p ImplicitMemberLowering.lowerStruct(StructInstanceId id) {
  */
 p ImplicitMemberLowering.lowerUserCtor(FunctionInstanceId member) {
     const FunctionInstance& function = this.sema.instances.functions.get(member);
-    if function.implicitDefault || !isSirBodyId(function.body) || !this.queries.isNamed(member, this.queries.ctorName) || !is(this.sema.types, function.thisType, TypeKind::STRUCT) {
+    if function.implicitDefault || !isSirBodyId(function.body) || !this.queries.isNamed(member, this.queries.ctorName) {
+        return;
+    }
+    // A free function may have this name as well, which has no type of `this`
+    if !isTypeId(function.thisType.id) || !is(this.sema.types, function.thisType, TypeKind::STRUCT) {
         return;
     }
     StructInstanceId id;
