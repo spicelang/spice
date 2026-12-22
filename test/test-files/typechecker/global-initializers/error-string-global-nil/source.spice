@@ -1,0 +1,7 @@
+f<string> make() {
+    return nil<string>;
+}
+
+const string BAD = make();
+
+f<int> main() {}

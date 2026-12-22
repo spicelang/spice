@@ -1,0 +1,52 @@
+// A computed string is like a literal one. The memory that a computed pointer points to becomes read-only memory
+import "./lib";
+
+ext f<byte*> malloc(unsigned long);
+
+f<string> greeting() {
+    return "hello";
+}
+
+f<int*> squares() {
+    unsafe {
+        int* values = cast<int*>(malloc(16ul));
+        for int i = 0; i < 4; i++ {
+            values[i] = i * i;
+        }
+        return values;
+    }
+}
+
+f<int*> nothing() {
+    return nil<int*>;
+}
+
+f<bool> isNil(const int* pointer) {
+    return pointer == nil<int*>;
+}
+
+const string GREETING = greeting();
+public string MUTABLE = greeting();
+const string COPY = GREETING;
+const int* SQUARES = squares();
+const int* NONE = nothing();
+int* MUTABLE_NONE = nil<int*>;
+
+f<int> third() {
+    unsafe {
+        return SQUARES[3];
+    }
+}
+
+const int THIRD = third();
+
+f<int> main() {
+    MUTABLE = "changed";
+    printf("%s %s %s\n", GREETING, COPY, MUTABLE);
+    unsafe {
+        printf("%d %d %d\n", SQUARES[2], THIRD, isNil(NONE));
+        printf("%d\n", isNil(MUTABLE_NONE));
+    }
+    static_assert(len(GREETING) == 5l, "length");
+    printf("%s %d\n", LIB_NAME, LIB_NONE == nil<int*>);
+}

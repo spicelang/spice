@@ -1,0 +1,13 @@
+ext f<byte*> malloc(unsigned long);
+
+f<int*> make() {
+    unsafe {
+        int* v = cast<int*>(malloc(4ul));
+        *v = 1;
+        return v;
+    }
+}
+
+public int* BAD = make();
+
+f<int> main() {}

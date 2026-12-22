@@ -1,8 +1,8 @@
 [Error|Compiler]:
 Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
 
-[Error|Semantic] ./source.spice:5:1:
-Not supported at compile time: A computed value of type string is not supported yet
+[Error|Semantic] ./source.spice:6:1:
+Not supported at compile time: A computed value of type public String is not supported yet
 
-5  const string A = get();
-   ^^^^^^^^^^^^^^^^^^^^^^^
+6  String A = get();
+   ^^^^^^^^^^^^^^^^^

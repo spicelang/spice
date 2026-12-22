@@ -1,0 +1,13 @@
+f<string> libName() {
+    return "library";
+}
+
+f<int*> numbers() {
+    unsafe {
+        int* values = nil<int*>;
+        return values;
+    }
+}
+
+public const string LIB_NAME = libName();
+public const int* LIB_NONE = numbers();

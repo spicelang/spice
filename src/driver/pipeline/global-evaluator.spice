@@ -220,6 +220,16 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
     if !this.run(bodyId, globalType, span, value, image, blobs, global) {
         return false;
     }
+    // The text of a string becomes the one of a literal
+    String text;
+    if getKind(this.sema.types, globalType.id) == TypeKind::STRING {
+        if !this.readText(image, blobs, span, text) {
+            return false;
+        }
+        value = makeConstString(this.consts.addString(text));
+        image.clear();
+        blobs.clear();
+    }
     // The heap memory becomes a constant, which a global that is not const could free or reallocate
     if !globalType.quals.isConst() && this.holdsHeapMemory(blobs) {
         this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("A global variable that is not const cannot point to promoted memory"));
@@ -229,6 +239,7 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
     init.value = value;
     init.image = image;
     init.blobs = blobs;
+    init.text = text;
     init.span = span;
     this.sema.resolved.setGlobalInit(global, init);
     return true;
@@ -273,6 +284,23 @@ p GlobalEvaluator.report(SemanticErrorType code, const Span& span, const String&
 }
 
 // The text of string literals is never freed, unlike every other memory that a pointer of a value points to
+// The text of an evaluated string, which ends at its first zero byte
+f<bool> GlobalEvaluator.readText(const Vector<ConstValue>& image, const Vector<ImageBlob>& blobs, const Span& span, String& text) {
+    const long pointer = image.get(0ul).bits;
+    if pointer != 0l {
+        const ImageBlob& blob = blobs.get(getPointedBlob(pointer));
+        for unsigned long i = getPointedOffset(pointer); i < blob.leaves.getSize(); i++ {
+            const long character = blob.leaves.get(i).bits;
+            if character == 0l {
+                return true;
+            }
+            text += cast<char>(cast<int>(character));
+        }
+    }
+    this.report(SemanticErrorType::COMPTIME_UB, span, String("The computed string is nil or does not end with a zero byte"));
+    return false;
+}
+
 f<bool> GlobalEvaluator.holdsHeapMemory(const Vector<ImageBlob>& blobs) {
     for unsigned long i = 0ul; i < blobs.getSize(); i++ {
         if !blobs.get(i).isText {
@@ -282,11 +310,11 @@ f<bool> GlobalEvaluator.holdsHeapMemory(const Vector<ImageBlob>& blobs) {
     return false;
 }
 
-// Scalars, arrays that are copied bit by bit, and structs. A read of a `const` struct calls its copy constructor, any other one is copied bit by bit
+// Scalars, strings, pointers, arrays that are copied bit by bit, and structs. A read of a `const` struct calls its copy constructor, any other one is copied bit by bit
 f<bool> GlobalEvaluator.isSupportedType(const QualType& globalType) {
     const TypeKind kind = this.sema.types.get(globalType.id).kind;
     if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT {
-        return isScalarResultKind(kind);
+        return isScalarResultKind(kind) || kind == TypeKind::STRING || kind == TypeKind::PTR;
     }
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
     return (kind == TypeKind::STRUCT && globalType.quals.isConst()) || isTriviallyCopyable(queries, globalType);

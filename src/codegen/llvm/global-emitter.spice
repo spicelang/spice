@@ -91,7 +91,8 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);
         // The type decides: the image of an empty struct has no scalars
         const TypeKind kind = this.store.get(globalType.id).kind;
-        if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT {
+        // A computed pointer has an image, a literal one has none
+        if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT && (kind != TypeKind::PTR || init.image.isEmpty()) {
             initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
         } else if this.shard == 0u {
             // Only the defining shard emits the promoted memory, which is private to it
