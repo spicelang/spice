@@ -551,6 +551,7 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
             return true;
         }
         case SirKind::STRING_LIT: { return this.evalStringLit(frame, id, out); }
+        case SirKind::BUILTIN: { return this.evalBuiltin(frame, id, out); }
         case SirKind::NEW_CALL: { return this.evalNewCall(frame, id, out); }
         case SirKind::CTOR_CALL: {
             // A call of a constructor on an object that exists, `this.ctor(1)`, or one whose new object is discarded
@@ -1643,6 +1644,30 @@ f<bool> Evaluator.evalExtCall(Frame& frame, const CallNode& node, ConstValue& ou
         case IntrinsicKind::MEMCMP, IntrinsicKind::STRCMP, IntrinsicKind::STRLEN: { out = ConstValue(getFoldType(*this.env.types, node.header.valueType).kind, cast<long>(bits)); }
         default: { out = ConstValue(ConstKind::LONG, cast<long>(bits)); } // A pointer
     }
+    return true;
+}
+
+// Of the builtins that are left in a body, only `len` of a string has a value here. The length of an array is folded by the checker
+f<bool> Evaluator.evalBuiltin(Frame& frame, SirId id, ConstValue& out) {
+    const BuiltinNode& node = frame.body.store.getBuiltin(id);
+    if node.kind != BuiltinKind::LEN || node.args.count != 1u {
+        return this.unsupported(SirKind::BUILTIN, node.header.span);
+    }
+    ConstValue text;
+    if !this.checkPointerSize(node.header.span) || !this.evalExpr(frame, frame.body.store.getChild(node.args, 0u), text) {
+        return false;
+    }
+    // A null string has the length 0, like in `getRawLength` of the runtime
+    unsigned long length = 0ul;
+    if text.bits != 0l {
+        Vector<unsigned long> args;
+        args.pushBack(cast<unsigned long>(text.bits));
+        const MemResult status = runIntrinsic(this.memory, IntrinsicKind::STRLEN, args, length);
+        if status != MemResult::OK {
+            return this.failMemory(status, node.header.span);
+        }
+    }
+    out = ConstValue(getFoldType(*this.env.types, node.header.valueType).kind, cast<long>(length));
     return true;
 }
 

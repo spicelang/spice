@@ -1,0 +1,294 @@
+// Every function runs twice with the same arguments: at compile time for the `const` global and at runtime in `main`
+import "std/data/vector";
+
+ext f<byte*> malloc(unsigned long);
+ext f<byte*> realloc(byte*, unsigned long);
+ext p free(byte*);
+ext f<byte*> memcpy(byte*, byte*, unsigned long);
+ext f<byte*> memmove(byte*, byte*, unsigned long);
+ext f<int> memcmp(byte*, byte*, unsigned long);
+ext f<unsigned long> strlen(string);
+ext f<int> strcmp(string, string);
+
+// Hashes and wrapping arithmetic
+f<long> fnv1a(string text) {
+    result = -3750763034362895579l;
+    for unsigned long i = 0ul; i < len(text); i++ {
+        result ^= cast<long>(cast<int>(text[i]));
+        result *= 1099511628211l;
+    }
+}
+
+f<unsigned int> xorshift(unsigned int state, int rounds) {
+    result = state;
+    for int i = 0; i < rounds; i++ {
+        result ^= result << 13;
+        result ^= result >> 17;
+        result ^= result << 5;
+    }
+}
+
+// Signed and narrow arithmetic
+f<int> mixedSigns(int a, int b) {
+    return a / b * 1000 + a % b + (a >> 1) + (a << 3);
+}
+
+f<short> narrow(short a) {
+    short b = a;
+    b *= 1000s;
+    b += 32000s;
+    return b;
+}
+
+f<int> byteWrap(byte start) {
+    byte value = start;
+    for int i = 0; i < 10; i++ {
+        value = cast<byte>(cast<int>(value) + 100);
+    }
+    return cast<int>(value);
+}
+
+// Floating point
+f<double> newtonRoot(double value) {
+    result = value;
+    for int i = 0; i < 20; i++ {
+        result = (result + value / result) * 0.5;
+    }
+}
+
+f<int> truncate(double value) {
+    return cast<int>(value * 3.7);
+}
+
+// Recursion
+f<long> ackermann(long m, long n) {
+    if m == 0l {
+        return n + 1l;
+    }
+    if n == 0l {
+        return ackermann(m - 1l, 1l);
+    }
+    return ackermann(m - 1l, ackermann(m, n - 1l));
+}
+
+// Arrays, through pointers
+p compareSwap(int* values, int i, int j) {
+    unsafe {
+        if values[i] > values[j] {
+            const int tmp = values[i];
+            values[i] = values[j];
+            values[j] = tmp;
+        }
+    }
+}
+
+f<int> sortingNetwork(int a, int b, int c, int d) {
+    int[4] values = [a, b, c, d];
+    compareSwap(&values[0], 0, 1);
+    compareSwap(&values[0], 2, 3);
+    compareSwap(&values[0], 0, 2);
+    compareSwap(&values[0], 1, 3);
+    compareSwap(&values[0], 1, 2);
+    return values[0] * 1000000 + values[1] * 10000 + values[2] * 100 + values[3];
+}
+
+// A state machine
+type State enum {
+    OUTSIDE,
+    INSIDE
+}
+
+f<int> countWords(string text) {
+    State state = State::OUTSIDE;
+    result = 0;
+    for unsigned long i = 0ul; i < len(text); i++ {
+        switch text[i] {
+            case ' ': { state = State::OUTSIDE; }
+            default: {
+                if state == State::OUTSIDE {
+                    result++;
+                }
+                state = State::INSIDE;
+            }
+        }
+    }
+}
+
+// Structs with methods, constructors, operators and destructors
+type Vec2 struct {
+    int x
+    int y
+}
+
+f<Vec2> operator+(const Vec2& a, const Vec2& b) {
+    return Vec2{a.x + b.x, a.y + b.y};
+}
+
+type Counter struct {
+    int* target
+}
+
+p Counter.ctor(int* target) {
+    this.target = target;
+}
+
+p Counter.dtor() {
+    unsafe {
+        *this.target += 1;
+    }
+}
+
+f<int> structWalk(int steps) {
+    Vec2 position = Vec2{0, 0};
+    int dropped = 0;
+    for int i = 0; i < steps; i++ {
+        Counter _counter = Counter(&dropped);
+        position = position + Vec2{i, i * i};
+    }
+    return position.x * 1000 + position.y + dropped * 100000;
+}
+
+// Lambdas
+f<int> apply(int value) {
+    const int offset = 7;
+    const f<int>(int) shift = f<int>(int x) { return x * 2 + offset; };
+    return shift(shift(value));
+}
+
+// The containers of the std and the functions of libc that they reach
+f<int> primes(int limit) {
+    Vector<int> found;
+    for int candidate = 2; candidate < limit; candidate++ {
+        bool isPrime = true;
+        foreach int prime : found {
+            isPrime = isPrime && candidate % prime != 0;
+        }
+        if isPrime {
+            found.pushBack(candidate);
+        }
+    }
+    result = 0;
+    foreach int prime : found {
+        result = result * 3 + prime;
+    }
+}
+
+f<long> buildText(int count) {
+    String text = String("start");
+    for int i = 0; i < count; i++ {
+        text += '-';
+        text += "ab";
+    }
+    const String copy = text;
+    assert copy == text;
+    return fnv1a(copy.getRaw()) + cast<long>(copy.getLength());
+}
+
+f<int> heapList(int count) {
+    Vector<String> words;
+    for int i = 0; i < count; i++ {
+        words.pushBack(String("word"));
+    }
+    result = 0;
+    for unsigned long i = 0ul; i < words.getSize(); i++ {
+        result += cast<int>(words.get(i).getLength());
+    }
+}
+
+// The functions of libc that the interpreter implements itself. Only the sign of a comparison is defined
+f<int> sign(int value) {
+    return value < 0 ? -1 : (value > 0 ? 1 : 0);
+}
+
+f<int> memoryFunctions() {
+    unsafe {
+        byte* first = malloc(8ul);
+        for int i = 0; i < 8; i++ {
+            first[i] = cast<byte>(i);
+        }
+        byte* second = malloc(8ul);
+        const byte* _copied = memcpy(second, first, 8ul);
+        const byte* _moved = memmove(&second[2], second, 6ul);
+        const int order = sign(memcmp(first, second, 8ul));
+        first = realloc(first, 16ul);
+        result = cast<int>(second[7]) * 100 + cast<int>(first[7]) * 10 + order;
+        free(first);
+        free(second);
+    }
+}
+
+f<int> stringFunctions(string lhs, string rhs) {
+    return cast<int>(strlen(lhs)) * 100 + sign(strcmp(lhs, rhs)) * 10 + sign(strcmp(rhs, rhs));
+}
+
+const long C0 = fnv1a("compile time");
+const int C1 = cast<int>(xorshift(2463534242u, 100));
+const int C2 = mixedSigns(-12345, 17);
+const short C3 = narrow(1234s);
+const int C4 = byteWrap(cast<byte>(3));
+const double C5 = newtonRoot(2.0);
+const int C6 = truncate(-12.34);
+const long C7 = ackermann(2l, 5l);
+const int C8 = sortingNetwork(42, 7, 99, 13);
+const int C9 = countWords("  the quick  brown fox ");
+const int C10 = structWalk(10);
+const int C11 = apply(5);
+const int C12 = primes(60);
+const long C13 = buildText(20);
+const int C14 = heapList(12);
+const int C15 = memoryFunctions();
+const int C16 = stringFunctions("apple", "banana");
+
+f<int> main() {
+    const long r0 = fnv1a("compile time");
+    assert r0 == C0;
+    printf("%lld\n", r0);
+    const int r1 = cast<int>(xorshift(2463534242u, 100));
+    assert r1 == C1;
+    printf("%d\n", r1);
+    const int r2 = mixedSigns(-12345, 17);
+    assert r2 == C2;
+    printf("%d\n", r2);
+    const short r3 = narrow(1234s);
+    assert r3 == C3;
+    printf("%d\n", r3);
+    const int r4 = byteWrap(cast<byte>(3));
+    assert r4 == C4;
+    printf("%d\n", r4);
+    const double r5 = newtonRoot(2.0);
+    assert r5 == C5;
+    printf("%.17g\n", r5);
+    const int r6 = truncate(-12.34);
+    assert r6 == C6;
+    printf("%d\n", r6);
+    const long r7 = ackermann(2l, 5l);
+    assert r7 == C7;
+    printf("%lld\n", r7);
+    const int r8 = sortingNetwork(42, 7, 99, 13);
+    assert r8 == C8;
+    printf("%d\n", r8);
+    const int r9 = countWords("  the quick  brown fox ");
+    assert r9 == C9;
+    printf("%d\n", r9);
+    const int r10 = structWalk(10);
+    assert r10 == C10;
+    printf("%d\n", r10);
+    const int r11 = apply(5);
+    assert r11 == C11;
+    printf("%d\n", r11);
+    const int r12 = primes(60);
+    assert r12 == C12;
+    printf("%d\n", r12);
+    const long r13 = buildText(20);
+    assert r13 == C13;
+    printf("%lld\n", r13);
+    const int r14 = heapList(12);
+    assert r14 == C14;
+    printf("%d\n", r14);
+    const int r15 = memoryFunctions();
+    assert r15 == C15;
+    printf("%d\n", r15);
+    const int r16 = stringFunctions("apple", "banana");
+    assert r16 == C16;
+    printf("%d\n", r16);
+}

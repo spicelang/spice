@@ -14,13 +14,13 @@
 | 5 | Order of the evaluation of globals | **Demand order.** A global is evaluated at its first use in a constant context, with cycle detection |
 | 6 | Memoization of evaluations        | **None in the first version**                                                                                         |
 | 7 | Reads of `const` globals          | **Option B: a read of a `const` global with a known value folds to a constant everywhere**, so `if` on such a global is a compile-time `if`. Done |
+| 8 | Default values of struct fields    | **No constant context.** They stay expressions that run at each construction, because programs rely on that. The interpreter runs them when it builds a struct |
 
 ## Implementation steps
 
 - [x] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [x] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
-- [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`. `static_assert` and global
-      initializers with a scalar result are done, field defaults are open
+- [x] Phase 2: Constant contexts for global initializers and `static_assert`
 - [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`)
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels)
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
@@ -223,7 +223,6 @@ if the scalar fold does not decide it. A failure of the evaluation is an error a
 | Context                                  | Phase | Note                                                                   |
 |------------------------------------------|-------|------------------------------------------------------------------------|
 | initializer of a global variable         | 2     | Today only a literal. The grammar takes an expression, see below       |
-| default value of a struct field          | 2     | Today `checkFieldDefault` folds scalars only                           |
 | argument of `static_assert`              | 2     |                                                                        |
 | `case` label of a `switch`               | 4     | Duplicates are already reported (#2103), now for any constant          |
 | array size                               | 4     | Needs the demand-driven query in the declaration phase                 |
@@ -331,7 +330,7 @@ and not only where the evaluation started.
 |--------------|------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------|
 | 0            | `BodyQuery`: check, lower and elaborate one instance on demand, with cycle detection                       | All existing tests and the bootstrap unchanged. A unit test that requires an instance from inside another check |
 | 1            | `ConstMemory`, evaluator, scalar and aggregate values, calls, heap, extern intrinsics, limits               | Unit tests. An internal driver flag evaluates a named function and prints the result |
-| 2            | Global initializers as expressions, field defaults, `static_assert`, `const` globals whose value is evaluated (they fold like the literal ones), `COMPTIME_*` diagnostics | Reference tests, first differential corpus, docs page |
+| 2            | Global initializers as expressions, `static_assert`, `const` globals whose value is evaluated (they fold like the literal ones), `COMPTIME_*` diagnostics | Reference tests, first differential corpus, docs page |
 | 3            | Constant images, promotion, relocations, emission as LLVM constants, floating point results                | A `const` lookup table of 256 entries is in `.rodata` (checked in the IR reference). A `const String` copies at runtime |
 | 4            | `case` labels, array sizes through pending sizes                                                           | `int[popcount(0xFFu)]` compiles. Cycle diagnostics                             |
 
