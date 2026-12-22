@@ -80,7 +80,8 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     const llvm::Type varType = this.unit.types.lower(globalType.id);
     const llvm::Value varAddress = this.unit.module.getOrInsertGlobal(name, varType);
     llvm::Value var = this.unit.module.getNamedGlobal(name);
-    var.setConstant(globalType.quals.isConst());
+    // A method without `const` can modify a `const` struct, which is only warned about (issue #1827): such a value stays writable
+    var.setConstant(globalType.quals.isConst() && !this.isModifiedByMethods(globalType));
     const bool isExternal = globalType.quals.isPublic() || sharded;
     var.setLinkage(isExternal ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage);
     // Dso_local follows as soon as the LLVM C API allows it
@@ -108,6 +109,36 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
         this.unit.debug.generateGlobalVarDebugInfo(var, types.getLine(header.span), types.getType(globalType), !globalType.quals.isPublic());
     }
+}
+
+// Whether the value is a struct, or holds one in a field or an element, that has a method without `const`
+f<bool> GlobalEmitter.isModifiedByMethods(const QualType& valueType) {
+    const TypeNode& node = this.store.get(valueType.id);
+    if node.kind == TypeKind::ARRAY {
+        return this.isModifiedByMethods(QualType(node.inner, valueType.quals));
+    }
+    StructInstanceId id;
+    if node.kind != TypeKind::STRUCT || !this.model.instances.findStruct(valueType.id, id) {
+        return false;
+    }
+    const StructInstance& instance = this.model.instances.structs.get(id);
+    for unsigned long i = 0ul; i < this.decls.headers.getSize(); i++ {
+        const DeclHeader& header = this.decls.headers.get(i);
+        if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE {
+            continue;
+        }
+        const FunctionDecl& function = this.decls.functions.get(header.slot);
+        const string name = this.interner.get(header.name);
+        if function.owner == instance.decl && !function.flags.isConstMethod && String(name) != "ctor" && String(name) != "dtor" {
+            return true;
+        }
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if this.isModifiedByMethods(instance.fieldTypes.get(i)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The constant of an array or a struct, from the scalars of its elements and fields
