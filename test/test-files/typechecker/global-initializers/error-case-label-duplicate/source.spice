@@ -1,0 +1,11 @@
+f<int> two() {
+    return 2;
+}
+
+f<int> main() {
+    switch 1 {
+        case 2: {}
+        case two(): {}
+        default: {}
+    }
+}

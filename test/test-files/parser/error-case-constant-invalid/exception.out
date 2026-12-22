@@ -1,1 +1,1 @@
-[Error|Parser] ./source.spice:4:14: Parsing failed: Unexpected token '('
+[Error|Parser] ./source.spice:4:14: Parsing failed: Unexpected token ']'

@@ -513,6 +513,9 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     if isNodeId(node.constant) {
         return this.checkConstant(node.constant);
     }
+    if isNodeId(node.value) {
+        return this.checkCaseExpression(id, node.value);
+    }
     LocalId local;
     if node.nameFragments.size() == 1u && this.ctx.lookupLocal(node.fqIdentifier, local) {
         this.ctx.markLocalUsed(local);
@@ -558,6 +561,30 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     TypedExpr expr;
     expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
+    return expr;
+}
+
+// A label that is an expression: its value is needed now, for the check for duplicates and the code generation
+f<TypedExpr> AtomicChecker.checkCaseExpression(NodeId id, NodeId valueNode) {
+    TypeStore& store = *this.ctx.types;
+    if this.sema.globals == nil<IGlobalEvaluation*> {
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(store);
+    }
+    QualType valueType;
+    ConstValue value;
+    if !this.sema.globals.evaluateConstant(this.module, valueNode, valueType, value) {
+        this.ctx.errored = true;
+        return makeUnresolvedExpr(store);
+    }
+    if !isSwitchType(store, valueType) {
+        return this.invalidCaseConstant(id);
+    }
+    ConstNode constNode;
+    constNode.value = this.ctx.consts.add(value);
+    TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, this.ctx.getSpan(id)), valueType);
+    expr.isConstant = true;
+    expr.constant = constNode.value;
     return expr;
 }
 

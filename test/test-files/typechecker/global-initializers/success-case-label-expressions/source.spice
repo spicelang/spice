@@ -1,0 +1,51 @@
+// A case label that is neither a literal nor a name is evaluated at compile time
+type Color enum { RED, GREEN, BLUE }
+
+const int BASE = 10;
+
+f<int> square(int x) {
+    return x * x;
+}
+
+f<Color> favorite() {
+    return Color::BLUE;
+}
+
+f<int> classify(int value) {
+    switch value {
+        case -1: { return 0; }
+        case 0, 1 + 1: { return 1; }
+        case square(3): { return 2; }
+        case BASE * 2, BASE: { return 3; }
+        case cast<int>(sizeof<long>()): { return 4; }
+        case true ? 30 : 31: { return 5; }
+        default: { return 9; }
+    }
+}
+
+f<int> name(Color color) {
+    switch color {
+        case favorite(): { return 1; }
+        case Color::RED: { return 2; }
+        default: { return 3; }
+    }
+}
+
+f<int> nested(int value) {
+    switch value {
+        case square(square(2)): {
+            switch value {
+                case square(4): { return 1; }
+                default: { return 2; }
+            }
+        }
+        default: { return 0; }
+    }
+}
+
+const int AT_COMPILE_TIME = classify(9) * 10 + name(Color::BLUE);
+
+f<int> main() {
+    printf("%d %d %d %d %d %d %d\n", classify(-1), classify(2), classify(9), classify(20), classify(8), classify(30), classify(5));
+    printf("%d %d %d %d %d\n", name(Color::BLUE), name(Color::RED), name(Color::GREEN), nested(16), AT_COMPILE_TIME);
+}

@@ -26,6 +26,7 @@ import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
 
 /**
  * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
@@ -127,6 +128,20 @@ public p BodyVisitor.prepareDefaults(TypeId aggregate) {
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
     bodyChecker.prepareFieldDefaults(decl);
     this.hardError = this.hardError || bodyChecker.hardErrorReported;
+}
+
+/**
+ * @return The body that returns the value of the expression of a constant context, `noSirBodyId()` if it has errors
+ */
+public f<SirBodyId> BodyVisitor.checkConstantExpression(ModuleId module, NodeId node, QualType& valueType) {
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+        this.consts, this.calls);
+    bodyChecker.setRuntimeHooks(this.runtimeHooks);
+    bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
+    const SirBodyId body = bodyChecker.checkConstantExpression(node, nil<const QualType*>, valueType);
+    this.hardError = this.hardError || bodyChecker.hardErrorReported;
+    return body;
 }
 
 /**

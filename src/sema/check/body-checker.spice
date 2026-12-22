@@ -343,8 +343,20 @@ p BodyChecker.checkStaticAssert(NodeId def) {
  */
 public f<SirBodyId> BodyChecker.checkGlobalInitializer(DeclId global) {
     const NodeId def = this.sema.decls.get(global).node;
-    const NodeId valueNode = this.ast.getGlobalVarDef(def).value;
     const QualType globalType = this.sema.resolved.getDeclType(global);
+    QualType valueType;
+    return this.checkConstantExpression(this.ast.getGlobalVarDef(def).value, &globalType, valueType);
+}
+
+/**
+ * Check an expression of a constant context outside of any function, so it sees no local variables
+ *
+ * @param valueNode The expression
+ * @param expectedType The type that the value has to have, nil for any
+ * @param valueType Receives the type of the value
+ * @return The body that returns the value, `noSirBodyId()` if it has errors
+ */
+public f<SirBodyId> BodyChecker.checkConstantExpression(NodeId valueNode, const QualType* expectedType, QualType& valueType) {
     SirBody checked;
     SemaCallTargets targets = SemaCallTargets(this.sema);
     ICallTargets* targetsPtr = &targets;
@@ -369,9 +381,12 @@ public f<SirBodyId> BodyChecker.checkGlobalInitializer(DeclId global) {
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
     const TypedExpr value = exprs.checkExpr(valueNode);
     bool matches = !isUnresolvedExpr(this.sema.types, value);
-    if matches && !matchesQual(this.sema.types, globalType, removeReferenceWrapper(this.sema.types, value.valueType), false, true, true) {
+    if matches {
+        valueType = removeReferenceWrapper(this.sema.types, value.valueType);
+    }
+    if matches && expectedType != nil<const QualType*> && !matchesQual(this.sema.types, *expectedType, valueType, false, true, true) {
         ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, valueNode,
-            "Expected " + printer.getName(globalType, false) + ", but got " + printer.getName(value.valueType, false));
+            "Expected " + printer.getName(*expectedType, false) + ", but got " + printer.getName(value.valueType, false));
         matches = false;
     }
     if matches {

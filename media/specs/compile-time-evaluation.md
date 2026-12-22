@@ -24,7 +24,8 @@
 - [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Arrays and structs with the memory that
       they point to are done. Computed `string` and pointer globals that are no part of an array or a struct are open, and so
       are unions and function values
-- [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels)
+- [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels). `case` labels are done, array sizes
+      are open
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
 
 ## Motivation

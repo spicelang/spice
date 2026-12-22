@@ -275,6 +275,7 @@ node LAMBDA_ATTR misc
 
 node CASE_CONSTANT misc
   child constant?: CONSTANT
+  child value?: EXPR
   field fqIdentifier: Symbol
   field nameFragments: SmallVec<Symbol>
 
