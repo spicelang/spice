@@ -6,7 +6,9 @@ import "@/sema/consteval/evaluator";
 import "@/sema/lower/body-query";
 import "@/sema/lower/drop-elaboration";
 import "@/base/id";
+import "@/base/interner";
 import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/sir/sir-ids";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
@@ -19,12 +21,14 @@ public type BodyQueryCallees struct : ICalleeBodies {
     BodyQuery* query
     SirBodyTable* bodies
     SemaContext* sema
+    Interner* interner
 }
 
-public p BodyQueryCallees.ctor(BodyQuery* query, SirBodyTable* bodies, SemaContext* sema) {
+public p BodyQueryCallees.ctor(BodyQuery* query, SirBodyTable* bodies, SemaContext* sema, Interner* interner) {
     this.query = query;
     this.bodies = bodies;
     this.sema = sema;
+    this.interner = interner;
 }
 
 /**
@@ -63,5 +67,24 @@ public f<bool> BodyQueryCallees.resolveFunction(DeclId decl, FunctionInstanceId&
         return false;
     }
     instance = Id<FunctionInstance>(instances.getInstanceIndex(decl, 0ul));
+    return true;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<bool> BodyQueryCallees.getExtSymbol(DeclId decl, String& symbol) {
+    if !isDeclId(decl) || this.sema.decls.get(decl).kind != DeclKind::EXT {
+        return false;
+    }
+    // The name that the attribute gives, else the plain name. A mangled external function is no function of the C library
+    const FunctionFlags& flags = this.sema.decls.getExt(decl).flags;
+    if flags.predefinedMangledName != noSymbol() && !String(this.interner.get(flags.predefinedMangledName)).isEmpty() {
+        symbol = String(this.interner.get(flags.predefinedMangledName));
+    } else if !flags.mangleFunctionName {
+        symbol = String(this.interner.get(this.sema.decls.get(decl).name));
+    } else {
+        return false;
+    }
     return true;
 }

@@ -1,0 +1,158 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/consteval/const-memory";
+
+/**
+ * The external functions that the compile-time interpreter implements on its abstract memory: the ones of the C library that `String`, `Vector` and the memory
+ * runtime of the std call. Every other external function cannot run at compile time
+ */
+
+public type IntrinsicKind enum {
+    NONE, // No intrinsic
+    MALLOC,
+    REALLOC,
+    FREE,
+    MEMCPY,
+    MEMMOVE,
+    MEMCMP,
+    STRLEN,
+    STRCMP
+}
+
+/**
+ * @param symbol The name of an external function in the linked program
+ */
+public f<IntrinsicKind> findIntrinsic(const String& symbol) {
+    if symbol == String("malloc") { return IntrinsicKind::MALLOC; }
+    if symbol == String("realloc") { return IntrinsicKind::REALLOC; }
+    if symbol == String("free") { return IntrinsicKind::FREE; }
+    if symbol == String("memcpy") { return IntrinsicKind::MEMCPY; }
+    if symbol == String("memmove") { return IntrinsicKind::MEMMOVE; }
+    if symbol == String("memcmp") { return IntrinsicKind::MEMCMP; }
+    if symbol == String("strlen") { return IntrinsicKind::STRLEN; }
+    if symbol == String("strcmp") { return IntrinsicKind::STRCMP; }
+    return IntrinsicKind::NONE;
+}
+
+public f<unsigned int> getIntrinsicArity(IntrinsicKind kind) {
+    switch kind {
+        case IntrinsicKind::MALLOC, IntrinsicKind::FREE, IntrinsicKind::STRLEN: { return 1u; }
+        case IntrinsicKind::REALLOC, IntrinsicKind::STRCMP: { return 2u; }
+        case IntrinsicKind::MEMCPY, IntrinsicKind::MEMMOVE, IntrinsicKind::MEMCMP: { return 3u; }
+        default: { return 0u; }
+    }
+}
+
+/**
+ * Run an intrinsic
+ *
+ * @param memory The memory of the evaluation
+ * @param kind The function, which is not NONE
+ * @param args The arguments as their bits, pointers encoded with `encodePointer`. Their number is the arity of the function
+ * @param bits Receives the bits of the result. The comparisons give -1, 0 or 1 as a 32 bit value, because only the sign of their result is defined
+ */
+public f<MemResult> runIntrinsic(ConstMemory& memory, IntrinsicKind kind, const Vector<unsigned long>& args, unsigned long& bits) {
+    bits = 0ul;
+    switch kind {
+        case IntrinsicKind::MALLOC: {
+            ConstPointer allocated;
+            const MemResult status = memory.allocate(AllocKind::HEAP, args.get(0ul), allocated);
+            bits = cast<unsigned long>(encodePointer(allocated));
+            return status;
+        }
+        case IntrinsicKind::REALLOC: {
+            ConstPointer allocated;
+            const MemResult status = memory.reallocate(decodePointer(cast<long>(args.get(0ul))), args.get(1ul), allocated);
+            bits = cast<unsigned long>(encodePointer(allocated));
+            return status;
+        }
+        case IntrinsicKind::FREE: { return memory.free(decodePointer(cast<long>(args.get(0ul)))); }
+        case IntrinsicKind::MEMCPY, IntrinsicKind::MEMMOVE: {
+            const ConstPointer target = decodePointer(cast<long>(args.get(0ul)));
+            const ConstPointer source = decodePointer(cast<long>(args.get(1ul)));
+            const unsigned long size = args.get(2ul);
+            bits = args.get(0ul);
+            // Nothing to copy, also from and to a null pointer
+            if size == 0ul {
+                return MemResult::OK;
+            }
+            const unsigned long distance = target.offset > source.offset ? target.offset - source.offset : source.offset - target.offset;
+            if kind == IntrinsicKind::MEMCPY && target.allocation == source.allocation && distance < size {
+                return MemResult::OVERLAP;
+            }
+            return memory.transfer(target, source, size);
+        }
+        case IntrinsicKind::MEMCMP: {
+            const unsigned long size = args.get(2ul);
+            if size == 0ul {
+                return MemResult::OK;
+            }
+            Vector<byte> lhs;
+            Vector<byte> rhs;
+            const MemResult first = memory.read(decodePointer(cast<long>(args.get(0ul))), size, lhs);
+            if first != MemResult::OK {
+                return first;
+            }
+            const MemResult second = memory.read(decodePointer(cast<long>(args.get(1ul))), size, rhs);
+            if second != MemResult::OK {
+                return second;
+            }
+            for unsigned long i = 0ul; i < size; i++ {
+                if lhs.get(i) != rhs.get(i) {
+                    bits = getComparisonResult(cast<unsigned long>(cast<int>(lhs.get(i))), cast<unsigned long>(cast<int>(rhs.get(i))));
+                    break;
+                }
+            }
+            return MemResult::OK;
+        }
+        case IntrinsicKind::STRLEN: {
+            const ConstPointer start = decodePointer(cast<long>(args.get(0ul)));
+            while true {
+                unsigned long current = 0ul;
+                const MemResult status = memory.readInt(start.advance(bits), 1ul, current);
+                if status != MemResult::OK || current == 0ul {
+                    return status;
+                }
+                bits++;
+            }
+            return MemResult::OK;
+        }
+        case IntrinsicKind::STRCMP: {
+            const ConstPointer lhs = decodePointer(cast<long>(args.get(0ul)));
+            const ConstPointer rhs = decodePointer(cast<long>(args.get(1ul)));
+            for unsigned long i = 0ul; true; i++ {
+                unsigned long left = 0ul;
+                unsigned long right = 0ul;
+                const MemResult first = memory.readInt(lhs.advance(i), 1ul, left);
+                if first != MemResult::OK {
+                    return first;
+                }
+                const MemResult second = memory.readInt(rhs.advance(i), 1ul, right);
+                if second != MemResult::OK {
+                    return second;
+                }
+                if left != right {
+                    bits = getComparisonResult(left, right);
+                    return MemResult::OK;
+                }
+                if left == 0ul {
+                    return MemResult::OK;
+                }
+            }
+            return MemResult::OK;
+        }
+        default: {
+            assert false;
+            return MemResult::OK;
+        }
+    }
+}
+
+// -1 as a zero-extended int, or 1
+f<unsigned long> getComparisonResult(unsigned long lhs, unsigned long rhs) {
+    return lhs < rhs ? 4294967295ul : 1ul;
+}

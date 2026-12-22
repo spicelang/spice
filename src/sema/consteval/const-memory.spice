@@ -29,6 +29,8 @@ public type MemResult enum {
     UNINITIALIZED, // A byte that is read was never written
     READ_ONLY, // A write to a `STATIC` or `STRING` allocation
     INVALID_FREE, // The free of a pointer that is no start of a `HEAP` allocation, or the second free of one
+    OVERLAP, // The ranges of a `memcpy` overlap
+    ZERO_REALLOC, // A `realloc` to the size 0
     LIMIT // The allocation exceeds the limit of the total size
 }
 
@@ -54,6 +56,16 @@ public const f<bool> ConstPointer.isNull() {
  */
 public const f<ConstPointer> ConstPointer.advance(unsigned long bytes) {
     return ConstPointer(this.allocation, this.offset + bytes);
+}
+
+// The allocation is the upper half of the value, the offset the lower one. The null pointer is 0
+public f<long> encodePointer(const ConstPointer& pointer) {
+    return cast<long>((cast<unsigned long>(pointer.allocation) << 32ul) | pointer.offset);
+}
+
+public f<ConstPointer> decodePointer(long bits) {
+    const unsigned long raw = cast<unsigned long>(bits);
+    return ConstPointer(cast<unsigned int>(raw >> 32ul), raw & 4294967295ul);
 }
 
 public type ConstAllocation struct {
@@ -125,6 +137,36 @@ public f<MemResult> ConstMemory.free(const ConstPointer& pointer) {
     allocation.live = false;
     this.liveBytes -= allocation.bytes.getSize();
     return MemResult::OK;
+}
+
+/**
+ * Resize a `HEAP` allocation, like `realloc`: the content up to the smaller size moves to new memory and the old one is freed. The null pointer allocates
+ *
+ * @param pointer The start of the allocation
+ * @param size The new size in bytes, which is not 0
+ * @param allocated The pointer to the start of the new allocation
+ */
+public f<MemResult> ConstMemory.reallocate(const ConstPointer& pointer, unsigned long size, ConstPointer& allocated) {
+    if pointer.isNull() {
+        return this.allocate(AllocKind::HEAP, size, allocated);
+    }
+    if cast<unsigned long>(pointer.allocation) >= this.allocations.getSize() {
+        return MemResult::INVALID_FREE;
+    }
+    const ConstAllocation& old = this.allocations.get(pointer.allocation);
+    if old.kind != AllocKind::HEAP || !old.live || pointer.offset != 0ul {
+        return MemResult::INVALID_FREE;
+    }
+    if size == 0ul {
+        return MemResult::ZERO_REALLOC;
+    }
+    const unsigned long oldSize = old.bytes.getSize();
+    const MemResult status = this.allocate(AllocKind::HEAP, size, allocated);
+    if status != MemResult::OK {
+        return status;
+    }
+    const MemResult moved = this.transfer(allocated, pointer, oldSize < size ? oldSize : size);
+    return moved != MemResult::OK ? moved : this.free(pointer);
 }
 
 /**

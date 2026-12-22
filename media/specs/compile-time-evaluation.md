@@ -1,7 +1,7 @@
 # Technical Specification for compile-time evaluation
 
-> **Status: proposal, decisions of the review are in.** Nothing of this is implemented. Names of diagnostics are
-> proposals. The open points are listed in [Open questions](#open-questions).
+> **Status: in implementation**, see [Implementation steps](#implementation-steps). Nothing is reachable from Spice code
+> yet. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
 
 ## Decisions of the review
 
@@ -167,10 +167,11 @@ A static summary per instance ("evaluable", "not evaluable because of X at span"
 
 The std containers allocate through the runtime and copy through libc functions, so a `String` or `Vector` could not be
 evaluated without them. A fixed table of external symbols that are pure or only touch their arguments is implemented by
-the interpreter on its memory model: `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `strcmp`, `malloc`, `calloc`,
-`realloc`, `free` and the runtime's allocation functions behind `__new`. Any other external symbol is
-`COMPTIME_UNSUPPORTED`. Phase 1 starts with an inventory of the externs that `std/data/string` and `std/data/vector`
-reach, and the table is exactly that set. Every entry has a differential test (evaluated at compile time against the
+the interpreter on its memory model (`src/sema/consteval/intrinsics.spice`). The table is exactly the set of externs
+that `String`, `Vector` and the memory runtime reach: `malloc`, `realloc`, `free`, `memcpy`, `memmove`, `memcmp`,
+`strlen` and `strcmp`. `__new` is a builtin that the interpreter evaluates itself. Any other external symbol is
+`COMPTIME_UNSUPPORTED`. Only the sign of the result of `memcmp` and `strcmp` is defined, the interpreter gives -1, 0
+or 1. Every entry has a differential test (evaluated at compile time against the
 real function at runtime).
 
 #### Promotion of heap memory
