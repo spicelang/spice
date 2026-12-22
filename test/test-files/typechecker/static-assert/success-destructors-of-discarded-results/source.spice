@@ -1,0 +1,120 @@
+// Every count is checked at compile time and printed at runtime: the two have to agree
+type Tracked struct {
+    int* drops
+}
+
+p Tracked.ctor(int* drops) {
+    this.drops = drops;
+}
+
+p Tracked.dtor() {
+    unsafe {
+        (*this.drops)++;
+    }
+}
+
+type Maker struct {
+    int* drops
+}
+
+f<Tracked> Maker.make() {
+    return Tracked(this.drops);
+}
+
+f<Tracked> operator+(const Tracked& a, const Tracked& b) {
+    return Tracked(a.drops);
+}
+
+f<Tracked> track(int* drops) {
+    return Tracked(drops);
+}
+
+f<int> call() {
+    int drops = 0;
+    { track(&drops); }
+    return drops;
+}
+
+f<int> ctorCall() {
+    int drops = 0;
+    { Tracked(&drops); }
+    return drops;
+}
+
+f<int> method() {
+    int drops = 0;
+    {
+        Maker m = Maker{&drops};
+        m.make();
+    }
+    return drops;
+}
+
+f<int> fnPointer() {
+    int drops = 0;
+    f<Tracked>(int*) fn = track;
+    { fn(&drops); }
+    return drops;
+}
+
+f<int> lambda() {
+    int drops = 0;
+    f<Tracked>(int*) fn = f<Tracked>(int* d) { return Tracked(d); };
+    { fn(&drops); }
+    return drops;
+}
+
+f<int> overload() {
+    int drops = 0;
+    {
+        Tracked a = Tracked(&drops);
+        a + a;
+    }
+    return drops;
+}
+
+f<int> argument() {
+    int drops = 0;
+    { take(track(&drops)); }
+    return drops;
+}
+
+p take(const Tracked& t) {}
+
+f<int> member() {
+    int drops = 0;
+    { track(&drops).drops; }
+    return drops;
+}
+
+f<int> ternary() {
+    int drops = 0;
+    {
+        drops == 0 ? track(&drops) : track(&drops);
+    }
+    return drops;
+}
+
+f<int> loop() {
+    int drops = 0;
+    for int i = 0; i < 10; i++ {
+        track(&drops);
+    }
+    return drops;
+}
+
+static_assert(call() == 1, "call");
+static_assert(ctorCall() == 1, "ctorCall");
+static_assert(method() == 1, "method");
+static_assert(fnPointer() == 1, "fnPointer");
+static_assert(lambda() == 1, "lambda");
+static_assert(overload() == 2, "overload");
+static_assert(argument() == 1, "argument");
+static_assert(member() == 1, "member");
+static_assert(ternary() == 1, "ternary");
+static_assert(loop() == 10, "loop");
+
+f<int> main() {
+    printf("%d %d %d %d %d\n", call(), ctorCall(), method(), fnPointer(), lambda());
+    printf("%d %d %d %d %d\n", overload(), argument(), member(), ternary(), loop());
+}
