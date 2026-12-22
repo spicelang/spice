@@ -1,18 +1,19 @@
-type Number union {
-    int integer
-    double real
+type Text union {
+    string text
+    int number
 }
 
 type S struct {
-    Number number
+    Text value
 }
 
 f<S> make() {
-    S value;
-    value.number.integer = 1;
-    return value;
+    S s;
+    s.value.text = "x";
+    return s;
 }
 
+// The payload holds an address, which has no bytes that are known before linking
 const S BAD = make();
 
 f<int> main() {}

@@ -1596,6 +1596,9 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
 // Read the scalars of an array or a struct, in the order of its elements and fields. In a blob, memory that was never written is zero, like the unused capacity
 // of a container
 f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType, const Span& span, ImageBuilder& builder, bool inBlob, Vector<ConstValue>& image) {
+    if this.env.types.get(valueType.id).kind == TypeKind::UNION {
+        return this.readImageUnion(place, valueType, span, inBlob, image);
+    }
     Vector<ConstPointer> places;
     Vector<QualType> types;
     Vector<ConstPointer> vtableSlots;
@@ -1648,6 +1651,98 @@ f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType
     }
     image.pushBack(value);
     return true;
+}
+
+// A union of an image is its tag and the bytes of its payload, which code generation emits as they are. So the active field has to be plain data: an address has
+// no bytes that are known before the program is linked
+f<bool> Evaluator.readImageUnion(const ConstPointer& place, const QualType& unionType, const Span& span, bool inBlob, Vector<ConstValue>& image) {
+    unsigned long size = 0ul;
+    AggregateLayout layout;
+    UnionInstanceId instanceId;
+    if !this.getSize(unionType, span, size) || !this.env.instances.findUnion(unionType.id, instanceId) ||
+        !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, unionType.id, layout) {
+        return this.failImageType(span);
+    }
+    unsigned long tag = 0ul;
+    if !inBlob || this.memory.isWritten(place, 4ul) {
+        const MemResult read = this.memory.readInt(place, 4ul, tag);
+        if read != MemResult::OK {
+            return this.failMemory(read, span);
+        }
+    }
+    image.pushBack(ConstValue(ConstKind::LONG, cast<long>(tag)));
+    const ConstPointer payload = place.advance(layout.offsets.get(2ul));
+    if tag != 0ul {
+        const QualType fieldType = this.env.instances.unions.get(instanceId).fieldTypes.get(tag - 1ul);
+        if !this.isPlainData(fieldType) {
+            return this.failImageType(span);
+        }
+        // The active field has to be set, like any other value of the result
+        ImageBuilder builder;
+        Vector<ConstValue> ignored;
+        if !this.readImage(payload, fieldType, span, builder, inBlob, ignored) {
+            return false;
+        }
+    }
+    // The number of bytes is part of the image, so that code generation needs no layout to read it
+    const unsigned long payloadSize = size - layout.offsets.get(2ul);
+    image.pushBack(ConstValue(ConstKind::LONG, cast<long>(payloadSize)));
+    for unsigned long i = 0ul; i < payloadSize; i++ {
+        if !this.step(span) {
+            return false;
+        }
+        unsigned long bits = 0ul;
+        const ConstPointer slot = payload.advance(i);
+        // The bytes behind a smaller field and the padding were never written
+        if this.memory.isWritten(slot, 1ul) {
+            const MemResult read = this.memory.readInt(slot, 1ul, bits);
+            if read != MemResult::OK {
+                return this.failMemory(read, span);
+            }
+        }
+        image.pushBack(ConstValue(ConstKind::LONG, cast<long>(bits)));
+    }
+    return true;
+}
+
+f<bool> Evaluator.writeImageUnion(const ConstPointer& place, const QualType& unionType, const Span& span, const Vector<ConstValue>& image, unsigned long& next) {
+    unsigned long size = 0ul;
+    AggregateLayout layout;
+    if !this.getSize(unionType, span, size) || !getAggregateLayout(this.env.layout, this.env.shapes, *this.env.types, unionType.id, layout) {
+        return this.failImageType(span);
+    }
+    MemResult written = this.memory.writeInt(place, 4ul, cast<unsigned long>(image.get(next++).bits));
+    const unsigned long payloadSize = cast<unsigned long>(image.get(next++).bits);
+    for unsigned long i = 0ul; written == MemResult::OK && i < payloadSize; i++ {
+        written = this.memory.writeInt(place.advance(layout.offsets.get(2ul) + i), 1ul, cast<unsigned long>(image.get(next++).bits));
+    }
+    return written == MemResult::OK || this.failMemory(written, span);
+}
+
+// Whether a value of the type is made of numbers only, so its bytes say all about it
+f<bool> Evaluator.isPlainData(const QualType& valueType) {
+    const TypeNode node = this.env.types.get(valueType.id); // A copy: the lookups can grow the table
+    switch node.kind {
+        case TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::DOUBLE, TypeKind::ENUM: { return true; }
+        case TypeKind::ARRAY: { return this.isPlainData(QualType(node.inner, valueType.quals)); }
+        case TypeKind::STRUCT: {
+            StructInstanceId instanceId;
+            if !this.env.instances.findStruct(valueType.id, instanceId) || this.env.shapes.hasVTablePtr(valueType.id) {
+                return false;
+            }
+            const StructInstance instance = this.env.instances.structs.get(instanceId);
+            if instance.interfaceTypes.getSize() > 0ul {
+                return false;
+            }
+            for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+                if !this.isPlainData(instance.fieldTypes.get(i)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        default: { return false; }
+    }
 }
 
 // A function of an image is the index of its instance plus one, nil is zero. A lambda has no place in an image
@@ -1741,6 +1836,9 @@ f<bool> Evaluator.readImagePointer(const ConstPointer& slot, const QualType& poi
 // Write the scalars of an image back to memory, starting at the given one. The pointers of the blobs become pointers to the given memory
 f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueType, const Span& span, const Vector<ConstValue>& image,
     const Vector<ConstPointer>& blobs, unsigned long& next) {
+    if this.env.types.get(valueType.id).kind == TypeKind::UNION {
+        return this.writeImageUnion(place, valueType, span, image, next);
+    }
     Vector<ConstPointer> places;
     Vector<QualType> types;
     Vector<ConstPointer> vtableSlots;

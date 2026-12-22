@@ -221,6 +221,9 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
         }
         return llvm::getConstNamedStruct(this.unit.types.lower(valueType.id), parts);
     }
+    if node.kind == TypeKind::UNION {
+        return this.emitUnion(valueType, image, next);
+    }
     const ConstValue value = image.get(next++);
     if node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE {
         return this.emitFunctionValue(value);
@@ -255,4 +258,23 @@ f<llvm::Value> GlobalEmitter.emitFunctionValue(const ConstValue& value) {
     fields.pushBack(nullPtr);
     fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(*this.unit.context), 0ul));
     return llvm::getConstNamedStruct(this.unit.types.getFatPtrType(), fields);
+}
+
+// The tag and the bytes of the payload of a union of an image
+f<llvm::Value> GlobalEmitter.emitUnion(const QualType& valueType, const Vector<ConstValue>& image, unsigned long& next) {
+    const llvm::Type unionType = this.unit.types.lower(valueType.id);
+    const llvm::Type payloadType = unionType.getStructElementType(2u);
+    const unsigned long tag = cast<unsigned long>(image.get(next++).bits);
+    // The image has a byte for each one of the union behind the tag, also for the padding at the end, which the type does not list
+    const unsigned long imageBytes = cast<unsigned long>(image.get(next++).bits);
+    Vector<llvm::Value> bytes;
+    for unsigned long i = 0ul; i < payloadType.getArrayNumElements(); i++ {
+        bytes.pushBack(llvm::getConstInt(llvm::getInt8Ty(*this.unit.context), cast<unsigned long>(image.get(next + i).bits)));
+    }
+    next += imageBytes;
+    Vector<llvm::Value> fields;
+    fields.pushBack(llvm::getConstInt(llvm::getInt32Ty(*this.unit.context), tag));
+    fields.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
+    fields.pushBack(llvm::getConstArray(llvm::getInt8Ty(*this.unit.context), bytes));
+    return llvm::getConstNamedStruct(unionType, fields);
 }
