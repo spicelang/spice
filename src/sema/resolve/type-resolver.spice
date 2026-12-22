@@ -663,7 +663,8 @@ f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomData
  * @return Whether the global starts with a literal, which is known at compile time
  */
 public f<bool> TypeResolver.getConstGlobalString(DeclId global, String& value) {
-    if !this.sema.resolved.hasGlobalInit(global) {
+    const TypeKind kind = this.sema.types.get(this.sema.resolved.getDeclType(global).id).kind;
+    if kind == TypeKind::ARRAY || kind == TypeKind::STRUCT || !this.sema.resolved.hasGlobalInit(global) {
         return false;
     }
     value = this.sema.resolved.getGlobalInit(global).text;

@@ -1,0 +1,12 @@
+type S struct {
+    String name
+}
+
+f<S> make() {
+    S s;
+    return s;
+}
+
+const S BAD = make();
+
+f<int> main() {}

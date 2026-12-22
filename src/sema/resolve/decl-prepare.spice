@@ -307,8 +307,11 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
         return;
     }
 
-    // Check if we would need to insert instructions in the global scope to initialize the variable
-    if !isPrimitive(this.sema.types, globalVarType) && !isPtr(this.sema.types, globalVarType) {
+    // Check if we would need to insert instructions in the global scope to initialize the variable. An array or a struct with a computed value does not: the
+    // value is a constant
+    const bool isAggregate = is(this.sema.types, globalVarType, TypeKind::STRUCT) ||
+        (is(this.sema.types, globalVarType, TypeKind::ARRAY) && this.sema.types.get(globalVarType.id).arraySize != ARRAY_SIZE_UNKNOWN);
+    if !isPrimitive(this.sema.types, globalVarType) && !isPtr(this.sema.types, globalVarType) && !(isAggregate && isNodeId(node.value)) {
         this.resolver.softError(SemanticErrorType::GLOBAL_OF_INVALID_TYPE, this.getSpan(node.dataType),
             String("Spice does only support global variables of primitive or pointer type"));
         return;

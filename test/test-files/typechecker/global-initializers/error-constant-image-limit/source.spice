@@ -1,0 +1,10 @@
+type Empty struct {}
+
+f<Empty[1000000000]> make() {
+    Empty[1000000000] a;
+    return a;
+}
+
+const Empty[1000000000] A = make();
+
+f<int> main() {}

@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:8:29:
+Limit of the compile-time evaluation exceeded: The step limit of the evaluation is exceeded
+
+8  Empty[1000000000] A = make();
+                         ^^^^^^

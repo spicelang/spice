@@ -397,7 +397,9 @@ p AtomicChecker.foldConstGlobal(DeclId global, const QualType& globalType, Typed
     if this.sema.globals != nil<IGlobalEvaluation*> {
         this.sema.globals.requireGlobal(global, span);
     }
-    if !this.sema.resolved.hasGlobalInit(global) {
+    // An array or a struct is no constant of its own: its elements are read at runtime
+    const TypeKind ownKind = this.ctx.types.get(globalType.id).kind;
+    if ownKind == TypeKind::ARRAY || ownKind == TypeKind::STRUCT || !this.sema.resolved.hasGlobalInit(global) {
         return;
     }
     const TypeKind kind = getKind(*this.ctx.types, getBase(*this.ctx.types, globalType).id);

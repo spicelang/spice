@@ -1,0 +1,3 @@
+const int[] A = nil<int[]>;
+
+f<int> main() {}

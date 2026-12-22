@@ -1,0 +1,86 @@
+// Arrays and structs as computed globals are constants
+import "std/iterator/array-iterator";
+type Color enum { RED, GREEN, BLUE }
+
+type Entry struct {
+    bool set
+    short id
+    double scale = 1.5
+    Color color
+    int[2] pair
+}
+
+f<unsigned int> crcEntry(unsigned int i) {
+    unsigned int crc = i;
+    for int bit = 0; bit < 8; bit++ {
+        crc = (crc & 1u) != 0u ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+    }
+    return crc;
+}
+
+f<unsigned int[256]> makeCrcTable() {
+    unsigned int[256] table;
+    for unsigned int i = 0u; i < 256u; i++ {
+        table[i] = crcEntry(i);
+    }
+    return table;
+}
+
+const unsigned int[256] CRC_TABLE = makeCrcTable();
+
+f<int[4]> squares() {
+    int[4] values;
+    for int i = 0; i < 4; i++ {
+        values[i] = i * i;
+    }
+    return values;
+}
+
+f<Entry> makeEntry(int id) {
+    Entry e;
+    e.set = true;
+    e.id = cast<short>(id);
+    e.color = Color::BLUE;
+    e.pair[1] = id * 2;
+    return e;
+}
+
+const int[4] SQUARES = squares();
+const Entry ENTRY = makeEntry(7);
+const Entry[2] ENTRIES = [makeEntry(1), makeEntry(2)];
+const int[2][3] GRID = [[1, 2], [3, 4], [5, 6]];
+public int[4] MUTABLE = squares();
+const int FROM_TABLE = SQUARES[3] + ENTRY.pair[1] + ENTRIES[1].id + GRID[2][1];
+
+// A global that is copied as a whole, and structs without fields
+type Empty struct {}
+
+const int[4] COPY = SQUARES;
+const int[4][2] COPIES = [SQUARES, COPY];
+const Empty EMPTY = Empty{};
+
+f<int> last(int[4] values) {
+    return values[3];
+}
+
+f<int> useEmpty(const Empty& _empty) {
+    return 1;
+}
+
+const int FROM_COPY = last(COPY) + useEmpty(EMPTY);
+
+f<int> main() {
+    static_assert(SQUARES[2] == 4, "table");
+    MUTABLE[0] = 42;
+    Entry copy = ENTRY;
+    copy.id++;
+    int sum = 0;
+    foreach int v : SQUARES {
+        sum += v;
+    }
+    printf("%d %d %d %d\n", SQUARES[3], sum, MUTABLE[0], MUTABLE[3]);
+    printf("%d %d %.1f %d %d %d\n", copy.id, ENTRY.id, ENTRY.scale, ENTRY.color == Color::BLUE, ENTRY.pair[0], ENTRY.pair[1]);
+    printf("%d %d %d\n", ENTRIES[1].pair[1], GRID[2][1], FROM_TABLE);
+    printf("%x %x\n", CRC_TABLE[1], CRC_TABLE[255]);
+    printf("%d %d %d\n", COPY[2], COPIES[1][3], FROM_COPY);
+}
