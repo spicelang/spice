@@ -1,4 +1,8 @@
-const int N = 2 + 2;
+f<int> four() {
+    return 4;
+}
+
+const int N = four();
 
 type S struct {
     int[N] a

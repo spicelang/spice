@@ -1,0 +1,4 @@
+public const int LIB_SIZE = 2 * 3;
+public type Buffer struct {
+    public int[LIB_SIZE + 1] data
+}

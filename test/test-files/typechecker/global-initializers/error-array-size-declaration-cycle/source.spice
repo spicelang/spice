@@ -1,0 +1,8 @@
+const int A = B + 1;
+const int B = A + 1;
+
+type S struct {
+    int[A * 1] values
+}
+
+f<int> main() {}

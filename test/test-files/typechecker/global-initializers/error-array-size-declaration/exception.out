@@ -2,7 +2,7 @@
 Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
 
 [Error|Semantic] ./source.spice:6:9:
-Not supported at compile time: The size of an array in a declaration cannot be computed yet
+Not supported at compile time: The size of an array in a declaration can only use literals, operators and constants that are declared before it and need no function call
 
 6  int[two()] values
        ^^^^^

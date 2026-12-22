@@ -298,13 +298,26 @@ f<bool> PipelineHooks.checkForAllocatorFunctions(ModuleId mainModule, RuntimeMod
 
 // The preparation of the declarations of the modules in the order of the front end, then the check of the bodies
 f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
+    BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls,
+        this.runtimeHooks);
+    visitor.setEngine(this.engine);
+    visitor.progress = this.progress;
+    // The values of the global variables with a computed initializer, which the checks of the bodies ask for, and the array sizes of the declarations
+    FieldDefaultService fieldDefaults = FieldDefaultService(this.loader, this.sema, this.interner, this.sourceManager, &this.ops, &this.bodies, &this.consts,
+        &this.calls, this.runtimeHooks);
+    GlobalEvaluator globals = GlobalEvaluator(&visitor, this.sema, this.interner, &this.bodies, &this.consts, &this.ops, this.getTargetLayout(), this.sink,
+        this.sourceManager, &fieldDefaults, this.options.buildMode != BuildMode::RELEASE);
+    IGlobalEvaluation* globalsPtr = &globals;
+    this.sema.globals = globalsPtr;
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end. A module that a request
     // for a runtime module loads is prepared when it is loaded, and added to the list behind the ones that wait
     if this.collected.getSize() > 0ul && !this.prepareRecursive(mainModule) {
+        this.sema.globals = nil<IGlobalEvaluation*>;
         return false;
     }
     for unsigned long i = 0ul; i < this.collected.getSize(); i++ {
         if !this.prepareOnce(this.collected.get(i)) || this.runtimeRequests.fatal {
+            this.sema.globals = nil<IGlobalEvaluation*>;
             return false;
         }
     }
@@ -314,21 +327,10 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     this.refreshCandidates();
     this.candidatesReady = true;
     // The modules are visited from the root down, as often as instances wait for their check. A hard error ends the compilation here.
-    BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls,
-        this.runtimeHooks);
-    visitor.setEngine(this.engine);
-    visitor.progress = this.progress;
     IAggregatePreparation* aggregatesPtr = &visitor;
     this.sema.aggregates = aggregatesPtr;
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
-    // The values of the global variables with a computed initializer, which the checks of the bodies ask for
-    FieldDefaultService fieldDefaults = FieldDefaultService(this.loader, this.sema, this.interner, this.sourceManager, &this.ops, &this.bodies, &this.consts,
-        &this.calls, this.runtimeHooks);
-    GlobalEvaluator globals = GlobalEvaluator(&visitor, this.sema, this.interner, &this.bodies, &this.consts, &this.ops, this.getTargetLayout(), this.sink,
-        this.sourceManager, &fieldDefaults, this.options.buildMode != BuildMode::RELEASE);
-    IGlobalEvaluation* globalsPtr = &globals;
-    this.sema.globals = globalsPtr;
     bool ok = rounds.run(mainModule);
     if ok {
         globals.requireAll();

@@ -154,8 +154,22 @@ f<int> main() {
 }
 ```
 
-In the declaration of a struct field, a parameter, a return type or a global variable, the size has to be a literal or the
-name of a constant with a literal value.
+The sizes in the declaration of a struct field, a parameter or a return type are needed before any function is checked.
+They can use literals, operators, casts, enum items and constants that are declared before them and need no function call.
+
+```spice
+const int BASE = 4;
+const int DOUBLED = BASE * 2;
+
+type Block struct {
+    int[DOUBLED + 1] values
+}
+
+f<int> main() {
+    Block block;
+    printf("%d", len(block.values));
+}
+```
 
 Inside of template arguments, not every expression is accepted yet. `Vector<int[BASE * 2]>` works, but
 `Vector<int[BASE + 1]>` and `Vector<int[cast<int>(2)]>` are parser errors. Put such a size into a constant first.
