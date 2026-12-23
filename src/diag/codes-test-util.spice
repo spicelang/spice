@@ -18,7 +18,7 @@ public f<unsigned int> getParserErrorTypeCount() {
 
 // Number of codes of SemanticErrorType
 public f<unsigned int> getSemanticErrorTypeCount() {
-    return 144u;
+    return 145u;
 }
 
 // Number of codes of CompilerErrorType

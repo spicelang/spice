@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -27,6 +28,8 @@ import "@/source/source-file";
 import "@/source/span";
 
 const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifestations that the structs of fields make
+const unsigned int MAX_TEMPLATE_TYPE_COMPLEXITY = 256u; // The largest template type of an instance, like the deepest nesting of a written type
+const unsigned long MAX_INSTANCES_PER_DECL = 4096ul; // The most instances of one generic declaration
 
 // The instantiation of structs, interfaces and unions: the instance behind a type like `Box<int>`. It is `matchStruct`,
 // `matchInterface` and `matchUnion`, which find the preset of the declaration, match the template types, substitute the fields (or the signatures) and
@@ -180,6 +183,39 @@ public p AggregateInstantiator.reportRefPointer(const Span& span) {
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED), span,
         String(getDerivationErrorMessage(DerivationError::REF_POINTERS_ARE_NOT_ALLOWED)));
     this.sink.report(this.file, diagnostic);
+}
+
+/**
+ * Whether an instance for the template types would exceed the limits, which stop a generic code that makes new types without end, e.g. a `f<T>` that calls
+ * `f<Box<T>>`. Reports the hard error, if so
+ *
+ * @param decl The generic declaration
+ * @param templateTypes Template types of the instance that is about to be made
+ * @param span The use
+ */
+public f<bool> AggregateInstantiator.exceedsInstantiationLimit(DeclId decl, const Vector<QualType>& templateTypes, const Span& span) {
+    bool tooComplex = false;
+    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+        tooComplex = tooComplex || this.sema.types.get(templateTypes.get(i).id).complexity > MAX_TEMPLATE_TYPE_COMPLEXITY;
+    }
+    if !tooComplex && this.sema.instances.getInstanceCount(decl) <= MAX_INSTANCES_PER_DECL {
+        return false;
+    }
+    this.hardErrorReported = true;
+    String message = String("'") + String(this.interner.get(this.sema.decls.get(decl).name));
+    if tooComplex {
+        message += "' is instantiated with a type that is made of more than ";
+        message += toString(MAX_TEMPLATE_TYPE_COMPLEXITY);
+        message += " types";
+    } else {
+        message += "' has more than ";
+        message += toString(MAX_INSTANCES_PER_DECL);
+        message += " instances";
+    }
+    message += ". Does a generic use itself with a new type every time?";
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INSTANTIATION_LIMIT), span, message);
+    this.sink.report(this.file, diagnostic);
+    return true;
 }
 
 /**
@@ -367,6 +403,9 @@ public f<bool> AggregateInstantiator.matchStruct(DeclId decl, const Vector<QualT
         out = existing;
         return true;
     }
+    if this.exceedsInstantiationLimit(decl, concrete, span) {
+        return false;
+    }
     out = this.makeStructManifestation(decl, preset, manifestationType, concrete, mapping, span);
     this.addAliasOfStruct(decl, TypeKind::STRUCT, requested, out);
     return true;
@@ -511,6 +550,9 @@ public f<bool> AggregateInstantiator.matchUnion(DeclId decl, const Vector<QualTy
         out = existing;
         return true;
     }
+    if this.exceedsInstantiationLimit(decl, concrete, span) {
+        return false;
+    }
     out = this.makeUnionManifestation(decl, preset, manifestationType, concrete, mapping, span);
     this.addAliasOfUnion(decl, requested, out);
     return true;
@@ -590,6 +632,9 @@ public f<bool> AggregateInstantiator.matchInterface(DeclId decl, const Vector<Qu
         this.addAliasOfInterface(decl, requested, existing);
         out = existing;
         return true;
+    }
+    if this.exceedsInstantiationLimit(decl, concrete, span) {
+        return false;
     }
     out = this.makeInterfaceManifestation(decl, preset, manifestationType, concrete, mapping, span);
     this.addAliasOfInterface(decl, requested, out);

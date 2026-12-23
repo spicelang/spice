@@ -22,6 +22,13 @@ type U int|double|long;
 `type U int|double|long` declares a *constrained* generic type — `U` may only be substituted by `int`, `double`, or
 `long`. This is not a type alias; it is purely a constraint used by the compiler to validate generic instantiations.
 
+## Instantiation limits
+
+The compiler makes one instance of a generic function or type for every set of types that the program uses. A generic that
+uses itself with a new type every time, like a `f<T>` that calls `f<Box<T>>`, would need instances without end, also if
+a condition stops the calls at runtime. So the compilation fails with an error, once a template type is made of more than
+256 types or one generic has more than 4096 instances.
+
 ## Generic functions or procedures
 
 Here is an example function:

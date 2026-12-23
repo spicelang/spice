@@ -1,0 +1,6 @@
+type T dyn;
+type Wrap<T> struct { T v }
+p grow<T>(int n) {
+    if n > 0 { grow<Wrap<T>>(n - 1); }
+}
+f<int> main() { grow<int>(3); }

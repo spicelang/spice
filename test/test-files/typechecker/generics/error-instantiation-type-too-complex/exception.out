@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:4:16:
+Limit of the generic instantiation exceeded: 'grow' is instantiated with a type that is made of more than 256 types. Does a generic use itself with a new type every time?
+
+4  if n > 0 { grow<Wrap<T>>(n - 1); }
+              ^^^^^^^^^^^^^^^^^^^^

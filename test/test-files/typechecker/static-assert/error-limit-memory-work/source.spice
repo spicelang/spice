@@ -1,0 +1,16 @@
+ext f<byte*> malloc(long);
+ext f<byte*> memcpy(byte*, byte*, long);
+
+f<bool> copyForever() {
+    byte* source = malloc(10000000l);
+    byte* target = malloc(10000000l);
+    // Few steps, but every one copies 10 MB
+    while true {
+        byte* _ = memcpy(target, source, 10000000l);
+    }
+    return true;
+}
+
+static_assert(copyForever(), "unreachable");
+
+f<int> main() {}

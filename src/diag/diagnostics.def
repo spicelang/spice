@@ -168,6 +168,7 @@ COMPTIME_LIMIT = Limit of the compile-time evaluation exceeded
 COMPTIME_CYCLE = Cycle in the compile-time evaluation
 COMPTIME_ESCAPE = The result of the evaluation does not outlive it
 FIELD_DEFAULT_NOT_SUPPORTED = Field default value not supported
+INSTANTIATION_LIMIT = Limit of the generic instantiation exceeded
 
 [Compiler]
 enum = CompilerErrorType

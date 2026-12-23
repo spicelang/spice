@@ -1,0 +1,10 @@
+type T dyn;
+type A<T> struct { T v }
+type B<T> struct { T v }
+p grow<T>(int n) {
+    if n > 0 {
+        grow<A<T>>(n - 1);
+        grow<B<T>>(n - 1);
+    }
+}
+f<int> main() { grow<int>(3); }

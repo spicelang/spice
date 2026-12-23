@@ -28,12 +28,12 @@ f<bool> testParserErrorTypeCodes() {
 
 #[test]
 f<bool> testSemanticErrorTypeCodes() {
-    assert getSemanticErrorTypeCount() == 144u;
+    assert getSemanticErrorTypeCount() == 145u;
     for unsigned int i = 0u; i < getSemanticErrorTypeCount(); i++ {
         assert len(getSemanticErrorTypePrefix(cast<SemanticErrorType>(i))) > 0l;
     }
     assert String(getSemanticErrorTypePrefix(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION)) == "Referenced undefined function";
-    assert String(getSemanticErrorTypePrefix(SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED)) == "Field default value not supported";
+    assert String(getSemanticErrorTypePrefix(SemanticErrorType::INSTANTIATION_LIMIT)) == "Limit of the generic instantiation exceeded";
     return true;
 }
 
