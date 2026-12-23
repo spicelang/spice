@@ -43,7 +43,14 @@ public type LspDocument struct {
 public type PublishedFile struct {
     public String path
     public String uri
-    public String root // Root of the analysis that reported them
+}
+
+/**
+ * The diagnostics of the last analysis of a root. A file that several roots report on gets all of their diagnostics
+ */
+public type RootDiagnostics struct {
+    public String root
+    public Vector<LspDiagnostic> diagnostics
 }
 
 /**
@@ -53,6 +60,7 @@ public type LspServer struct {
     LspTransport transport
     Vector<LspDocument> documents
     Vector<PublishedFile> published
+    Vector<RootDiagnostics> results
     bool initialized
     bool shutdownRequested
     bool exitRequested
@@ -229,8 +237,9 @@ p LspServer.closeDocument(JsonValue* params) {
         }
     }
     // No document of this program is open anymore
-    Vector<LspDiagnostic> none;
-    this.publishForRoot(root, none, String());
+    Vector<String> affected;
+    this.removeRoot(root, affected);
+    this.publishFiles(affected);
 }
 
 p LspServer.analyzeAndPublish(unsigned long documentIndex) {
@@ -241,68 +250,118 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
     AnalysisResult analysis;
     const String root = analyzeDocument(path, this.utf8, analysis);
     LspDocument& document = this.documents.get(documentIndex);
+    const String previousRoot = document.root;
     document.root = root;
-    this.publishForRoot(root, analysis.diagnostics, path);
-}
 
-/**
- * Publish the diagnostics of an analysis, per file, and clear the files that have none anymore
- *
- * @param root Root of the analysis
- * @param diagnostics All diagnostics of the analysis
- * @param documentPath File that is published even without diagnostics, empty for none
- */
-p LspServer.publishForRoot(const String& root, const Vector<LspDiagnostic>& diagnostics, const String& documentPath) {
-    Vector<String> paths;
-    if !documentPath.isEmpty() {
-        paths.pushBack(documentPath);
+    Vector<String> affected;
+    affected.pushBack(path);
+    // The document may have moved to another root, e.g. because the entry of its project changed
+    if !previousRoot.isEmpty() && previousRoot != root && !this.isRootInUse(previousRoot) {
+        this.removeRoot(previousRoot, affected);
     }
-    foreach const LspDiagnostic& diagnostic : diagnostics {
+    this.removeRoot(root, affected);
+    this.dropOutdated(analysis, affected);
+    this.results.pushBack(RootDiagnostics{root, analysis.diagnostics});
+    foreach const LspDiagnostic& diagnostic : analysis.diagnostics {
         if diagnostic.path.isEmpty() {
             this.showError(diagnostic.message);
-        } else if !containsPath(paths, diagnostic.path) {
-            paths.pushBack(diagnostic.path);
+        } else if !containsPath(affected, diagnostic.path) {
+            affected.pushBack(diagnostic.path);
         }
     }
-    Vector<PublishedFile> stillPublished;
-    foreach const PublishedFile& file : this.published {
-        if containsPath(paths, file.path) {
-            continue; // Published anew below
-        }
-        if file.root == root {
-            this.publish(file.uri, diagnostics, String());
-        } else {
-            stillPublished.pushBack(file);
+    this.publishFiles(affected);
+}
+
+f<bool> LspServer.isRootInUse(const String& root) {
+    foreach const LspDocument& document : this.documents {
+        if document.root == root {
+            return true;
         }
     }
-    this.published = stillPublished;
-    foreach const String& path : paths {
-        const String uri = this.getUri(path);
-        this.publish(uri, diagnostics, path);
-        this.published.pushBack(PublishedFile{path, uri, root});
+    return false;
+}
+
+// Forget the diagnostics of a root. The files that had some are added to the affected ones
+p LspServer.removeRoot(const String& root, Vector<String>& affected) {
+    Vector<RootDiagnostics> remaining;
+    foreach const RootDiagnostics& entry : this.results {
+        if entry.root != root {
+            remaining.pushBack(entry);
+            continue;
+        }
+        foreach const LspDiagnostic& diagnostic : entry.diagnostics {
+            if !diagnostic.path.isEmpty() && !containsPath(affected, diagnostic.path) {
+                affected.pushBack(diagnostic.path);
+            }
+        }
+    }
+    this.results = remaining;
+}
+
+// A diagnostic of another root is outdated, if the new analysis checked its file and does not report it
+p LspServer.dropOutdated(const AnalysisResult& analysis, Vector<String>& affected) {
+    for unsigned long i = 0ul; i < this.results.getSize(); i++ {
+        RootDiagnostics& entry = this.results.get(i);
+        Vector<LspDiagnostic> current;
+        foreach const LspDiagnostic& diagnostic : entry.diagnostics {
+            if !containsPath(analysis.files, diagnostic.path) || containsDiagnostic(analysis.diagnostics, diagnostic) {
+                current.pushBack(diagnostic);
+            } else if !containsPath(affected, diagnostic.path) {
+                affected.pushBack(diagnostic.path);
+            }
+        }
+        entry.diagnostics = current;
     }
 }
 
-// The URI of the client for an open document, so that the client recognizes it
+// Publish all diagnostics of each file, an empty list for a file without any
+p LspServer.publishFiles(const Vector<String>& paths) {
+    foreach const String& path : paths {
+        Vector<LspDiagnostic> diagnostics;
+        foreach const RootDiagnostics& entry : this.results {
+            foreach const LspDiagnostic& diagnostic : entry.diagnostics {
+                if diagnostic.path == path && !containsDiagnostic(diagnostics, diagnostic) {
+                    diagnostics.pushBack(diagnostic);
+                }
+            }
+        }
+        this.publish(this.getUri(path), diagnostics);
+    }
+}
+
+// The URI of the client for an open or formerly published document, so that the client recognizes it
 f<String> LspServer.getUri(const String& path) {
     foreach const LspDocument& document : this.documents {
         if document.path == path {
+            this.rememberUri(path, document.uri);
             return document.uri;
+        }
+    }
+    foreach const PublishedFile& file : this.published {
+        if file.path == path {
+            return file.uri;
         }
     }
     return pathToUri(path);
 }
 
-// Publish the diagnostics of the file with the path. An empty path publishes an empty list
-p LspServer.publish(const String& uri, const Vector<LspDiagnostic>& diagnostics, const String& path) {
+p LspServer.rememberUri(const String& path, const String& uri) {
+    for unsigned long i = 0ul; i < this.published.getSize(); i++ {
+        PublishedFile& file = this.published.get(i);
+        if file.path == path {
+            file.uri = uri;
+            return;
+        }
+    }
+    this.published.pushBack(PublishedFile{path, uri});
+}
+
+p LspServer.publish(const String& uri, const Vector<LspDiagnostic>& diagnostics) {
     String message = String("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
     message += quoteJson(uri);
     message += ",\"diagnostics\":[";
     bool first = true;
     foreach const LspDiagnostic& diagnostic : diagnostics {
-        if path.isEmpty() || diagnostic.path != path {
-            continue;
-        }
         message += first ? "{\"range\":" : ",{\"range\":";
         message += formatRange(diagnostic.start, diagnostic.end);
         message += ",\"severity\":";
@@ -391,4 +450,15 @@ f<String> formatRange(const LspPosition& start, const LspPosition& end) {
     result += ",\"end\":";
     result += formatPosition(end);
     result += "}";
+}
+
+f<bool> containsDiagnostic(const Vector<LspDiagnostic>& diagnostics, const LspDiagnostic& wanted) {
+    foreach const LspDiagnostic& candidate : diagnostics {
+        const bool sameStart = candidate.start.line == wanted.start.line && candidate.start.character == wanted.start.character;
+        const bool sameEnd = candidate.end.line == wanted.end.line && candidate.end.character == wanted.end.character;
+        if sameStart && sameEnd && candidate.path == wanted.path && candidate.message == wanted.message {
+            return true;
+        }
+    }
+    return false;
 }

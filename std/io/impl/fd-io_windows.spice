@@ -13,11 +13,15 @@ const int BINARY_MODE = 32768; // _O_BINARY
  * Keep stdout for the caller alone: everything that is printed to stdout from now on goes to stderr. Stdin and the returned
  * descriptor are binary, so no line ending is translated
  *
- * @return Descriptor, that writes to the original stdout
+ * @return Descriptor, that writes to the original stdout, or -1 if stderr is closed
  */
 public f<int> takeOverStdout() {
     const int _ = fflush(nil<byte*>);
     result = _dup(1);
+    // With a closed stderr, the duplicate takes its descriptor, so nothing could keep other output off stdout
+    if result <= 2 {
+        return -1;
+    }
     const int _1 = _dup2(2, 1);
     const int _2 = _setmode(0, BINARY_MODE);
     const int _3 = _setmode(result, BINARY_MODE);

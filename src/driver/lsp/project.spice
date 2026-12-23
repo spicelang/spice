@@ -68,6 +68,7 @@ public f<String> analyzeDocument(const String& documentPath, bool utf8, Analysis
         analyze(project, utf8, projectAnalysis);
         if containsPath(projectAnalysis.files, documentPath) {
             analysis.diagnostics = projectAnalysis.diagnostics;
+            analysis.files = projectAnalysis.files;
             analysis.hasErrors = projectAnalysis.hasErrors;
             return project.rootPath;
         }
@@ -86,6 +87,7 @@ public f<String> analyzeDocument(const String& documentPath, bool utf8, Analysis
         foreach const LspDiagnostic& diagnostic : projectAnalysis.diagnostics {
             analysis.diagnostics.pushBack(diagnostic);
         }
+        analysis.hasErrors = true;
     }
     return documentPath;
 }

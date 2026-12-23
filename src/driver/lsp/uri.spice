@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/os/os";
+
 const string FILE_SCHEME = "file://";
 
 /**
@@ -35,8 +38,8 @@ public f<bool> uriToPath(const String& uri, String& path) {
         path += c;
         i++;
     }
-    // '/c:/dir' is the Windows path 'c:/dir'
-    if path.getLength() >= 3ul && path[2ul] == ':' {
+    // '/c:/dir' is the Windows path 'c:/dir'. On other systems, ':' is a character like any other
+    if isWindows() && path.getLength() >= 3ul && path[2ul] == ':' {
         path = path.getSubstring(1ul);
     }
     return true;

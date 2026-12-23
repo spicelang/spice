@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/iterator/array-iterator";
+import "std/os/os";
 
 // Own imports
 import "@/driver/lsp/channel";
@@ -89,6 +90,9 @@ f<bool> testPositionsCountTheNegotiatedUnits() {
     assert utf8.line == 1ul && utf8.character == 9ul;
     const LspPosition end = getPosition(text, 100ul, false);
     assert end.line == 1ul && end.character == 5ul;
+    // '\r\n' is one line break and a lone '\r' is one too
+    const LspPosition mixed = getPosition(String("a\r\nb\rc"), 5ul, false);
+    assert mixed.line == 2ul && mixed.character == 0ul;
     return true;
 }
 
@@ -97,7 +101,7 @@ f<bool> testUrisAndPaths() {
     String path;
     assert uriToPath(String("file:///tmp/a%20b/%C3%BC.spice"), path) && path == "/tmp/a b/ü.spice";
     assert uriToPath(String("file://localhost/tmp/x"), path) && path == "/tmp/x";
-    assert uriToPath(String("file:///c%3A/dir"), path) && path == "c:/dir";
+    assert uriToPath(String("file:///c%3A/dir"), path) && path == (isWindows() ? "c:/dir" : "/c:/dir");
     assert !uriToPath(String("untitled:Untitled-1"), path);
     assert !uriToPath(String("file://server/share"), path);
     assert pathToUri(String("/tmp/a b/ü.spice")) == "file:///tmp/a%20b/%C3%BC.spice";

@@ -878,8 +878,9 @@ def exec_lsp_test_case(result: TestResult, test_case: TestCase) -> None:
 
     process = subprocess.Popen([str(OPTS.compiler), "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, cwd=project_dir)
-    watchdog = threading.Timer(OPTS.timeout, process.kill)
-    watchdog.start()
+    watchdog = threading.Timer(OPTS.timeout, process.kill) if OPTS.timeout else None
+    if watchdog:
+        watchdog.start()
     received: list[str] = []
 
     def send(message: dict) -> None:
@@ -915,7 +916,8 @@ def exec_lsp_test_case(result: TestResult, test_case: TestCase) -> None:
         stderr = decode_output(process.stderr.read())
         exit_code = process.wait()
     finally:
-        watchdog.cancel()
+        if watchdog:
+            watchdog.cancel()
         process.kill()
 
     if exit_code != 0:
