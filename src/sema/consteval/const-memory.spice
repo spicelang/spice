@@ -18,6 +18,8 @@ import "std/data/vector";
  * - the total size of the live allocations is limited.
  */
 
+const unsigned long ACCESS_COST = 16ul; // Work of an access besides its bytes
+
 public type AllocKind enum {
     STACK, // A local, a temp or an argument of a frame
     HEAP, // Memory of `malloc`, `new` and the runtime allocation functions
@@ -99,6 +101,7 @@ p ConstAllocation.discard() {
 public type ConstMemory struct {
     Vector<ConstAllocation> allocations // The entry 0 is a placeholder for the null pointer
     unsigned long liveBytes
+    unsigned long work // Bytes that were allocated and accessed so far, which the step limit of the evaluation counts
     unsigned long limit
     unsigned long wordSize
     Vector<long> words // By handle, only for words of less than 8 bytes. The entry 0 is the word 0
@@ -114,6 +117,7 @@ public p ConstMemory.ctor(unsigned long limit = 268435456ul, unsigned long wordS
     this.allocations = Vector<ConstAllocation>();
     this.allocations.pushBack(ConstAllocation(AllocKind::STATIC, 0ul));
     this.liveBytes = 0ul;
+    this.work = 0ul;
     this.limit = limit;
     this.wordSize = wordSize;
     this.words.pushBack(0l);
@@ -122,6 +126,13 @@ public p ConstMemory.ctor(unsigned long limit = 268435456ul, unsigned long wordS
 
 public const f<unsigned long> ConstMemory.getLiveBytes() {
     return this.liveBytes;
+}
+
+/**
+ * @return The bytes that were allocated, read, written and copied, plus a small cost per access
+ */
+public const f<unsigned long> ConstMemory.getWork() {
+    return this.work;
 }
 
 /**
@@ -138,6 +149,7 @@ public f<MemResult> ConstMemory.allocate(AllocKind kind, unsigned long size, Con
     }
     this.allocations.pushBack(ConstAllocation(kind, size));
     this.liveBytes += size;
+    this.work += size + ACCESS_COST;
     allocated = ConstPointer(cast<unsigned int>(this.allocations.getSize() - 1ul), 0ul);
     return MemResult::OK;
 }
@@ -211,6 +223,7 @@ f<MemResult> ConstMemory.checkRange(const ConstPointer& pointer, unsigned long s
     if size > length || pointer.offset > length - size {
         return MemResult::OUT_OF_BOUNDS;
     }
+    this.work += size + ACCESS_COST;
     allocation = &found;
     return MemResult::OK;
 }

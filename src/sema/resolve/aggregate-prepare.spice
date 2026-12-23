@@ -209,7 +209,10 @@ f<bool> AggregatePreparer.containsAggregateByValue(const QualType& fieldType, Ty
     if !is(this.sema.types, qt, TypeKind::STRUCT) && !is(this.sema.types, qt, TypeKind::UNION) {
         return false;
     }
-    if qt.id == origin {
+    // Any manifestation of the declaration counts: `Node<Node<T>>` by value in `Node<T>` would nest without end
+    const TypeNode& node = this.sema.types.get(qt.id);
+    const TypeNode& originNode = this.sema.types.get(origin);
+    if node.kind == originNode.kind && node.typeId == originNode.typeId && node.name == originNode.name {
         return true;
     }
     for unsigned long i = 0ul; i < visited.getSize(); i++ {

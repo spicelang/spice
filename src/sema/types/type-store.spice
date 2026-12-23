@@ -77,6 +77,7 @@ public type TypeNode struct {
     public Vector<QualType> templateTypes
     public Vector<QualType> paramTypes
     public bool hasGenericParts // Whether the type is, or contains, a generic type (filled when the type is created)
+    public unsigned int complexity // Number of types that the type is made of, itself included, saturating (filled when the type is created)
 }
 
 public p TypeNode.ctor(TypeKind kind) {
@@ -87,6 +88,7 @@ public p TypeNode.ctor(TypeKind kind) {
     this.name = noSymbol();
     this.typeId = getKindOrdinal(kind);
     this.hasGenericParts = false;
+    this.complexity = 1u;
 }
 
 /**
@@ -155,6 +157,26 @@ public const f<TypeNode&> TypeStore.get(TypeId id) {
     return this.nodes.get(id.index);
 }
 
+// One for the type itself, plus the complexity of the types that it is made of
+f<unsigned int> TypeStore.computeComplexity(const TypeNode& node) {
+    unsigned long complexity = 1ul;
+    if isTypeId(node.inner) {
+        complexity += cast<unsigned long>(this.nodes.get(node.inner.index).complexity);
+    }
+    for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
+        if isTypeId(node.templateTypes.get(i).id) {
+            complexity += cast<unsigned long>(this.nodes.get(node.templateTypes.get(i).id.index).complexity);
+        }
+    }
+    for unsigned long i = 0ul; i < node.paramTypes.getSize(); i++ {
+        if isTypeId(node.paramTypes.get(i).id) {
+            complexity += cast<unsigned long>(this.nodes.get(node.paramTypes.get(i).id.index).complexity);
+        }
+    }
+    const unsigned long maximum = cast<unsigned long>(UINT_MAX_VALUE);
+    return cast<unsigned int>(complexity < maximum ? complexity : maximum);
+}
+
 /**
  * Find the type of the node, or add it
  *
@@ -174,6 +196,7 @@ public f<TypeId> TypeStore.intern(const TypeNode& node) {
     }
     TypeNode stored = node;
     stored.hasGenericParts = this.computeHasGenericParts(stored);
+    stored.complexity = this.computeComplexity(stored);
     assert this.nodes.getSize() < cast<unsigned long>(UINT_MAX_VALUE);
     const unsigned int index = cast<unsigned int>(this.nodes.getSize());
     this.nodes.pushBack(stored);

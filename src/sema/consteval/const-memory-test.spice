@@ -24,6 +24,21 @@ f<bool> testMemoryRoundTripsIntegers() {
 }
 
 #[test]
+f<bool> testMemoryCountsItsWork() {
+    ConstMemory memory;
+    ConstPointer source;
+    ConstPointer target;
+    assert memory.allocate(AllocKind::HEAP, 1000ul, source) == MemResult::OK;
+    assert memory.allocate(AllocKind::HEAP, 1000ul, target) == MemResult::OK;
+    const unsigned long allocated = memory.getWork();
+    assert allocated >= 2000ul;
+    // A copy counts its bytes, not only the access
+    assert memory.transfer(target, source, 1000ul) == MemResult::OK;
+    assert memory.getWork() >= allocated + 2000ul;
+    return true;
+}
+
+#[test]
 f<bool> testMemoryRejectsTheNullPointer() {
     ConstMemory memory;
     unsigned long value = 0ul;

@@ -56,7 +56,7 @@ public f<QualType> FunctionInstantiator.substitute(const QualType& qualType, con
 /**
  * @inheritDoc
  */
-public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& _span) {
+public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& span) {
     // An external function has no instance
     if !isFunctionInstanceId(match.instance) {
         return;
@@ -74,7 +74,14 @@ public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& _spa
         match.instance = existing;
         return;
     }
+    const bool exceedsLimit = this.aggregates.exceedsInstantiationLimit(match.decl, match.concrete, span);
     match.instance = this.insert(match);
+    // The instance stands, so that the check of the caller can go on, but its body is never checked, which ends the chain
+    if exceedsLimit {
+        FunctionInstanceState& state = this.sema.analysis.functionState(match.instance);
+        state.alreadyTypeChecked = true;
+        state.hardFailed = true;
+    }
 }
 
 /**

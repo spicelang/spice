@@ -245,7 +245,8 @@ chain of calls that led to it.
 ## Limits
 
 The evaluation of one `static_assert` or one global variable stops with an error after 10 million steps, at a call depth of 512 or if it
-allocates more than 256 MiB. These limits cannot be changed.
+allocates more than 256 MiB. Work on memory counts as steps too: every 64 bytes that are allocated, read, written or copied
+count as one, so a few calls like `memcpy` on large blocks cannot run without end. These limits cannot be changed.
 
 On targets with 32-bit pointers, like `wasm32`, code that uses pointers or references cannot be evaluated yet. This includes
 method calls and types like `String`. Calculations with numbers and arrays work.

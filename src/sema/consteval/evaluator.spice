@@ -161,6 +161,7 @@ p ImageBuilder.ctor() {
 }
 
 // The largest array or struct that a global can be computed as
+const unsigned long WORK_PER_STEP = 64ul; // Bytes of memory work that count as one step
 const unsigned long MAX_IMAGE_SIZE = 16ul * 1024ul * 1024ul;
 
 /**
@@ -400,10 +401,10 @@ f<bool> Evaluator.unsupported(SirKind kind, const Span& span) {
     return this.fail(EvalStatus::UNSUPPORTED, String("The node '") + String(getSirKindName(kind)) + String("' cannot be evaluated at compile time"), span);
 }
 
-// A step is one visited node
+// A step is one visited node. The work on the memory counts too, because one node can copy or scan many bytes, e.g. a call of `memcpy`
 f<bool> Evaluator.step(const Span& span) {
     this.steps++;
-    if this.steps > this.limits.steps {
+    if this.steps + this.memory.getWork() / WORK_PER_STEP > this.limits.steps {
         return this.fail(EvalStatus::LIMIT, String("The step limit of the evaluation is exceeded"), span);
     }
     return true;

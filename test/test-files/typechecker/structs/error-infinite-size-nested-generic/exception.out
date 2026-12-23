@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:4:5:
+Struct with infinite size: Struct with infinite size detected
+
+4  Node<Node<T>> next
+   ^^^^^^^^^^^^^^^^^^

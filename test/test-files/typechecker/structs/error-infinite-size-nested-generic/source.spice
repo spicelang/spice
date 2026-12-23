@@ -1,0 +1,9 @@
+type T dyn;
+
+type Node<T> struct {
+    Node<Node<T>> next
+}
+
+f<int> main() {
+    Node<int> node;
+}
