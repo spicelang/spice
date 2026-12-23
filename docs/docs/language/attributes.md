@@ -26,6 +26,17 @@ in backticks as a whole, is a command, that runs at build time and whose output 
 `` "`pkg-config --cflags --libs openssl`" ``. Its program has to be `pkg-config` or `pkgconf`, see
 [C/C++ interoperability](../how-to/cpp-interop.md).
 
+Since a source file can come from a package, only these flags are accepted, also in the output of an environment variable
+or of `pkg-config`. Any other flag is a linker error.
+
+- `-l`, `-L`, `-I`, `-D`, `-U`, `-F`, `-isystem`, `-iquote`, `-idirafter`, `-framework`, `-weak_framework`
+- Library and object files (`.a`, `.so`, `.dylib`, `.tbd`, `.lib`, `.o`, `.obj`)
+- `-std=`, `-stdlib=`, `-march=`, `-mcpu=`, `-mtune=`, `-msse*`, `-mavx*`, `-mthreads`, `-mwindows`, `-mconsole`,
+  `-municode`, `-pthread`, `-fopenmp`, `-fPIC`, `-fpic`, `-fexceptions`, `-fno-exceptions`, `-fno-rtti`, `-rdynamic`
+- `-Wl,` with `-rpath`, `-rpath-link`, `-framework`, `-z` (`relro`, `now`, `noexecstack`), `--start-group`, `--end-group`,
+  `--as-needed`, `--no-as-needed`, `--whole-archive`, `--no-whole-archive`, `--export-dynamic`, `--enable-new-dtags`,
+  `-Bstatic`, `-Bdynamic`
+
 - `core.linker.additionalSource: string (default: "")`: Compile and link an additional C/C++ source file, given relative to the annotated module
 - `core.compiler.alwaysKeepOnNameCollision: bool (default: false)`: Always keep the symbols of this source files when merging the name registries of multiple source files
 - `core.compiler.requiresOs: bool (default: false)`: Mark the module as one, that needs a hosted operating system, e.g.

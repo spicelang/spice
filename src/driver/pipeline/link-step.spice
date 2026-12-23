@@ -113,7 +113,7 @@ public p LinkStep.init(CompileContext* context) {
  */
 public p LinkStep.takeInputs(const LinkInputs& inputs) {
     foreach const String& flag : inputs.linkerFlags {
-        this.request.addLinkerFlag(flag);
+        this.request.addSourceLinkerFlag(flag);
     }
     foreach const String& additionalSource : inputs.additionalSources {
         this.request.addAdditionalSource(FilePath(additionalSource));
