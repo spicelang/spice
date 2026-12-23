@@ -10,8 +10,6 @@ import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
-import "@/sema/model/resolved";
-import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
