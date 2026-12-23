@@ -1,16 +1,12 @@
-// Std imports
-import "std/data/vector";
 // Own imports
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/model/decls";
-import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/triviality";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
-import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 

@@ -20,7 +20,6 @@ import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/vtable-layout";
 import "@/modules/graph/module-graph";
-import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/const-value";
 import "@/sema/model/decls";
