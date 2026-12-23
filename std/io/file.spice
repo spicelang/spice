@@ -218,8 +218,9 @@ public const f<FilePtr> File.getRawHandle() {
  */
 public f<bool> createFile(string path) {
     FilePtr filePtr = fopen(path, MODE_WRITE);
-    result = filePtr != nil<FilePtr>;
+    if filePtr == nil<FilePtr> { return false; }
     fclose(filePtr);
+    return true;
 }
 
 /**

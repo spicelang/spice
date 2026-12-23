@@ -11,5 +11,8 @@ f<int> main() {
     assert deleteFile(filename);
     assert !fileExists(filename);
 
+    // Creating a file in a missing directory fails
+    assert !createFile("./missing-dir-file-create-delete/test-file.txt");
+
     printf("All assertions passed!\n");
 }
