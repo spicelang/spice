@@ -1,0 +1,59 @@
+import "lib" as lib;
+
+const int BASE = 4;
+
+f<int> square(int x) {
+    return x * x;
+}
+
+f<int> getLength() {
+    return cast<int>(String("hello").getLength());
+}
+
+type Flags enum {
+    NONE = 0,
+    READ = 1 << 0,
+    WRITE = 1 << 1,
+    EXEC = 1 << 2,
+    ALL = Flags::READ | Flags::WRITE | Flags::EXEC
+}
+
+// The items without a value get the lowest free numbers, also next to computed values
+type Mixed enum {
+    NEGATIVE = -1,
+    AUTO1,
+    ONE = 3 - 2,
+    AUTO2,
+    CALL = square(BASE),
+    STRING = getLength(),
+    TERNARY = BASE > 3 ? 100 : 200,
+    OTHER_ENUM = Flags::ALL + 1
+}
+
+type Imported enum {
+    ITEMS = lib::Lib::EIGHT | lib::Lib::ONE,
+    CALL = lib::twice(lib::SHIFT)
+}
+
+type Buffer struct {
+    public int[Flags::ALL] data
+}
+
+static_assert(Flags::ALL == 7, "Wrong value at compile time");
+
+f<string> getName(Flags flags) {
+    switch flags {
+        case Flags::NONE: { return "none"; }
+        case Flags::ALL: { return "all"; }
+        default: { return "some"; }
+    }
+}
+
+f<int> main() {
+    printf("%d %d %d %d %d\n", Flags::NONE, Flags::READ, Flags::WRITE, Flags::EXEC, Flags::ALL);
+    printf("%d %d %d %d\n", Mixed::NEGATIVE, Mixed::AUTO1, Mixed::ONE, Mixed::AUTO2);
+    printf("%d %d %d %d\n", Mixed::CALL, Mixed::STRING, Mixed::TERNARY, Mixed::OTHER_ENUM);
+    printf("%d %d %d\n", Imported::ITEMS, Imported::CALL, lib::Lib::AUTO);
+    Buffer buffer;
+    printf("%d %s %s\n", len(buffer.data), getName(Flags::ALL), getName(Flags::WRITE));
+}

@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:2:9:
+Not supported at compile time: The value of an enum item can only use what is declared before it, but 'later' is not
+
+2  A = later()
+       ^^^^^^^

@@ -229,6 +229,21 @@ f<bool> testParserFieldAttribute() {
 }
 
 #[test]
+f<bool> testParserEnumItemValues() {
+    // Only a lone literal keeps its span, any other value is an expression
+    ParseRun run = ParseRun("type E enum { A = 1, B = 1 << 2, C = -1, D = E::A | E::B, F = 3 }\n");
+    assert run.ok();
+    const Vector<NodeId> items = run.nodesOf(AstNodeKind::ENUM_ITEM);
+    assert items.getSize() == 5ul;
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        const bool isLiteral = i == 0ul || i == 4ul;
+        assert run.store.getEnumItem(items.get(i)).valueSpan.isValid() == isLiteral;
+        assert isNodeId(run.store.getEnumItem(items.get(i)).value) != isLiteral;
+    }
+    return true;
+}
+
+#[test]
 f<bool> testParserDeclarations() {
     ParseRun run = ParseRun("type S<T> struct : I { public int a = 5\n T b }\ntype I interface { f<int> m(int a, int); p n(); }\ntype U union { int a\n double b }\ntype E enum { A, B = 0x10, C }\ntype P alias int*;\ntype G dyn | int | string;\nconst int N = -5;\next f<int> puts(string, ...);\nf<int> S.get<T>() {}\np operator+(int a) {}\n");
     assert run.ok();
@@ -693,8 +708,8 @@ f<bool> testParserErrors() {
     assert parseError("type A<T> alias int;") == "[Error|Parser] ./source.spice:1:7: Parsing failed: Unexpected token '<'";
     // The body of a struct has no end-of-file check, so the error comes from the next field
     assert parseError("type S struct { int x;") == "[Error|Parser] ./source.spice:1:22: Parsing failed: Unexpected token ';'";
-    // The enum item value is checked as a number before it is checked to be one
-    assert parseError("type E enum { A = foo }") == "[Error|Parser] ./source.spice:1:19: Parsing failed: Unexpected token 'foo'";
+    // The value of an enum item is an expression. A lone integer literal is checked right away
+    assert parseError("type E enum { A = }") == "[Error|Parser] ./source.spice:1:19: Parsing failed: Unexpected token '}'";
     assert parseError("type E enum { A = 0x }") == "[Error|Parser] ./source.spice:1:19: Invalid integer literal: Missing digits after the base prefix '0x'";
     // Literals
     assert parseError("f<int> main() { string s = \"a\\q\"; }") == "[Error|Parser] ./source.spice:1:28: Invalid string literal: Invalid escape sequence '\\q'";

@@ -281,13 +281,15 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
     TypeStore& store = *this.ctx.types;
     // The use counts before the checks of the entry, also if the enum is not prepared yet
     const EnumDecl& markedEnum = this.sema.decls.getEnum(entry.decl);
+    bool hasValue = false;
     for unsigned long m = 0ul; m < markedEnum.items.getSize(); m++ {
         if markedEnum.items.get(m).name == itemName {
             this.sema.analysis.markEnumItemUsed(entry.decl, cast<unsigned long>(markedEnum.items.get(m).position));
+            hasValue = this.sema.resolved.hasEnumItemValue(entry.decl, markedEnum.items.get(m).position);
             break;
         }
     }
-    if !this.sema.resolved.hasEnumValues(entry.decl) || this.isDeclaredBehindPrepare(entry) { // The enum is not prepared yet, so the items have no type: a default value that comes before the enum
+    if !hasValue || this.isDeclaredBehindPrepare(entry) { // The enum is not prepared yet, so the items have no type: a default value that comes before the enum
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(itemName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
     }

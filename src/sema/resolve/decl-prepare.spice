@@ -9,6 +9,7 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/resolved";
 import "@/sema/resolve/aggregate-hooks";
@@ -212,8 +213,13 @@ f<bool> containsValue(const Vector<unsigned int>& values, unsigned int value) {
     return false;
 }
 
+f<bool> hasExplicitValue(const EnumItemNode& item) {
+    return item.valueSpan.isValid() || isNodeId(item.value);
+}
+
 /**
- * An enum: the values of its items. An item without a value gets the next free one, counted from 0. The values go to the `ResolvedTables`.
+ * An enum: the values of its items. An item without a value gets the next free one, counted from 0. The values go to the `ResolvedTables`, one by one: the
+ * value of an item can read the items before it that have a value of their own.
  */
 p DeclPreparer.prepareEnumDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
@@ -222,39 +228,66 @@ p DeclPreparer.prepareEnumDef(NodeId def) {
     }
     const EnumDefNode& node = this.store.getEnumDef(def);
     const EnumItemLstNode& itemLst = this.store.getEnumItemLst(node.itemLst);
+    this.sema.resolved.setEnumValues(decl, EnumItemValues());
 
-    // The items with values: a value may be used once
+    // The items with values: a value may be used once. The table can move while a value is evaluated, so it is read again for every item
     Vector<unsigned int> values;
-    EnumItemValues itemValues;
     for unsigned int i = 0u; i < itemLst.items.count; i++ {
         const NodeId itemId = this.store.getChild(itemLst.items, i);
         const EnumItemNode& item = this.store.getEnumItem(itemId);
-        unsigned int value = 0u;
-        if item.valueSpan.isValid() {
-            value = decodeIntText(this.sourceManager.getText(item.valueSpan), false);
-            if containsValue(values, value) {
-                this.resolver.softError(SemanticErrorType::DUPLICATE_ENUM_ITEM_VALUE, this.getSpan(itemId), String("Duplicate enum item value, please use another"));
-                itemValues.values.pushBack(value);
-                continue;
-            }
-            values.pushBack(value);
+        if !hasExplicitValue(item) {
+            this.sema.resolved.getEnumValues(decl).add(0u, false);
+            continue;
         }
-        itemValues.values.pushBack(value);
+        unsigned int value = 0u;
+        const bool hasValue = this.getEnumItemValue(item, value);
+        if this.resolver.fatal {
+            return;
+        }
+        this.sema.resolved.getEnumValues(decl).add(value, true);
+        if !hasValue {
+            continue; // The error was reported
+        }
+        if containsValue(values, value) {
+            this.resolver.softError(SemanticErrorType::DUPLICATE_ENUM_ITEM_VALUE, this.getSpan(itemId), String("Duplicate enum item value, please use another"));
+            continue;
+        }
+        values.pushBack(value);
     }
 
     // The items without values
+    EnumItemValues& itemValues = this.sema.resolved.getEnumValues(decl);
     unsigned int nextValue = 0u;
     for unsigned int i = 0u; i < itemLst.items.count; i++ {
         const EnumItemNode& item = this.store.getEnumItem(this.store.getChild(itemLst.items, i));
-        if !item.valueSpan.isValid() {
+        if !hasExplicitValue(item) {
             while containsValue(values, nextValue) {
                 nextValue++;
             }
             itemValues.values[i] = nextValue;
+            itemValues.known[i] = true;
             values.pushBack(nextValue);
         }
     }
-    this.sema.resolved.setEnumValues(decl, itemValues);
+    itemValues.isComplete = true;
+}
+
+/**
+ * @param item An item with a value
+ * @param value Receives the value
+ * @return Whether there is a value. An error was reported otherwise
+ */
+f<bool> DeclPreparer.getEnumItemValue(const EnumItemNode& item, unsigned int& value) {
+    if !isNodeId(item.value) {
+        value = decodeIntText(this.sourceManager.getText(item.valueSpan), false);
+        return true;
+    }
+    ConstValue constant;
+    if !this.resolver.evaluateInt(item.value, "The value of an enum item", "Expected an enum item value of type int", constant) {
+        return false;
+    }
+    value = cast<unsigned int>(constant.asInt());
+    return true;
 }
 
 // ─── aliases ──────────────────────────────────────────────────────────────────

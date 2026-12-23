@@ -1,0 +1,11 @@
+public const int SHIFT = 3;
+
+public f<int> twice(int x) {
+    return x * 2;
+}
+
+public type Lib enum {
+    ONE = 1 << 0,
+    EIGHT = 1 << SHIFT,
+    AUTO
+}

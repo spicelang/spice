@@ -1,0 +1,15 @@
+type WrongType enum {
+    LONG = 5l,
+    DOUBLE = 1.5
+}
+
+type Duplicate enum {
+    A = 1 + 1,
+    B = 2
+}
+
+type Undefined enum {
+    A = missing
+}
+
+f<int> main() {}

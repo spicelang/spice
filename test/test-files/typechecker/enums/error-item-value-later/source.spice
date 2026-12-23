@@ -1,0 +1,9 @@
+type E enum {
+    A = later()
+}
+
+f<int> later() {
+    return 1;
+}
+
+f<int> main() {}

@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:9:
+Not supported at compile time: The expression cannot be evaluated at compile time
+
+2  A = (f<int>() { return 3; })()
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^

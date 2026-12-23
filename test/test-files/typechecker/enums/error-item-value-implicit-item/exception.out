@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:3:9:
+Not supported at compile time: The value of an enum item can only use the items of the same enum that come before it and have an explicit value, but not 'E::A'
+
+3  B = E::A + 1
+       ^^^^^^^^

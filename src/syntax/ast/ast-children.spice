@@ -252,6 +252,11 @@ p collectArgLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     pushChildRange(store, out, node.args);
 }
 
+p collectEnumItemChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
+    const EnumItemNode& node = store.getEnumItem(id);
+    pushChild(out, node.value);
+}
+
 p collectEnumItemLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const EnumItemLstNode& node = store.getEnumItemLst(id);
     pushChildRange(store, out, node.items);
@@ -604,6 +609,7 @@ public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
         case AstNodeKind::DECL_STMT: { collectDeclStmtChildren(store, id, out); }
         case AstNodeKind::PARAM_LST: { collectParamLstChildren(store, id, out); }
         case AstNodeKind::ARG_LST: { collectArgLstChildren(store, id, out); }
+        case AstNodeKind::ENUM_ITEM: { collectEnumItemChildren(store, id, out); }
         case AstNodeKind::ENUM_ITEM_LST: { collectEnumItemLstChildren(store, id, out); }
         case AstNodeKind::FIELD: { collectFieldChildren(store, id, out); }
         case AstNodeKind::SIGNATURE: { collectSignatureChildren(store, id, out); }

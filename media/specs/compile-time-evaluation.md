@@ -1,7 +1,7 @@
 # Technical Specification for compile-time evaluation
 
 > **Status: implemented**, see [Implementation steps](#implementation-steps). Spice code can use it in
-> `static_assert`, in the initializers of global variables, in `case` labels and in array sizes. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
+> `static_assert`, in the initializers of global variables, in `case` labels, in enum item values and in array sizes. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
 
 ## Decisions of the review
 
@@ -235,6 +235,7 @@ if the scalar fold does not decide it. A failure of the evaluation is an error a
 | argument of `static_assert`              | 2     |                                                                        |
 | `case` label of a `switch`               | 4     | Duplicates are already reported (#2103), now for any constant          |
 | array size                               | 4     | Needs the demand-driven query in the declaration phase                 |
+| value of an enum item                    | 4     | Can read the items before it that have an explicit value               |
 
 Anything else is not a constant context, in particular: the initializer of a local variable (`const` or not), the
 condition of an `if` and every other expression in a function body. A *call* in such an expression is compiled as it is,
