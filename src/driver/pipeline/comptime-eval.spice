@@ -41,6 +41,8 @@ public f<bool> CheckedBodiesHost.checkInstanceNow(FunctionInstanceId _instance) 
 
 public p CheckedBodiesHost.prepareDefaults(TypeId _aggregate) {}
 
+public p CheckedBodiesHost.prepareImplicitMember(TypeId _structType, bool _isCopy) {}
+
 /**
  * Evaluate a function of the main module, that takes no arguments, and print its result or why there is none
  *

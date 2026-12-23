@@ -37,6 +37,8 @@ f<bool> RunHost.checkInstanceNow(FunctionInstanceId instance) {
 
 public p RunHost.prepareDefaults(TypeId _aggregate) {}
 
+public p RunHost.prepareImplicitMember(TypeId _structType, bool _isCopy) {}
+
 const string CALLER_AND_CALLEE = "f<int> callee() {\n    return 1;\n}\n\nf<int> caller() {\n    return callee() + 1;\n}\n";
 
 // An instance that the passes did not check is checked by the request, and only that one

@@ -105,8 +105,37 @@ public f<bool> StructChecker.checkStructDef(NodeId def) {
     }
     this.setHookSpan(def);
     const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
-    this.checkInstance(id, this.ast.getStructDef(def));
+    // An evaluation may have asked for the check already (checkInstanceNow)
+    if !this.sema.analysis.structState(id).alreadyTypeChecked {
+        this.checkInstance(id, this.ast.getStructDef(def));
+    }
     return true;
+}
+
+/**
+ * Check one struct instance ahead of the passes over its module: an evaluation runs an implicit member, which names the constructors and destructor of its fields.
+ * The lookups of this check are what instantiate the ones of generic structs
+ *
+ * @param def The `STRUCT_DEF` node of the instance
+ * @param id The instance. A generic preset and an instance with generic parts are left alone
+ * @param isCopy Whether the member is the copy constructor, whose preamble is checked on its own
+ */
+public p StructChecker.checkInstanceNow(NodeId def, StructInstanceId id, bool isCopy) {
+    const StructInstance instance = this.sema.instances.structs.get(id); // A copy: the lookups make instances, which grow the tables
+    const bool isGeneric = !this.sema.decls.getStruct(instance.decl).templateParams.isEmpty();
+    if isGeneric && (instance.isPreset || !this.isFullySubstantiated(instance)) {
+        return;
+    }
+    this.setHookSpan(def);
+    if !this.sema.analysis.structState(id).alreadyTypeChecked {
+        this.checkInstance(id, this.ast.getStructDef(def));
+        this.sema.analysis.structState(id).alreadyTypeChecked = this.sema.analysis.getStructState(id).implicitDefaultMembersDecided;
+    }
+    if isCopy && !this.sema.analysis.getStructState(id).copyPreambleChecked {
+        this.sema.analysis.structState(id).copyPreambleChecked = true;
+        this.checkFieldCalls(instance, this.ast.getStructDef(def), this.queries.ctorName, true, false, false);
+        this.sema.analysis.resetFieldStates(instance.typeId, instance.interfaceTypes.getSize() + instance.fieldTypes.getSize());
+    }
 }
 
 /**
