@@ -245,7 +245,7 @@ f<bool> testLoweringAndOperandPreparation() {
     assert run.rule(OpKind::REM_EQUAL, longType, shortType).hasFlag(OPF_SIGN_FROM_LHS);
     assert !run.rule(OpKind::DIV_EQUAL, intType, intType).hasFlag(OPF_SIGN_FROM_LHS);
     assert !run.rule(OpKind::DIV, intType, longType).hasFlag(OPF_SIGN_FROM_LHS);
-    assert run.rule(OpKind::SHR_EQUAL, shortType, shortType).lowering == LoweringKind::LSHR;
+    assert run.rule(OpKind::SHR_EQUAL, shortType, shortType).lowering == LoweringKind::ASHR_OR_LSHR;
     assert run.rule(OpKind::SHR_EQUAL, intType, intType).lowering == LoweringKind::ASHR_OR_LSHR;
     assert run.rule(OpKind::SHIFT_RIGHT, shortType, shortType).lowering == LoweringKind::ASHR_OR_LSHR;
     // Functions compare by their bytes, the unary operators have their own recipes

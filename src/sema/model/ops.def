@@ -38,7 +38,7 @@ enum LoweringKind: <NAME> ...      the recipes that codegen switches over
 # wrapper), not a fresh value; RHS_UNSIGNED only an unsigned rhs matches; POINTS_TO_CHAR the pointer operand has to point to char; SIGN_FROM_LHS see `mixed`.
 # The row counts of the tables are in the test of the generator. The overload of `=` (`op.assign`, `performStructAssign`) is not a row: the checker looks it up.
 
-enum LoweringKind: NONE FADD FSUB FMUL FDIV FREM IADD ISUB IMUL IDIV IREM SHL ASHR_OR_LSHR LSHR AND OR XOR ICMP_EQ ICMP_NE ICMP_LT ICMP_GT ICMP_LE ICMP_GE FCMP_EQ FCMP_NE FCMP_LT FCMP_GT FCMP_LE FCMP_GE PTR_CMP_LT PTR_CMP_GT PTR_CMP_LE PTR_CMP_GE STRING_EQ STRING_NE FN_EQ FN_NE PTR_INT_EQ PTR_INT_NE PTR_ADD PTR_SUB INT_PTR_ADD PTR_ADD_ASSIGN PTR_SUB_ASSIGN FNEG INEG NOT BIT_NOT INC DEC PTR_INC PTR_DEC
+enum LoweringKind: NONE FADD FSUB FMUL FDIV FREM IADD ISUB IMUL IDIV IREM SHL ASHR_OR_LSHR AND OR XOR ICMP_EQ ICMP_NE ICMP_LT ICMP_GT ICMP_LE ICMP_GE FCMP_EQ FCMP_NE FCMP_LT FCMP_GT FCMP_LE FCMP_GE PTR_CMP_LT PTR_CMP_GT PTR_CMP_LE PTR_CMP_GE STRING_EQ STRING_NE FN_EQ FN_NE PTR_INT_EQ PTR_INT_NE PTR_ADD PTR_SUB INT_PTR_ADD PTR_ADD_ASSIGN PTR_SUB_ASSIGN FNEG INEG NOT BIT_NOT INC DEC PTR_INC PTR_DEC
 enum OperandPrep: NONE LHS_FIRST RHS_TO_LHS LHS_TO_RHS RHS_TO_FP LHS_TO_FP RHS_TO_I64 LHS_TO_I64 LHS_TO_INT
 flags UNSAFE KEEP_LHS_ENTRY RHS_UNSIGNED POINTS_TO_CHAR SIGN_FROM_LHS
 
@@ -96,13 +96,11 @@ op SHL_EQUAL "<<=" binary sign=lhs lower=int:SHL prep=rhs-to-lhs
   row L: I S L
   row B: B
 
-# `short >>= short` is a logical shift in every case, where `short >> short` and `int >>= int` follow the sign. Reproduced
 op SHR_EQUAL ">>=" binary sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
   row I: I S L>L
   row S: I S L>L
   row L: I S L
   row B: B
-  override S: S lower=LSHR
 
 op AND_EQUAL "&=" binary sign=lhs lower=int:AND prep=rhs-to-lhs
   row I: I S L>L

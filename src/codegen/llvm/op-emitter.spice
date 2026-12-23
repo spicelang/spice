@@ -176,7 +176,6 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
         case LoweringKind::IREM: { res = this.isSignedOperation(lhsType, signRhsType) ? builder.createSRem(lhsV, rhsV) : builder.createURem(lhsV, rhsV); }
         case LoweringKind::SHL: { res = builder.createShl(lhsV, rhsV); }
         case LoweringKind::ASHR_OR_LSHR: { res = lhsType.quals.isSigned() ? builder.createAShr(lhsV, rhsV) : builder.createLShr(lhsV, rhsV); }
-        case LoweringKind::LSHR: { res = builder.createLShr(lhsV, rhsV); }
         case LoweringKind::AND: { res = builder.createAnd(lhsV, rhsV); }
         case LoweringKind::OR: { res = builder.createOr(lhsV, rhsV); }
         case LoweringKind::XOR: { res = builder.createXor(lhsV, rhsV); }

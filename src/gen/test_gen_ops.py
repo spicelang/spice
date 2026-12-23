@@ -51,7 +51,7 @@ class RealDefinition(unittest.TestCase):
         self.assertEqual(rule(self.d, "EQUAL", "CHAR", "CHAR").result_kind, "BOOL")
         self.assertEqual(rule(self.d, "CAST", "INT", "BOOL").result_kind, "INT")
         self.assertEqual(rule(self.d, "REM_EQUAL", "BYTE", "BYTE").lowering, "IREM")
-        self.assertEqual(rule(self.d, "SHR_EQUAL", "SHORT", "SHORT").lowering, "LSHR")  # A quirk of the legacy compiler, that is kept
+        self.assertEqual(rule(self.d, "SHR_EQUAL", "SHORT", "SHORT").lowering, "ASHR_OR_LSHR")
         self.assertEqual(rule(self.d, "SHR_EQUAL", "INT", "INT").lowering, "ASHR_OR_LSHR")
 
     def test_every_row_has_a_lowering_unless_the_operator_has_none(self):

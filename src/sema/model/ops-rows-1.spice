@@ -504,7 +504,7 @@ public p addShrEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::INT, TypeKind::LONG, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::SHORT, TypeKind::INT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::LSHR, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::SHORT, TypeKind::LONG, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::LONG, TypeKind::INT, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::LONG, TypeKind::SHORT, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));

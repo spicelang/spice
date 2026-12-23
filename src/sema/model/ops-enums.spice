@@ -61,7 +61,6 @@ public type LoweringKind enum {
     IREM,
     SHL,
     ASHR_OR_LSHR,
-    LSHR,
     AND,
     OR,
     XOR,
@@ -263,7 +262,6 @@ public f<string> getLoweringKindName(LoweringKind value) {
         case LoweringKind::IREM: { return "IREM"; }
         case LoweringKind::SHL: { return "SHL"; }
         case LoweringKind::ASHR_OR_LSHR: { return "ASHR_OR_LSHR"; }
-        case LoweringKind::LSHR: { return "LSHR"; }
         case LoweringKind::AND: { return "AND"; }
         case LoweringKind::OR: { return "OR"; }
         case LoweringKind::XOR: { return "XOR"; }
