@@ -1,0 +1,22 @@
+type P struct {
+    int x
+}
+
+p P.ctor(int x) {
+    this.x = x;
+}
+
+p P.dtor() {
+    assert this.x == 0;
+}
+
+f<int> P.get() {
+    return this.x;
+}
+
+// The temporary is destructed at compile time
+const int VALUE = P(3).get();
+
+f<int> main() {
+    printf("%d", VALUE);
+}

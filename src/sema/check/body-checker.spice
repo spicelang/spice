@@ -391,12 +391,12 @@ public f<SirBodyId> BodyChecker.checkConstantExpression(NodeId valueNode, const 
         ret.value = value.node;
         ctx.takeOverTemp(value.temp); // The global takes the value over, which is never destructed
         const SirId returnStmt = ctx.sir.addReturn(ret, QualType(), ctx.getSpan(valueNode));
-        exprs.closeStmtScope(valueNode, returnStmt);
         sirn::BlockNode block;
         Vector<SirId> statements;
         statements.pushBack(returnStmt);
         block.statements = ctx.sir.addChildren(statements);
         checked.root = ctx.sir.addBlock(block, QualType(), ctx.getSpan(valueNode));
+        exprs.closeStmtScope(valueNode, checked.root); // The return runs the cleanups of the block, like in a function
     }
     const bool failed = !isSirId(checked.root) || ctx.unsupported || ctx.incomplete || ctx.errored;
     checked.hasErrors = failed;

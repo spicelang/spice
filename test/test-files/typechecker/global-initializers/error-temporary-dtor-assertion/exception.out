@@ -1,0 +1,9 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:10:5:
+Expression is not constant: An assertion of the evaluated program failed
+in constant evaluation of 'dtor' called at ./source.spice:18:19
+
+10  assert this.x == 0;
+    ^^^^^^^^^^^^^^^^^^^

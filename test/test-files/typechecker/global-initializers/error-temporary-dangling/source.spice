@@ -1,0 +1,6 @@
+// The temporary is freed at the end of the evaluation
+const string TEXT = String("temporary").getRaw();
+
+f<int> main() {
+    printf("%s", TEXT);
+}

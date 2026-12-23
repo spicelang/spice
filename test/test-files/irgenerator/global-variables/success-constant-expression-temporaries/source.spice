@@ -1,0 +1,76 @@
+// A constant expression can create temporaries with a destructor, which are destructed at the end of the evaluation
+type Tracked struct {
+    int value
+    int* counter
+}
+
+p Tracked.ctor(int value, int* counter) {
+    this.value = value;
+    this.counter = counter;
+}
+
+p Tracked.dtor() {
+    *this.counter += this.value;
+}
+
+f<int> Tracked.get() {
+    return this.value;
+}
+
+type Number struct {
+    public int value
+}
+
+p Number.ctor(int value) {
+    this.value = value;
+}
+
+p Number.dtor() {}
+
+f<Number> Number.plus(int other) {
+    return Number(this.value + other);
+}
+
+f<int> countDrops() {
+    int counter = 0;
+    const int sum = Tracked(3, &counter).get() + Tracked(4, &counter).get();
+    return sum * 100 + counter;
+}
+
+const unsigned long LENGTH = String("hello").getLength();
+const bool EQUAL = String("a") == String("a");
+const int CHAINED = Number(3).plus(4).plus(5).value;
+const int TERNARY = LENGTH == 5ul ? cast<int>(String("four").getLength()) : cast<int>(String("no").getLength());
+const bool SHORT_CIRCUIT = EQUAL || String("b").getLength() == 1ul;
+const int DROPS = countDrops();
+const String TAKEN_OVER = String("taken over by the global, not destructed");
+const String CONCATENATED = String("first ") + String("second");
+const Number NUMBER = Number(1).plus(1);
+
+type Size enum {
+    HELLO = cast<int>(String("hello").getLength()),
+    NEXT = Size::HELLO + cast<int>((String("a") + String("b")).getLength())
+}
+
+type Buffer struct {
+    public int[cast<int>(String("abc").getLength())] data
+}
+
+f<string> describe(int size) {
+    switch size {
+        case cast<int>(String("hello").getLength()): { return "five"; }
+        case Number(6).value: { return "six"; }
+        default: { return "other"; }
+    }
+}
+
+f<int> main() {
+    printf("%d %d %d %d %d %d\n", LENGTH, EQUAL, CHAINED, TERNARY, SHORT_CIRCUIT, DROPS);
+    printf("%s\n%s\n%d\n", TAKEN_OVER, CONCATENATED, NUMBER.value);
+    printf("%d %d\n", Size::HELLO, Size::NEXT);
+    Buffer buffer;
+    int[cast<int>(String("hello").getLength())] local;
+    printf("%d %d\n", len(buffer.data), len(local));
+    printf("%d\n", DROPS == countDrops()); // The same at runtime
+    printf("%s %s %s\n", describe(5), describe(6), describe(7));
+}
