@@ -1,0 +1,177 @@
+// TEST: --target=wasm32-unknown-unknown
+
+// Pointers have 4 bytes on this target. The program only has to compile, the expected values are the ones that it computes at runtime
+import "std/data/vector";
+import "std/data/linked-list";
+
+f<int[16384]> zeroes() {
+    int[16384] zeroed;
+    for int i = 0; i < 16384; i++ {
+        zeroed[i] = 0;
+    }
+    return zeroed;
+}
+
+int[16384] ARENA = zeroes();
+unsigned long USED = 0ul;
+
+#[core.compiler.allocFunction]
+f<heap byte*> bumpAlloc(unsigned long size) {
+    const unsigned long start = USED;
+    USED += (size + 15ul) / 16ul * 16ul;
+    unsafe {
+        return cast<heap byte*>(&ARENA[start / 4ul]);
+    }
+}
+
+#[core.compiler.reallocFunction]
+f<heap byte*> bumpRealloc(heap byte* old, unsigned long size) {
+    heap byte* fresh = bumpAlloc(size);
+    unsafe {
+        for unsigned long i = 0ul; i < size; i++ {
+            fresh[i] = old[i];
+        }
+    }
+    return fresh;
+}
+
+#[core.compiler.deallocFunction]
+p bumpFree(heap byte* _ptr) {}
+
+public type Shape interface {
+    public f<int> area(int);
+}
+
+public type Sq struct : Shape {
+    int side
+}
+
+public p Sq.ctor(int side) {
+    this.side = side;
+}
+
+public f<int> Sq.area(int scale) {
+    return this.side * this.side * scale;
+}
+
+type Node struct {
+    int value
+    Node* next
+}
+
+type Op struct {
+    f<int>(int) apply
+    string name
+    int[2] pad
+}
+
+f<int> twice(int x) {
+    return x * 2;
+}
+
+p addTo(int& target, int amount) {
+    target += amount;
+}
+
+f<int> pointers() {
+    int x = 3;
+    int* ptr = &x;
+    int** outer = &ptr;
+    addTo(x, 4);
+    Node a = Node{1, nil<Node*>};
+    Node b = Node{2, &a};
+    int[4] values = [1, 2, 3, 4];
+    int* cur = &values[0];
+    unsafe {
+        cur += 2;
+    }
+    return **outer * 100 + b.next.value * 10 + *cur;
+}
+
+f<int> virtuals() {
+    Sq sq = Sq(3);
+    Shape* shape = &sq;
+    Sq copy = sq;
+    Shape& ref = copy;
+    return shape.area(2) * 100 + ref.area(1);
+}
+
+f<int> lambdas() {
+    int base = 5;
+    f<int>(int) add = f<int>(int x) { return x + base; };
+    f<int>(int) other = twice;
+    return add(1) * 100 + other(4);
+}
+
+f<int> containers() {
+    Vector<int> values;
+    LinkedList<int> list;
+    for int i = 0; i < 20; i++ {
+        values.pushBack(i * i);
+        list.pushBack(i);
+    }
+    result = 0;
+    foreach int value : values {
+        result += value;
+    }
+    foreach int value : list {
+        result += value;
+    }
+}
+
+f<int> strings() {
+    String s = String("hello");
+    s += " world";
+    s += " and more";
+    return cast<int>(s.getLength()) * 100 + cast<int>(s.find("world"));
+}
+
+const int C1 = pointers();
+const int C2 = virtuals();
+const int C3 = lambdas();
+const int C4 = containers();
+const int C5 = strings();
+
+f<Vector<String>> names() {
+    Vector<String> v;
+    v.pushBack(String("ab"));
+    v.pushBack(String("cde"));
+    return v;
+}
+
+f<Op[2]> ops() {
+    Op[2] o;
+    o[0].apply = twice;
+    o[0].name = "twice";
+    o[0].pad = [1, 2];
+    o[1].apply = f<int>(int x) { return x + 7; };
+    o[1].name = "seven";
+    o[1].pad = [3, 4];
+    return o;
+}
+
+const Vector<String> NAMES = names();
+const Op[2] OPS = ops();
+
+f<int> useImages() {
+    Vector<String> v = NAMES;
+    Op a = OPS[0];
+    Op b = OPS[1];
+    f<int>(int) fa = a.apply;
+    f<int>(int) fb = b.apply;
+    return cast<int>(v.getSize()) * 100000 + cast<int>(v.get(1ul).getLength()) * 10000 + fa(5) * 100 + fb(1) + b.pad[1] + cast<int>(len(b.name));
+}
+
+const int C6 = useImages();
+
+static_assert(sizeof<int*>() == 4l, "The target has 32-bit pointers");
+static_assert(C1 == 713, "pointers");
+static_assert(C2 == 1809, "virtuals");
+static_assert(C3 == 608, "lambdas");
+static_assert(C4 == 2660, "containers");
+static_assert(C5 == 2006, "strings");
+static_assert(C6 == 231017, "images");
+
+f<int> main() {
+    return useImages();
+}
