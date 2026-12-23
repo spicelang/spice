@@ -39,6 +39,7 @@ nav = [
     "cli/uninstall.md",
     "cli/lint.md",
     "cli/format.md",
+    "cli/lsp.md",
   ] },
   { Tutorials = [
     "how-to/oop.md",

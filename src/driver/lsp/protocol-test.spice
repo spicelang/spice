@@ -1,0 +1,116 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/iterator/array-iterator";
+
+// Own imports
+import "@/driver/lsp/channel";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/server";
+import "@/driver/lsp/transport";
+import "@/driver/lsp/uri";
+
+// A channel, that reads a given input and keeps what is written
+type FakeChannel struct : ILspChannel {
+    String input
+    unsigned long position
+    String output
+}
+
+p FakeChannel.ctor(const string input) {
+    this.input = String(input);
+    this.position = 0ul;
+}
+
+public f<long> FakeChannel.readSome(byte* buffer, unsigned long capacity) {
+    unsigned long count = 0ul;
+    unsafe {
+        while count < capacity && this.position < this.input.getLength() {
+            buffer[count] = cast<byte>(this.input[this.position]);
+            count++;
+            this.position++;
+        }
+    }
+    return cast<long>(count);
+}
+
+public f<bool> FakeChannel.writeAll(const String& text) {
+    this.output += text;
+    return true;
+}
+
+#[test]
+f<bool> testTransportReadsFrames() {
+    FakeChannel fake = FakeChannel("content-length: 2\r\nContent-Type: x\r\n\r\n{}Content-Length: 4\r\n\r\ntrue");
+    ILspChannel* channel = &fake;
+    LspTransport transport = LspTransport(channel);
+    String content;
+    assert transport.readMessage(content) && content == "{}";
+    assert transport.readMessage(content) && content == "true";
+    assert !transport.readMessage(content);
+    return true;
+}
+
+#[test]
+f<bool> testTransportRejectsBrokenFrames() {
+    string[4] inputs = [
+        "\r\n{}", // No length
+        "Content-Length: x\r\n\r\n{}", // Not a number
+        "Content-Length: 99999999999\r\n\r\n{}", // Over the limit
+        "Content-Length: 5\r\n\r\n{}" // The stream ends within the content
+    ];
+    foreach const string input : inputs {
+        FakeChannel fake = FakeChannel(input);
+        ILspChannel* channel = &fake;
+        LspTransport transport = LspTransport(channel);
+        String content;
+        assert !transport.readMessage(content);
+    }
+    return true;
+}
+
+#[test]
+f<bool> testTransportWritesFrames() {
+    FakeChannel fake = FakeChannel("");
+    ILspChannel* channel = &fake;
+    LspTransport transport = LspTransport(channel);
+    assert transport.writeMessage(String("{}"));
+    assert fake.output == "Content-Length: 2\r\n\r\n{}";
+    return true;
+}
+
+#[test]
+f<bool> testPositionsCountTheNegotiatedUnits() {
+    // 'ü' has 2 bytes, '€' 3 bytes and the emoji 4 bytes and 2 UTF-16 code units
+    const String text = String("a\nü€😀b");
+    const LspPosition utf16 = getPosition(text, 11ul, false);
+    assert utf16.line == 1ul && utf16.character == 4ul;
+    const LspPosition utf8 = getPosition(text, 11ul, true);
+    assert utf8.line == 1ul && utf8.character == 9ul;
+    const LspPosition end = getPosition(text, 100ul, false);
+    assert end.line == 1ul && end.character == 5ul;
+    return true;
+}
+
+#[test]
+f<bool> testUrisAndPaths() {
+    String path;
+    assert uriToPath(String("file:///tmp/a%20b/%C3%BC.spice"), path) && path == "/tmp/a b/ü.spice";
+    assert uriToPath(String("file://localhost/tmp/x"), path) && path == "/tmp/x";
+    assert uriToPath(String("file:///c%3A/dir"), path) && path == "c:/dir";
+    assert !uriToPath(String("untitled:Untitled-1"), path);
+    assert !uriToPath(String("file://server/share"), path);
+    assert pathToUri(String("/tmp/a b/ü.spice")) == "file:///tmp/a%20b/%C3%BC.spice";
+    assert pathToUri(String("c:/dir")) == "file:///c:/dir";
+    return true;
+}
+
+#[test]
+f<bool> testServerExitsWithoutShutdown() {
+    FakeChannel fake = FakeChannel("Content-Length: 1\r\n\r\n{");
+    ILspChannel* channel = &fake;
+    LspServer server = LspServer(channel);
+    assert server.run() == 1;
+    assert fake.output.find("-32700") != -1l;
+    return true;
+}

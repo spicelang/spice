@@ -1,0 +1,60 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 3,
+          "character": 0
+        }
+      },
+      "newText": "f<int> main() {\n    printf(\"ü\");\n}\n"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": []
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": null
+}
+{
+  "jsonrpc": "2.0",
+  "id": 99,
+  "result": null
+}

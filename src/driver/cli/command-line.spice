@@ -39,7 +39,7 @@ public f<int> parseCommandLine(CliDeclaration& declaration, OptionResolver& reso
     const bool hasProgramArgs = parsedArgc < argc;
     if hasProgramArgs {
         const RawOptions& parsed = declaration.raw;
-        if !parsed.shouldExecute && (parsed.shouldCompile || parsed.shouldInstall || parsed.shouldUninstall || parsed.shouldFormat) {
+        if !parsed.shouldExecute && (parsed.shouldCompile || parsed.shouldInstall || parsed.shouldUninstall || parsed.shouldFormat || parsed.shouldServeLsp) {
             printf("Arguments after '--' are only supported by the commands 'run' and 'test'.\n");
             printf("Run with --help for more information.\n");
             return 1;

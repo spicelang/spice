@@ -1,0 +1,33 @@
+// Raw access to file descriptors for programs, that speak a protocol over stdin and stdout. Variant for POSIX systems
+
+ext f<int> dup(int /*fd*/);
+ext f<int> dup2(int /*oldFd*/, int /*newFd*/);
+ext f<long> read(int /*fd*/, byte* /*buffer*/, unsigned long /*count*/);
+ext f<long> write(int /*fd*/, byte* /*buffer*/, unsigned long /*count*/);
+ext f<int> fflush(byte* /*stream*/);
+
+/**
+ * Keep stdout for the caller alone: everything that is printed to stdout from now on goes to stderr. Stdin and the returned
+ * descriptor are binary, so no line ending is translated
+ *
+ * @return Descriptor, that writes to the original stdout
+ */
+public f<int> takeOverStdout() {
+    const int _ = fflush(nil<byte*>);
+    result = dup(1);
+    const int _1 = dup2(2, 1);
+}
+
+/**
+ * @return Number of bytes read, 0 or less at the end of the stream
+ */
+public f<long> readFromFd(int fd, byte* buffer, unsigned long capacity) {
+    return read(fd, buffer, capacity);
+}
+
+/**
+ * @return Number of bytes written, 0 or less if nothing could be written
+ */
+public f<long> writeToFd(int fd, byte* buffer, unsigned long length) {
+    return write(fd, buffer, length);
+}

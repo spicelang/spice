@@ -8,11 +8,12 @@ built compiler via --compiler, or let the runner build it from the sources in sr
 
 Besides the reference test cases, the runner builds the compiler sources in test build mode and runs their builtin tests
 (#[test] functions), runs the linter test cases against the 'lint' subcommand and the formatter test cases against the
-'format' subcommand.
+'format' subcommand and the language server test cases against the 'lsp' subcommand.
 """
 import argparse
 import difflib
 import fnmatch
+import json
 import os
 import platform
 import re
@@ -20,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -52,6 +54,7 @@ PATH_TEST_FILES = "./test-files"
 
 INPUT_NAME_CLI_FLAGS = "cli-flags.txt"
 INPUT_NAME_QEMU = "qemu.txt"
+INPUT_NAME_LSP_MESSAGES = "messages.json"
 REF_NAME_SOURCE = "source.spice"
 REF_NAME_SYNTAX_TREE = "syntax-tree.dot"
 REF_NAME_DEP_GRAPH = "dependency-graph.dot"
@@ -69,6 +72,7 @@ REF_NAME_WARNING_OUTPUT = "warning.out"
 REF_NAME_COMPILER_OUTPUT = "compiler-output.out"
 REF_NAME_LINT_OUTPUT = "lint.out"
 REF_NAME_FORMAT_OUTPUT = "format.out"
+REF_NAME_LSP_OUTPUT = "lsp.out"
 REF_NAME_EXIT_CODE = "exit-code.out"
 
 CTL_SKIP_DISABLED = "disabled"
@@ -116,6 +120,7 @@ class Suite:
     grouped: bool  # Test cases are grouped in sub dirs
     linter: bool = False  # Test cases run against the 'lint' subcommand
     formatter: bool = False  # Test cases run against the 'format' subcommand
+    lsp: bool = False  # Test cases run a session with the 'lsp' subcommand
 
 
 SUITES = [
@@ -130,6 +135,7 @@ SUITES = [
     Suite("ExampleTests", "examples", False),
     Suite("LinterTests", "linter", False, linter=True),
     Suite("FormatterTests", "formatter", False, formatter=True),
+    Suite("LanguageServerTests", "lsp", False, lsp=True),
 ]
 BUILTIN_TESTS_NAME = "CompilerTests.BuiltinTests"
 
@@ -858,6 +864,66 @@ def exec_formatter_test_case(result: TestResult, test_case: TestCase) -> None:
                       f"{diff(output, reformatted_output, selected_ref_path)}")
 
 
+def exec_lsp_test_case(result: TestResult, test_case: TestCase) -> None:
+    """
+    Run a language server test case: copy its project, send the messages of messages.json to the 'lsp' subcommand and compare
+    the messages of the server against lsp.out. '${ROOT}' stands for the URI of the project dir. A step
+    {"write": file, "text": text} is not sent, but changes a file of the project.
+    """
+    project_dir = prepare_artifact_dir(test_case) / "project"
+    shutil.copytree(test_case.path, project_dir)
+    project_dir = project_dir.resolve()
+    root_uri = project_dir.as_uri()
+    steps = json.loads(read_file(test_case.file(INPUT_NAME_LSP_MESSAGES)))
+
+    process = subprocess.Popen([str(OPTS.compiler), "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, cwd=project_dir)
+    watchdog = threading.Timer(OPTS.timeout, process.kill)
+    watchdog.start()
+    received: list[str] = []
+
+    def send(message: dict) -> None:
+        content = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False).replace("${ROOT}", root_uri).encode()
+        process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(content) + content)
+        process.stdin.flush()
+
+    def receive() -> dict | None:
+        length = 0
+        while (line := process.stdout.readline()) not in (b"\r\n", b""):
+            name, _, value = line.partition(b":")
+            if name.lower() == b"content-length":
+                length = int(value)
+        return json.loads(process.stdout.read(length)) if length else None
+
+    def keep(message: dict) -> None:
+        text = json.dumps(message, indent=2, ensure_ascii=False)
+        received.append(text.replace(root_uri, "${ROOT}").replace(project_dir.as_posix(), "${ROOT}"))
+
+    try:
+        for step in steps:
+            if "write" not in step:
+                send(step)
+                continue
+            # The server must have read the earlier messages, before the file changes. An unknown request is answered in order
+            send({"method": "test/sync", "id": "sync"})
+            while (message := receive()) is not None and message.get("id") != "sync":
+                keep(message)
+            write_file(project_dir / step["write"], step["text"])
+        process.stdin.close()
+        while (message := receive()) is not None:
+            keep(message)
+        stderr = decode_output(process.stderr.read())
+        exit_code = process.wait()
+    finally:
+        watchdog.cancel()
+        process.kill()
+
+    if exit_code != 0:
+        result.fail(f"The language server exited with code {exit_code_of(exit_code)}:\n{stderr}")
+    result.expect(not contains_sanitizer_report(stderr), f"Sanitizer report:\n{stderr}")
+    check_ref_match(result, test_case.file(REF_NAME_LSP_OUTPUT), lambda: "\n".join(received) + "\n")
+
+
 # -------------------- Compiler builds --------------------
 
 
@@ -934,6 +1000,8 @@ def run_test(test_case: TestCase | None) -> TestResult:
             exec_linter_test_case(result, test_case)
         elif test_case.suite.formatter:
             exec_formatter_test_case(result, test_case)
+        elif test_case.suite.lsp:
+            exec_lsp_test_case(result, test_case)
         else:
             exec_test_case(result, test_case)
     except TestFailed:

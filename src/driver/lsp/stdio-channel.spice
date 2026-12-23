@@ -1,0 +1,38 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/impl/fd-io";
+
+// Own imports
+import "@/driver/lsp/channel";
+
+/**
+ * The channel over stdin and stdout. It keeps stdout for itself: everything else that is printed to stdout, by the compiler or by a compile-time
+ * evaluation, goes to stderr and cannot corrupt the protocol
+ */
+public type StdioChannel struct : ILspChannel {
+    int outputFd
+}
+
+public p StdioChannel.ctor() {
+    this.outputFd = takeOverStdout();
+}
+
+public f<long> StdioChannel.readSome(byte* buffer, unsigned long capacity) {
+    return readFromFd(0, buffer, capacity);
+}
+
+public f<bool> StdioChannel.writeAll(const String& text) {
+    unsigned long written = 0ul;
+    const unsigned long length = text.getLength();
+    while written < length {
+        unsafe {
+            const long count = writeToFd(this.outputFd, cast<byte*>(text.getRaw()) + written, length - written);
+            if count <= 0l {
+                return false;
+            }
+            written += cast<unsigned long>(count);
+        }
+    }
+    return true;
+}

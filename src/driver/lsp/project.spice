@@ -1,0 +1,91 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/base/system";
+import "@/driver/lsp/analysis";
+import "@/spice_packages/manifest/manifest";
+import "@/spice_packages/manifest/manifest-file";
+
+// Only a file of this name is expected to have a main function: the entry of a library package has none
+const string PROGRAM_ENTRY_NAME = "main.spice";
+
+/**
+ * @param path Canonical path of a file
+ * @return Whether the file belongs to the std library. The server does not analyze it on its own
+ */
+public f<bool> isStdFile(const String& path) {
+    const FilePath stdDir = findStdDir();
+    if stdDir.isEmpty() {
+        return false;
+    }
+    String prefix = getCanonicalPath(String(stdDir.toString()));
+    prefix += "/";
+    return path.startsWith(prefix.getRaw());
+}
+
+/**
+ * @param documentPath Canonical path of a document
+ * @param request Receives the request for the entry of the project of the document
+ * @return Whether the document belongs to a project with an entry
+ */
+public f<bool> findProjectEntry(const String& documentPath, AnalysisRequest& request) {
+    const FilePath manifestPath = findManifest(FilePath(documentPath));
+    if manifestPath.isEmpty() {
+        return false;
+    }
+    Manifest manifest;
+    Vector<String> errors;
+    if !loadManifest(String(manifestPath.toString()), String(MANIFEST_FILE), manifest, errors) {
+        return false;
+    }
+    const FilePath entry = FilePath(manifestPath.getParentDir()) / FilePath(manifest.getEntry());
+    if !entry.exists() {
+        return false;
+    }
+    request.rootPath = getCanonicalPath(String(entry.toString()));
+    request.importDir = String(FilePath(request.rootPath).getParentDir());
+    request.requireMain = String(entry.getFileName()) == PROGRAM_ENTRY_NAME;
+    return true;
+}
+
+/**
+ * Analyze the program that a document belongs to: the entry of its project, if the document is loaded by it, otherwise the document on its own
+ *
+ * @param documentPath Canonical path of the document
+ * @param utf8 Position encoding
+ * @param analysis Receives the result
+ * @return The root that the result belongs to
+ */
+public f<String> analyzeDocument(const String& documentPath, bool utf8, AnalysisResult& analysis) {
+    AnalysisRequest project;
+    const bool hasProject = findProjectEntry(documentPath, project);
+    AnalysisResult projectAnalysis;
+    if hasProject {
+        analyze(project, utf8, projectAnalysis);
+        if containsPath(projectAnalysis.files, documentPath) {
+            analysis.diagnostics = projectAnalysis.diagnostics;
+            analysis.hasErrors = projectAnalysis.hasErrors;
+            return project.rootPath;
+        }
+    }
+    AnalysisRequest single;
+    single.rootPath = documentPath;
+    if hasProject {
+        single.importDir = project.importDir;
+    } else {
+        single.importDir = String(FilePath(documentPath).getParentDir());
+    }
+    single.requireMain = false;
+    analyze(single, utf8, analysis);
+    // An error may have kept the entry from loading the document, so it must not get lost
+    if hasProject && projectAnalysis.hasErrors {
+        foreach const LspDiagnostic& diagnostic : projectAnalysis.diagnostics {
+            analysis.diagnostics.pushBack(diagnostic);
+        }
+    }
+    return documentPath;
+}

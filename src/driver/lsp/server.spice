@@ -1,0 +1,394 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/json/json-parser";
+import "std/text/json/json-value";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/driver/lsp/analysis";
+import "@/driver/lsp/channel";
+import "@/driver/lsp/format-document";
+import "@/driver/lsp/json-util";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/project";
+import "@/driver/lsp/transport";
+import "@/driver/lsp/uri";
+
+// Error codes of JSON-RPC and of the protocol
+const int PARSE_ERROR = -32700;
+const int INVALID_REQUEST = -32600;
+const int METHOD_NOT_FOUND = -32601;
+const int INVALID_PARAMS = -32602;
+const int SERVER_NOT_INITIALIZED = -32002;
+
+const int SEVERITY_ERROR = 1;
+const int SEVERITY_WARNING = 2;
+const int MESSAGE_TYPE_ERROR = 1;
+
+/**
+ * An open document
+ */
+public type LspDocument struct {
+    public String uri
+    public String path // Canonical path
+    public String text
+    public String root // Root of the last analysis of the document
+}
+
+/**
+ * A file that diagnostics were published for
+ */
+public type PublishedFile struct {
+    public String path
+    public String uri
+    public String root // Root of the analysis that reported them
+}
+
+/**
+ * The language server: it reads the messages of the client one after another and answers them
+ */
+public type LspServer struct {
+    LspTransport transport
+    Vector<LspDocument> documents
+    Vector<PublishedFile> published
+    bool initialized
+    bool shutdownRequested
+    bool exitRequested
+    bool utf8
+}
+
+public p LspServer.ctor(ILspChannel* channel) {
+    this.transport = LspTransport(channel);
+    this.initialized = false;
+    this.shutdownRequested = false;
+    this.exitRequested = false;
+    this.utf8 = false;
+}
+
+/**
+ * Serve until the client ends the session
+ *
+ * @return Exit code: 0 if the client asked to shut down before it left, 1 otherwise
+ */
+public f<int> LspServer.run() {
+    String content;
+    while !this.exitRequested && this.transport.readMessage(content) {
+        this.handleMessage(content);
+    }
+    return this.shutdownRequested ? 0 : 1;
+}
+
+p LspServer.handleMessage(const String& content) {
+    Result<JsonValue*> parsed = parseJson(content);
+    if !parsed.isOk() {
+        this.sendError(String("null"), PARSE_ERROR, String("Invalid JSON"));
+        return;
+    }
+    JsonValue* message = parsed.unwrap();
+    this.dispatch(message);
+    deleteJsonValue(message);
+}
+
+p LspServer.dispatch(JsonValue* message) {
+    if !message.isObject() {
+        this.sendError(String("null"), INVALID_REQUEST, String("Not a request"));
+        return;
+    }
+    String method;
+    const bool hasMethod = getStringMember(message, "method", method);
+    const bool isRequest = message.hasField("id");
+    const String id = serializeJson(getMember(message, "id"));
+    if !hasMethod {
+        return; // A response of the client, but the server sends no requests
+    }
+    JsonValue* params = getMember(message, "params");
+    if method == "exit" {
+        this.exitRequested = true;
+    } else if this.shutdownRequested {
+        if isRequest {
+            this.sendError(id, INVALID_REQUEST, String("The server is shutting down"));
+        }
+    } else if method == "initialize" && isRequest {
+        this.initialize(id, params);
+    } else if !this.initialized {
+        if isRequest {
+            this.sendError(id, SERVER_NOT_INITIALIZED, String("The server is not initialized"));
+        }
+    } else if isRequest {
+        this.handleRequest(method, id, params);
+    } else {
+        this.handleNotification(method, params);
+    }
+}
+
+p LspServer.handleRequest(const String& method, const String& id, JsonValue* params) {
+    if method == "shutdown" {
+        this.shutdownRequested = true;
+        this.sendResult(id, String("null"));
+    } else if method == "textDocument/formatting" {
+        this.format(id, params);
+    } else {
+        String message = String("Unknown method '");
+        message += method;
+        message += "'";
+        this.sendError(id, METHOD_NOT_FOUND, message);
+    }
+}
+
+p LspServer.handleNotification(const String& method, JsonValue* params) {
+    if method == "textDocument/didOpen" {
+        this.openDocument(params);
+    } else if method == "textDocument/didChange" {
+        this.changeDocument(params);
+    } else if method == "textDocument/didSave" {
+        const long index = this.findDocument(params);
+        if index >= 0l {
+            // Other documents may depend on the saved one, but they are analyzed again when they are saved themselves
+            this.analyzeAndPublish(cast<unsigned long>(index));
+        }
+    } else if method == "textDocument/didClose" {
+        this.closeDocument(params);
+    }
+}
+
+p LspServer.initialize(const String& id, JsonValue* params) {
+    JsonValue* encodings = getMember(getMember(getMember(params, "capabilities"), "general"), "positionEncodings");
+    if encodings != nil<JsonValue*> && encodings.isArray() {
+        for unsigned long i = 0ul; i < encodings.getArraySize(); i++ {
+            JsonValue* encoding = encodings.getArrayItem(i);
+            if encoding.isString() && encoding.getString() == "utf-8" {
+                this.utf8 = true;
+            }
+        }
+    }
+    this.initialized = true;
+    String response = String("{\"capabilities\":{\"positionEncoding\":");
+    response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
+    // Full document sync, and a notification on every save
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true},";
+    response += "\"serverInfo\":{\"name\":\"spice\"}}";
+    this.sendResult(id, response);
+}
+
+// The open document that the params name, or -1
+f<long> LspServer.findDocument(JsonValue* params) {
+    String uri;
+    if !getStringMember(getMember(params, "textDocument"), "uri", uri) {
+        return -1l;
+    }
+    for unsigned long i = 0ul; i < this.documents.getSize(); i++ {
+        if this.documents.get(i).uri == uri {
+            return cast<long>(i);
+        }
+    }
+    return -1l;
+}
+
+p LspServer.openDocument(JsonValue* params) {
+    JsonValue* textDocument = getMember(params, "textDocument");
+    LspDocument document;
+    String path;
+    if !getStringMember(textDocument, "uri", document.uri) || !uriToPath(document.uri, path) || !getStringMember(textDocument, "text", document.text) {
+        return;
+    }
+    document.path = getCanonicalPath(path);
+    const long existing = this.findDocument(params);
+    if existing >= 0l {
+        this.documents.removeAt(cast<unsigned long>(existing));
+    }
+    this.documents.pushBack(document);
+    this.analyzeAndPublish(this.documents.getSize() - 1ul);
+}
+
+p LspServer.changeDocument(JsonValue* params) {
+    const long index = this.findDocument(params);
+    JsonValue* changes = getMember(params, "contentChanges");
+    if index < 0l || changes == nil<JsonValue*> || !changes.isArray() || changes.getArraySize() == 0ul {
+        return;
+    }
+    // Full sync: every change holds the whole text
+    String text;
+    if getStringMember(changes.getArrayItem(changes.getArraySize() - 1ul), "text", text) {
+        LspDocument& document = this.documents.get(cast<unsigned long>(index));
+        document.text = text;
+    }
+}
+
+p LspServer.closeDocument(JsonValue* params) {
+    const long index = this.findDocument(params);
+    if index < 0l {
+        return;
+    }
+    const String root = this.documents.get(cast<unsigned long>(index)).root;
+    this.documents.removeAt(cast<unsigned long>(index));
+    foreach const LspDocument& document : this.documents {
+        if document.root == root {
+            return;
+        }
+    }
+    // No document of this program is open anymore
+    Vector<LspDiagnostic> none;
+    this.publishForRoot(root, none, String());
+}
+
+p LspServer.analyzeAndPublish(unsigned long documentIndex) {
+    const String path = this.documents.get(documentIndex).path;
+    if isStdFile(path) {
+        return;
+    }
+    AnalysisResult analysis;
+    const String root = analyzeDocument(path, this.utf8, analysis);
+    LspDocument& document = this.documents.get(documentIndex);
+    document.root = root;
+    this.publishForRoot(root, analysis.diagnostics, path);
+}
+
+/**
+ * Publish the diagnostics of an analysis, per file, and clear the files that have none anymore
+ *
+ * @param root Root of the analysis
+ * @param diagnostics All diagnostics of the analysis
+ * @param documentPath File that is published even without diagnostics, empty for none
+ */
+p LspServer.publishForRoot(const String& root, const Vector<LspDiagnostic>& diagnostics, const String& documentPath) {
+    Vector<String> paths;
+    if !documentPath.isEmpty() {
+        paths.pushBack(documentPath);
+    }
+    foreach const LspDiagnostic& diagnostic : diagnostics {
+        if diagnostic.path.isEmpty() {
+            this.showError(diagnostic.message);
+        } else if !containsPath(paths, diagnostic.path) {
+            paths.pushBack(diagnostic.path);
+        }
+    }
+    Vector<PublishedFile> stillPublished;
+    foreach const PublishedFile& file : this.published {
+        if containsPath(paths, file.path) {
+            continue; // Published anew below
+        }
+        if file.root == root {
+            this.publish(file.uri, diagnostics, String());
+        } else {
+            stillPublished.pushBack(file);
+        }
+    }
+    this.published = stillPublished;
+    foreach const String& path : paths {
+        const String uri = this.getUri(path);
+        this.publish(uri, diagnostics, path);
+        this.published.pushBack(PublishedFile{path, uri, root});
+    }
+}
+
+// The URI of the client for an open document, so that the client recognizes it
+f<String> LspServer.getUri(const String& path) {
+    foreach const LspDocument& document : this.documents {
+        if document.path == path {
+            return document.uri;
+        }
+    }
+    return pathToUri(path);
+}
+
+// Publish the diagnostics of the file with the path. An empty path publishes an empty list
+p LspServer.publish(const String& uri, const Vector<LspDiagnostic>& diagnostics, const String& path) {
+    String message = String("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    message += quoteJson(uri);
+    message += ",\"diagnostics\":[";
+    bool first = true;
+    foreach const LspDiagnostic& diagnostic : diagnostics {
+        if path.isEmpty() || diagnostic.path != path {
+            continue;
+        }
+        message += first ? "{\"range\":" : ",{\"range\":";
+        message += formatRange(diagnostic.start, diagnostic.end);
+        message += ",\"severity\":";
+        message += toString(diagnostic.isError ? SEVERITY_ERROR : SEVERITY_WARNING);
+        message += ",\"source\":\"spice\",\"message\":";
+        message += quoteJson(diagnostic.message);
+        message += "}";
+        first = false;
+    }
+    message += "]}}";
+    this.send(message);
+}
+
+p LspServer.showError(const String& text) {
+    String message = String("{\"jsonrpc\":\"2.0\",\"method\":\"window/showMessage\",\"params\":{\"type\":");
+    message += toString(MESSAGE_TYPE_ERROR);
+    message += ",\"message\":";
+    message += quoteJson(text);
+    message += "}}";
+    this.send(message);
+}
+
+p LspServer.format(const String& id, JsonValue* params) {
+    const long index = this.findDocument(params);
+    if index < 0l {
+        this.sendError(id, INVALID_PARAMS, String("The document is not open"));
+        return;
+    }
+    const LspDocument& document = this.documents.get(cast<unsigned long>(index));
+    String formatted;
+    if !formatDocument(document.path, document.text, formatted) {
+        this.sendResult(id, String("null"));
+        return;
+    }
+    if formatted == document.text {
+        this.sendResult(id, String("[]"));
+        return;
+    }
+    // One edit that replaces the whole document
+    String response = String("[{\"range\":");
+    response += formatRange(LspPosition(), getPosition(document.text, document.text.getLength(), this.utf8));
+    response += ",\"newText\":";
+    response += quoteJson(formatted);
+    response += "}]";
+    this.sendResult(id, response);
+}
+
+p LspServer.sendResult(const String& id, const String& resultJson) {
+    String message = String("{\"jsonrpc\":\"2.0\",\"id\":");
+    message += id;
+    message += ",\"result\":";
+    message += resultJson;
+    message += "}";
+    this.send(message);
+}
+
+p LspServer.sendError(const String& id, int code, const String& text) {
+    String message = String("{\"jsonrpc\":\"2.0\",\"id\":");
+    message += id;
+    message += ",\"error\":{\"code\":";
+    message += toString(code);
+    message += ",\"message\":";
+    message += quoteJson(text);
+    message += "}}";
+    this.send(message);
+}
+
+p LspServer.send(const String& message) {
+    // A client that cannot be written to is gone
+    if !this.transport.writeMessage(message) {
+        this.exitRequested = true;
+    }
+}
+
+f<String> formatPosition(const LspPosition& position) {
+    result = String("{\"line\":");
+    result += toString(position.line);
+    result += ",\"character\":";
+    result += toString(position.character);
+    result += "}";
+}
+
+f<String> formatRange(const LspPosition& start, const LspPosition& end) {
+    result = String("{\"start\":");
+    result += formatPosition(start);
+    result += ",\"end\":";
+    result += formatPosition(end);
+    result += "}";
+}

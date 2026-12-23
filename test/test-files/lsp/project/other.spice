@@ -1,0 +1,1 @@
+public f<int> other() { return 1; }

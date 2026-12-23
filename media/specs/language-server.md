@@ -1,0 +1,213 @@
+# Technical Specification for the Spice Language Server
+
+The language server gives editors diagnostics, formatting, navigation and completion for Spice. It implements the
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) (LSP) 3.17 and is part of the compiler:
+`spice lsp` starts it. It is written in Spice and reuses the front end and the middle end of the compiler, so editor and
+compiler always agree on what is an error.
+
+## Goals
+
+- Report the same diagnostics as `spice build`, also for unsaved changes.
+- Format documents like `spice format`.
+- Go to definition, hover, document outline, completion, references and rename.
+- Work with any LSP client. Editor extensions only start the server.
+
+## Non-goals
+
+- A second parser or type checker.
+- Incremental analysis. See [Performance](#performance).
+- Debugging, build tasks and package management.
+- Lint quick fixes, semantic highlighting, inlay hints and signature help. They can follow once the phases below are done.
+
+## Architecture
+
+```
+editor <-- JSON-RPC over stdio --> protocol --> server --> analysis --> loader, sema (no codegen)
+                                                  |            |
+                                             documents     snapshot (diagnostics, symbol index)
+```
+
+| Component | Content                                                                                             |
+|-----------|-----------------------------------------------------------------------------------------------------|
+| Protocol  | `Content-Length` framing, JSON-RPC messages (`std/text/json`), LSP types                             |
+| Documents | Text and version of the open documents, overlay file system                                          |
+| Analysis  | Runs the module loader and the middle end for one project and returns a snapshot                     |
+| Server    | Lifecycle, dispatch, request handlers on the latest snapshot                                         |
+
+The code lives in `src/driver/lsp/`. The analysis needs the pipeline (`PipelineHooks`), which belongs to the driver
+layer, and lower layers must not import the driver (`tools/check_layering.py`).
+
+The server is single-threaded. It processes messages in order and analyzes, when no message is pending.
+
+Only protocol messages may be written to stdout. The engine never prints, but the pipeline has to be checked for direct
+output (progress bar, dumps, `printf`). Logging goes to stderr.
+
+## Analysis
+
+### Project and root file
+
+The compiler loads a main file and everything it imports, and `@/` imports are relative to the directory of that main
+file. So the server has to find the right root for a document:
+
+1. Find the `spice.toml` of the document and use its `entry`, if the document is reachable from it.
+2. Otherwise, analyze the document as its own root.
+
+Files that are not reachable from the entry, such as `*-test.spice` files, fall back to rule 2, where `@/` imports still
+resolve against the manifest entry directory.
+
+A `main` function is only required, if the root is the manifest entry and named `main.spice`, because library packages
+have an entry without `main`. All other roots are checked like a library, so their public functions are not reported as
+unused. Std files are not analyzed.
+
+### Overlay file system
+
+The module loader reads all sources through `IFileSystem`. An `OverlayFileSystem` answers `exists`, `canonical` and
+`readFile` from the open documents and forwards everything else to the real file system.
+
+### Snapshots
+
+Each analysis uses a fresh `CompileContext` and runs from scratch. It stops after the middle end. The result is an
+immutable snapshot with:
+
+- the version of every document that went into it
+- the diagnostics that a build would print: the errors, or the warnings if there is no error
+- the symbol index (phase 3)
+
+Requests are answered from the latest snapshot. If an analysis fails early (e.g. an import cannot be resolved), the
+server publishes its diagnostics and keeps the previous symbol index for navigation.
+
+A snapshot holds only its own data, so the compile context can be destructed after the analysis.
+
+### Scheduling
+
+An analysis runs after 200 ms without a change (phase 1: on open and save only). A running analysis is not cancelled.
+Changes that arrive meanwhile are applied afterwards and trigger one new analysis.
+
+## Diagnostics
+
+The server publishes `textDocument/publishDiagnostics` for every file with diagnostics and an empty list for files, whose
+diagnostics disappeared. Lint findings are not published yet. Std and package files get no warnings and lint findings, as in the compiler.
+
+A diagnostic has one `Span`, which maps to the LSP range. Diagnostics without a file (CLI, manifest, missing source file)
+are sent as `window/showMessage`.
+
+### Positions
+
+`Span` uses byte offsets. LSP positions are zero-based and count UTF-16 code units by default. The server offers `utf-8`
+(`general.positionEncodings`) and supports `utf-16` as required by the protocol. The conversion is separate from
+`SourceManager.getLineAndColumn`, which is one-based and counts code points.
+
+## Error recovery
+
+This is the largest part of the work. Today the pipeline is made to stop at errors:
+
+- `ParserState.fail` reports the first error and skips to the end of the file.
+- The loader ends the visit of a module, whose front end failed.
+- `DiagnosticEngine` keeps only the first fatal and the first hard error.
+
+Recovery is also useful for `spice build` and should be the same for both.
+
+### Lexer
+
+A lexer error ends the token stream. The lexer emits an error token instead and continues.
+
+### Parser
+
+- After an error, skip to a synchronization point: `;`, the closing `}` of the current block or a keyword that starts a
+  declaration. Skipping respects nested brackets.
+- Insert error nodes (`ErrorDecl`, `ErrorStmt`, `ErrorExpr` in `ast.def`), so that the tree stays well-formed.
+- Report no further error until a token was consumed successfully.
+
+The formatter keeps rejecting files with syntax errors.
+
+### Middle end
+
+- An error node gets an error type. Operations on an error type succeed silently and yield the error type, so one mistake
+  produces one diagnostic.
+- A hard error ends the check of the current body or declaration, not of the whole compilation.
+- All passes between collector and body checker must accept error nodes and failed declarations. Each place that stops the
+  pipeline (`mustStop`) has to be audited.
+- Lowering and code generation never see a tree with errors.
+
+## Symbol index
+
+The index maps source spans to declarations:
+
+- **Definitions:** declaration, kind, name span, full span, signature, doc comment
+- **Uses:** span of a name and the declaration it resolves to
+
+SIR nodes have spans, value types and, for some node kinds, a `DeclId` (`global`, `calleeDecl`). This does not cover all
+names, e.g. type names and imports. So name resolution records the uses into an optional sink, which is only set by the
+language server. Before phase 3, check which names each pass resolves.
+
+A generic body is checked per instantiation. Uses in it are taken from the first instantiation. A generic function or
+struct that is never instantiated gets no semantic information in its body. This limitation is accepted for now.
+
+## Features
+
+| Request                                             | Source                                              | Phase |
+|-----------------------------------------------------|-----------------------------------------------------|-------|
+| `initialize`, `initialized`, `shutdown`, `exit`     | server                                              | 1     |
+| `textDocument/didOpen`, `didChange` (full), `didSave`, `didClose` | documents                             | 1     |
+| `textDocument/publishDiagnostics`                   | snapshot                                            | 1     |
+| `textDocument/formatting`                           | `tools/format` on the document text                 | 1     |
+| `textDocument/documentSymbol`                       | AST of the document                                 | 3     |
+| `textDocument/definition`, `hover`                  | symbol index                                        | 3     |
+| `textDocument/completion`                           | scope at the cursor, members of the receiver type   | 4     |
+| `textDocument/references`, `rename`                 | symbol index of all files of the workspace          | 5     |
+
+Completion after `foo.` needs a member access node with a missing member name, so that the type of `foo` is still known.
+
+References and rename must cover all files that can see a declaration, not only those reachable from one root. The server
+analyzes every root of the workspace for these requests. Rename rejects declarations in std and package files.
+
+## Robustness
+
+- A failed assert or a `panic` in the compiler ends the server. Clients restart it. If this happens often, the analysis
+  moves to a child process.
+- A long-running process shows leaks, that a single compilation hides. CI runs a session with many analyses under ASan and
+  LeakSanitizer.
+- The server does not run code of the project. Compile-time evaluation does run during the analysis, so its limits must
+  apply, and calls into the C library must be checked for side effects before the server is released.
+
+## Performance
+
+Measured with a local development build and `--dump-stats` (wall time of front end plus middle end):
+
+| Program                                   | Front end and middle end |
+|-------------------------------------------|--------------------------|
+| Compiler itself (375 files, 100k lines)   | about 1.0 s              |
+| Small program with `std/data` imports     | about 15 ms              |
+
+The compiler build needed a peak of 430 MB, including the back end. Analysis from scratch is good enough to start with.
+If large projects feel slow, the first candidate is caching lexed and parsed modules of unchanged files.
+
+## Testing
+
+- Unit tests (`#[test]`) for framing, JSON-RPC, position conversion, overlay and parser recovery.
+- A test suite `test/test-files/lsp/`: each case has the project files, a list of client messages and the expected server
+  messages. `test/run-tests.py` replaces absolute paths before it compares them.
+- `tools/fuzz_frontend.py` checks, that parser recovery and the analysis neither crash nor hang on mutated files.
+
+## Implementation steps:
+
+- [ ] Phase 1: diagnostics on save and formatting
+    - [x] Protocol layer and server lifecycle, `spice lsp`
+    - [x] Analysis entry point, that stops after the middle end
+    - [x] Root file resolution
+    - [x] Position conversion
+    - [x] Tests and docs
+    - [ ] VS Code extension (`spicelang/vscode-spice`)
+- [ ] Phase 2: diagnostics while typing
+    - [ ] Overlay file system
+    - [ ] Lexer and parser recovery
+    - [ ] Error type and recovery in the middle end
+    - [ ] Fuzzing of recovery
+- [ ] Phase 3: navigation
+    - [ ] Symbol index
+    - [ ] Document symbols, go to definition, hover
+- [ ] Phase 4: completion
+    - [ ] Scope query at a position
+    - [ ] Member completion on incomplete code
+- [ ] Phase 5: references and rename
+    - [ ] Workspace-wide index

@@ -1,0 +1,137 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+
+// Own imports
+import "@/driver/lsp/channel";
+
+const unsigned long READ_BUFFER_SIZE = 4096ul;
+const unsigned long MAX_MESSAGE_LENGTH = 67108864ul; // 64 MiB
+const unsigned long MAX_HEADER_LINE_LENGTH = 1024ul;
+
+/**
+ * The framing of the protocol: a header with `Content-Length`, an empty line and the content
+ */
+public type LspTransport struct {
+    ILspChannel* channel
+    byte[4096] buffer
+    unsigned long position
+    unsigned long filled
+}
+
+public p LspTransport.ctor(ILspChannel* channel) {
+    this.channel = channel;
+    this.position = 0ul;
+    this.filled = 0ul;
+}
+
+f<bool> LspTransport.readChar(char& c) {
+    if this.position == this.filled {
+        unsafe {
+            const long count = this.channel.readSome(cast<byte*>(&this.buffer), READ_BUFFER_SIZE);
+            if count <= 0l {
+                return false;
+            }
+            this.filled = cast<unsigned long>(count);
+        }
+        this.position = 0ul;
+    }
+    c = cast<char>(this.buffer[this.position]);
+    this.position++;
+    return true;
+}
+
+// One header line without its line break
+f<bool> LspTransport.readLine(String& line) {
+    line = String();
+    char c = '\0';
+    while this.readChar(c) {
+        if c == '\n' {
+            return true;
+        }
+        if c != '\r' {
+            line += c;
+        }
+        if line.getLength() > MAX_HEADER_LINE_LENGTH {
+            return false;
+        }
+    }
+    return false;
+}
+
+/**
+ * @param content Receives the content of the next message
+ * @return Whether there was a message. False at the end of the stream and for a broken frame, after which the stream cannot be read further
+ */
+public f<bool> LspTransport.readMessage(String& content) {
+    unsigned long length = 0ul;
+    bool hasLength = false;
+    String line;
+    while true {
+        if !this.readLine(line) {
+            return false;
+        }
+        if line.isEmpty() {
+            break;
+        }
+        const String prefix = String("content-length:");
+        if toLowerAscii(line).startsWith(prefix.getRaw()) {
+            hasLength = parseLength(line, prefix.getLength(), length);
+        }
+    }
+    if !hasLength {
+        return false;
+    }
+    content = String();
+    char c = '\0';
+    for unsigned long i = 0ul; i < length; i++ {
+        if !this.readChar(c) {
+            return false;
+        }
+        content += c;
+    }
+    return true;
+}
+
+/**
+ * @param content Content of the message
+ * @return Whether it could be written
+ */
+public f<bool> LspTransport.writeMessage(const String& content) {
+    String message = String("Content-Length: ");
+    message += toString(content.getLength());
+    message += "\r\n\r\n";
+    message += content;
+    return this.channel.writeAll(message);
+}
+
+f<String> toLowerAscii(const String& text) {
+    String lower;
+    for unsigned long i = 0ul; i < text.getLength(); i++ {
+        const char c = text[i];
+        lower += c >= 'A' && c <= 'Z' ? cast<char>(cast<int>(c) + 32) : c;
+    }
+    return lower;
+}
+
+// The number behind the colon of the header, which has to be digits and not more than the limit
+f<bool> parseLength(const String& line, unsigned long start, unsigned long& length) {
+    length = 0ul;
+    bool hasDigit = false;
+    for unsigned long i = start; i < line.getLength(); i++ {
+        const char c = line[i];
+        if c == ' ' || c == '\t' {
+            continue;
+        }
+        if c < '0' || c > '9' {
+            return false;
+        }
+        length = length * 10ul + cast<unsigned long>(cast<int>(c) - cast<int>('0'));
+        hasDigit = true;
+        if length > MAX_MESSAGE_LENGTH {
+            return false;
+        }
+    }
+    return hasDigit;
+}

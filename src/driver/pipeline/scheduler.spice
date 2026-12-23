@@ -184,6 +184,45 @@ f<bool> Scheduler.resolveLoaderOptions(LoaderOptions& loaderOptions) {
 }
 
 /**
+ * Check the program without producing anything and without printing: the front end and the middle end of `runFrontEnd`. The language server uses it
+ *
+ * @param importDir Directory that the `@/` imports are resolved against
+ * @param diagnostics Receives the errors, or the warnings if there is no error, like a build prints them
+ * @param modulePaths Receives the paths of all loaded files
+ */
+public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagnostics, Vector<String>& modulePaths) {
+    const ResolvedOptions& options = *this.context.options;
+    LoaderOptions loaderOptions;
+    if !this.resolveLoaderOptions(loaderOptions) {
+        return;
+    }
+    loaderOptions.roots.mainSourceDir = importDir;
+
+    IDiagnosticSink* sink = &this.context.engine;
+    AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &this.context.sourceManager, &options, sink);
+    PipelineHooks pipelineHooks = PipelineHooks(&dumpHooks, &this.context.sema, &this.context.interner, sink, &options, &this.context.sourceManager, this.fileSystem);
+    IFrontEndHooks* hooks = &pipelineHooks;
+    ModuleLoader loader = ModuleLoader(&this.context.sourceManager, &this.context.interner, sink, this.fileSystem, hooks, loaderOptions);
+    dumpHooks.loader = &loader;
+    pipelineHooks.loader = &loader;
+    pipelineHooks.engine = &this.context.engine;
+    pipelineHooks.roots = loaderOptions.roots;
+    IFrontEndObserver* observer = this;
+    loader.observer = observer;
+
+    bool ok = loader.load(options.mainSourceFile) && pipelineHooks.runMiddleEnd(loader.root);
+    ok = ok && !this.context.engine.mustStop() && !this.context.engine.hasSoftErrors();
+    if ok {
+        this.collectWarnings(loader, diagnostics);
+    } else {
+        this.context.engine.collectErrors(diagnostics);
+    }
+    for unsigned long i = 0l; i < loader.graph.size(); i++ {
+        modulePaths.pushBack(loader.graph.get(makeModuleId(cast<unsigned int>(i))).path);
+    }
+}
+
+/**
  * Run the front end of the compilation: load the main file and everything it imports, and dump the ASTs that were asked for. A fatal or hard error
  * is the last output (like `abortWithError`), and the statistics are written if they were asked for and the front end went through.
  *
@@ -392,12 +431,26 @@ f<bool> needsBackEnd(const ResolvedOptions& options) {
 }
 
 /**
- * Print the warnings of the compilation: the ones of the checkers and the ones for what is never used, per module, dependencies first. The files of the std,
- * the files of packages and the files with `core.compiler.warnings.ignore` have none. A warning that occurs twice in a file is printed once
+ * Print the warnings of the compilation, see `collectWarnings`
  *
  * @param loader Loader of the compilation, which knows the modules
  */
 p Scheduler.printWarnings(ModuleLoader& loader) {
+    Vector<Diagnostic> warnings;
+    this.collectWarnings(loader, warnings);
+    foreach const Diagnostic& warning : warnings {
+        printf("%s", renderDiagnosticLine(this.context.sourceManager, warning).getRaw());
+    }
+}
+
+/**
+ * The warnings of the compilation: the ones of the checkers and the ones for what is never used, per module, dependencies first. The files of the std,
+ * the files of packages and the files with `core.compiler.warnings.ignore` have none. A warning that occurs twice in a file is collected once
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ * @param warnings Receives the warnings
+ */
+p Scheduler.collectWarnings(ModuleLoader& loader, Vector<Diagnostic>& warnings) {
     const ResolvedOptions& options = *this.context.options;
     const bool libraryOutput = options.outputContainer == OutputContainer::STATIC_LIBRARY || options.outputContainer == OutputContainer::SHARED_LIBRARY;
     IDiagnosticSink* sink = &this.context.engine;
@@ -411,9 +464,9 @@ p Scheduler.printWarnings(ModuleLoader& loader) {
         UnusedWarnings unused = UnusedWarnings(&this.context.sema, &syntax.store, &this.context.sourceManager, &this.context.interner, module, syntax.file, libraryOutput,
             options.discoverTests);
         unused.collect(sink);
-        const Vector<Diagnostic> warnings = this.context.engine.collectWarnings(this.context.sourceManager, syntax.file);
-        foreach const Diagnostic& warning : warnings {
-            printf("%s", renderDiagnosticLine(this.context.sourceManager, warning).getRaw());
+        const Vector<Diagnostic> moduleWarnings = this.context.engine.collectWarnings(this.context.sourceManager, syntax.file);
+        foreach const Diagnostic& warning : moduleWarnings {
+            warnings.pushBack(warning);
         }
     }
 }

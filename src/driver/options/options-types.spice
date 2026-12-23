@@ -331,5 +331,6 @@ public type RawOptions struct {
     public bool shouldInstall = false
     public bool shouldUninstall = false
     public bool shouldFormat = false
+    public bool shouldServeLsp = false
     public bool dryRun = false // Do not touch the file system
 }

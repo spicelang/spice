@@ -1,0 +1,77 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+const string FILE_SCHEME = "file://";
+
+/**
+ * @param uri `file:` URI
+ * @param path Receives the path with '/' as separator
+ * @return Whether the URI names a local file
+ */
+public f<bool> uriToPath(const String& uri, String& path) {
+    if !uri.startsWith(FILE_SCHEME) {
+        return false;
+    }
+    const unsigned long length = uri.getLength();
+    unsigned long i = 7ul; // Behind the scheme
+    // The authority is empty or 'localhost': other hosts are not local files
+    if uri.getSubstring(i).startsWith("localhost/") {
+        i += 9ul;
+    }
+    if i >= length || uri[i] != '/' {
+        return false;
+    }
+    path = String();
+    while i < length {
+        const char c = uri[i];
+        if c == '%' && i + 2ul < length {
+            const int high = getHexValue(uri[i + 1ul]);
+            const int low = getHexValue(uri[i + 2ul]);
+            if high >= 0 && low >= 0 && high * 16 + low > 0 {
+                path += cast<char>(high * 16 + low);
+                i += 3ul;
+                continue;
+            }
+        }
+        path += c;
+        i++;
+    }
+    // '/c:/dir' is the Windows path 'c:/dir'
+    if path.getLength() >= 3ul && path[2ul] == ':' {
+        path = path.getSubstring(1ul);
+    }
+    return true;
+}
+
+/**
+ * @param path Absolute path with '/' as separator
+ * @return The `file:` URI of the path
+ */
+public f<String> pathToUri(const String& path) {
+    result = String(FILE_SCHEME);
+    if path.getLength() == 0ul || path[0ul] != '/' {
+        result += "/";
+    }
+    const String hexDigits = String("0123456789ABCDEF");
+    for unsigned long i = 0ul; i < path.getLength(); i++ {
+        const char c = path[i];
+        if isUnreservedInPath(c) {
+            result += c;
+        } else {
+            const int value = cast<int>(c);
+            result += "%";
+            result += hexDigits[cast<unsigned long>(value >> 4)];
+            result += hexDigits[cast<unsigned long>(value & 0xF)];
+        }
+    }
+}
+
+f<bool> isUnreservedInPath(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' || c == '-' || c == '.' || c == '_' || c == '~' || c == ':';
+}
+
+f<int> getHexValue(char c) {
+    if c >= '0' && c <= '9' { return cast<int>(c) - cast<int>('0'); }
+    if c >= 'a' && c <= 'f' { return cast<int>(c) - cast<int>('a') + 10; }
+    if c >= 'A' && c <= 'F' { return cast<int>(c) - cast<int>('A') + 10; }
+    return -1;
+}

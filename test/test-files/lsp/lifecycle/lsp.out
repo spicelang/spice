@@ -1,0 +1,47 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32002,
+    "message": "The server is not initialized"
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-8",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": "three",
+  "error": {
+    "code": -32601,
+    "message": "Unknown method 'unknown/request'"
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": null
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "error": {
+    "code": -32600,
+    "message": "The server is shutting down"
+  }
+}
