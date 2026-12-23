@@ -1,0 +1,103 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 1,
+            "character": 15
+          },
+          "end": {
+            "line": 1,
+            "character": 26
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Wrong data type for operator: Cannot apply '=' operator on types int and string"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 1,
+            "character": 12
+          },
+          "end": {
+            "line": 1,
+            "character": 13
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Parsing failed: Unexpected token ';'"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 1,
+            "character": 4
+          },
+          "end": {
+            "line": 1,
+            "character": 18
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused variable: The variable 'unused' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 99,
+  "result": null
+}

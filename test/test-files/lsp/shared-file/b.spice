@@ -1,0 +1,5 @@
+import "shared";
+
+f<int> main() {
+    printf("%d", shared());
+}

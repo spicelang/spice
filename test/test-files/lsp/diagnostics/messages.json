@@ -1,0 +1,63 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "f<int> main() {\n    /* ü€😀 */ int a = \"x\";\n}\n"
+      }
+    }
+  },
+  {
+    "write": "main.spice",
+    "text": "f<int> main() {\n    int a = ;\n}\n"
+  },
+  {
+    "method": "textDocument/didSave",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      }
+    }
+  },
+  {
+    "write": "main.spice",
+    "text": "f<int> main() {\n    int unused = 1;\n}\n"
+  },
+  {
+    "method": "textDocument/didSave",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didClose",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 99
+  },
+  {
+    "method": "exit"
+  }
+]

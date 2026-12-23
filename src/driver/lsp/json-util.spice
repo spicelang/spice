@@ -1,0 +1,49 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/text/json/json-serializer";
+import "std/text/json/json-value";
+
+/**
+ * @param value Any value, may be nil
+ * @param key Name of a field
+ * @return The field, or nil if the value is not an object with that field
+ */
+public f<JsonValue*> getMember(JsonValue* value, string key) {
+    if value == nil<JsonValue*> || !value.hasField(key) {
+        return nil<JsonValue*>;
+    }
+    return value.getField(key);
+}
+
+/**
+ * @return Whether the field is a string, which is written to `text`
+ */
+public f<bool> getStringMember(JsonValue* value, string key, String& text) {
+    JsonValue* member = getMember(value, key);
+    if member == nil<JsonValue*> || !member.isString() {
+        return false;
+    }
+    text = member.getString();
+    return true;
+}
+
+/**
+ * @return The text as JSON string with quotes
+ */
+public f<String> quoteJson(const String& text) {
+    JsonValue value = JsonValue(text);
+    JsonSerializer serializer = JsonSerializer();
+    return serializer.serialize(value);
+}
+
+/**
+ * @return The serialized value, `null` for nil
+ */
+public f<String> serializeJson(JsonValue* value) {
+    if value == nil<JsonValue*> {
+        return String("null");
+    }
+    JsonSerializer serializer = JsonSerializer();
+    return serializer.serialize(value);
+}

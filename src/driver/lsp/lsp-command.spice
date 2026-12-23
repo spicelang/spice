@@ -1,0 +1,18 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/driver/lsp/channel";
+import "@/driver/lsp/server";
+import "@/driver/lsp/stdio-channel";
+
+/**
+ * Run the language server on stdin and stdout
+ *
+ * @return Exit code
+ */
+public f<int> runLspCommand() {
+    StdioChannel stdio = StdioChannel();
+    ILspChannel* channel = &stdio;
+    LspServer server = LspServer(channel);
+    return server.run();
+}

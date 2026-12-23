@@ -1,0 +1,42 @@
+// Raw access to file descriptors for programs, that speak a protocol over stdin and stdout. Variant for Windows
+
+ext f<int> _dup(int /*fd*/);
+ext f<int> _dup2(int /*oldFd*/, int /*newFd*/);
+ext f<int> _read(int /*fd*/, byte* /*buffer*/, unsigned int /*count*/);
+ext f<int> _write(int /*fd*/, byte* /*buffer*/, unsigned int /*count*/);
+ext f<int> _setmode(int /*fd*/, int /*mode*/);
+ext f<int> fflush(byte* /*stream*/);
+
+const int BINARY_MODE = 32768; // _O_BINARY
+
+/**
+ * Keep stdout for the caller alone: everything that is printed to stdout from now on goes to stderr. Stdin and the returned
+ * descriptor are binary, so no line ending is translated
+ *
+ * @return Descriptor, that writes to the original stdout, or -1 if stderr is closed
+ */
+public f<int> takeOverStdout() {
+    const int _ = fflush(nil<byte*>);
+    result = _dup(1);
+    // With a closed stderr, the duplicate takes its descriptor, so nothing could keep other output off stdout
+    if result <= 2 {
+        return -1;
+    }
+    const int _1 = _dup2(2, 1);
+    const int _2 = _setmode(0, BINARY_MODE);
+    const int _3 = _setmode(result, BINARY_MODE);
+}
+
+/**
+ * @return Number of bytes read, 0 or less at the end of the stream
+ */
+public f<long> readFromFd(int fd, byte* buffer, unsigned long capacity) {
+    return cast<long>(_read(fd, buffer, cast<unsigned int>(capacity)));
+}
+
+/**
+ * @return Number of bytes written, 0 or less if nothing could be written
+ */
+public f<long> writeToFd(int fd, byte* buffer, unsigned long length) {
+    return cast<long>(_write(fd, buffer, cast<unsigned int>(length)));
+}

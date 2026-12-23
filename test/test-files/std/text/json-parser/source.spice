@@ -152,6 +152,20 @@ f<int> main() {
     Result<JsonValue*> rawTabRes = parseJson(String("\"a\tb\""));
     assert !rawTabRes.isOk();
 
+    // Unicode escapes are decoded to UTF-8, a surrogate pair to one code point
+    Result<JsonValue*> unicodeRes = parseJson(String("\"\\u0041\\u00FC\\u20ac\\ud83d\\ude00\""));
+    JsonValue* unicode = unicodeRes.unwrap();
+    assert unicode.getString() == "Aü€😀";
+    Result<JsonValue*> loneRes = parseJson(String("\"\\ud800x\\udc00\""));
+    JsonValue* lone = loneRes.unwrap();
+    assert lone.getString() == "\xEF\xBF\xBDx\xEF\xBF\xBD";
+    Result<JsonValue*> shortEscapeRes = parseJson(String("\"\\u12\""));
+    assert !shortEscapeRes.isOk();
+    Result<JsonValue*> nulEscapeRes = parseJson(String("\"\\u0000\""));
+    assert !nulEscapeRes.isOk();
+    deleteJsonValue(unicode);
+    deleteJsonValue(lone);
+
     // Every parsed tree is owned by the caller, so release them all again
     deleteJsonValue(n);
     deleteJsonValue(t);

@@ -1,0 +1,1 @@
+public f<int> shared() { return "no"; }

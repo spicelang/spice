@@ -1,0 +1,42 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/lib.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"@/util\";\n\npublic f<int> twice() { return helper() * 2; }\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/other.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> other() { return 1; }\n"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 99
+  },
+  {
+    "method": "exit"
+  }
+]

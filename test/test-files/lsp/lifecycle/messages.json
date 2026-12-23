@@ -1,0 +1,45 @@
+[
+  {
+    "method": "textDocument/formatting",
+    "id": 1,
+    "params": {}
+  },
+  {
+    "method": "initialize",
+    "id": 2,
+    "params": {
+      "capabilities": {
+        "general": {
+          "positionEncodings": [
+            "utf-8",
+            "utf-16"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "unknown/request",
+    "id": "three",
+    "params": {}
+  },
+  {
+    "method": "$/unknown",
+    "params": {}
+  },
+  {
+    "method": "shutdown",
+    "id": 4
+  },
+  {
+    "method": "unknown/request",
+    "id": 5
+  },
+  {
+    "method": "exit"
+  }
+]

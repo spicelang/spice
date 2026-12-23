@@ -1,0 +1,81 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/a.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"shared\";\n\nf<int> main() {\n    printf(\"%d\", shared());\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/b.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"shared\";\n\nf<int> main() {\n    printf(\"%d\", shared());\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didClose",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/b.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/b.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"shared\";\n\nf<int> main() {\n    printf(\"%d\", shared());\n}\n"
+      }
+    }
+  },
+  {
+    "write": "shared.spice",
+    "text": "public f<int> shared() { return 1; }\n"
+  },
+  {
+    "method": "textDocument/didSave",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/b.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didClose",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/b.spice"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 2
+  },
+  {
+    "method": "exit"
+  }
+]

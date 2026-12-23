@@ -135,6 +135,26 @@ public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
 }
 
 /**
+ * The errors as data, for a caller that does not print them, e.g. the language server: the fatal and the hard error, if there are any, and all soft errors. The
+ * combined `UNRESOLVED_SOFT_ERRORS` error is left out, because it only repeats the soft ones
+ *
+ * @param errors Receives the errors
+ */
+public const p DiagnosticEngine.collectErrors(Vector<Diagnostic>& errors) {
+    const bool isCombined = this.fatal.family == DiagnosticFamily::COMPILER &&
+        this.fatal.code == cast<unsigned int>(CompilerErrorType::UNRESOLVED_SOFT_ERRORS);
+    if this.fatalReported && !isCombined {
+        errors.pushBack(this.fatal);
+    }
+    if this.hardErrorReported {
+        errors.pushBack(this.hardError);
+    }
+    for unsigned long i = 0l; i < this.softErrors.getSize(); i++ {
+        errors.pushBack(this.softErrors.get(i).diagnostic);
+    }
+}
+
+/**
  * @return Whether soft errors were collected
  */
 public const f<bool> DiagnosticEngine.hasSoftErrors() {

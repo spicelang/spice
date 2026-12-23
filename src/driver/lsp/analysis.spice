@@ -1,0 +1,139 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/diag/diagnostic";
+import "@/driver/context/compile-context";
+import "@/driver/host/real-environment";
+import "@/driver/host/real-file-system";
+import "@/driver/lsp/positions";
+import "@/driver/options/host-queries";
+import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/scheduler";
+import "@/driver/stats/stage-timers";
+import "@/modules/fs/file-system";
+import "@/source/source-file";
+
+/**
+ * What to analyze
+ */
+public type AnalysisRequest struct {
+    public String rootPath // Absolute path of the file that is analyzed with everything it imports
+    public String importDir // Directory that the `@/` imports are resolved against
+    public bool requireMain // The root is the main file of a program
+}
+
+/**
+ * A diagnostic in the terms of the protocol
+ */
+public type LspDiagnostic struct {
+    public String path // Absolute path of the file, empty if the diagnostic has no location
+    public LspPosition start
+    public LspPosition end
+    public bool isError
+    public String message
+}
+
+/**
+ * The result of an analysis. It holds its own data only
+ */
+public type AnalysisResult struct {
+    public Vector<LspDiagnostic> diagnostics
+    public Vector<String> files // Canonical paths of all loaded files
+    public bool hasErrors
+}
+
+public p AnalysisResult.ctor() {
+    this.hasErrors = false;
+}
+
+/**
+ * @return Whether the path is one of the paths
+ */
+public f<bool> containsPath(const Vector<String>& paths, const String& path) {
+    foreach const String& candidate : paths {
+        if candidate == path {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @param path Path of a file
+ * @return The canonical path with '/' as separator, or the normalized absolute path if the file does not exist
+ */
+public f<String> getCanonicalPath(const String& path) {
+    const FilePath filePath = FilePath(path);
+    const FilePath canonical = filePath.canonical();
+    if !canonical.isEmpty() {
+        return String(canonical.toGenericString());
+    }
+    return String(filePath.lexicallyNormal().toGenericString());
+}
+
+/**
+ * Check a program from scratch, like a build does up to the code generation
+ *
+ * @param request What to analyze
+ * @param utf8 Whether the columns count bytes, otherwise UTF-16 code units
+ * @param analysis Receives the result
+ */
+public p analyze(const AnalysisRequest& request, bool utf8, AnalysisResult& analysis) {
+    RealEnvironment environment;
+    ITargetQueries* target = &environment;
+    IHostEnvironment* host = &environment;
+    OptionResolver resolver = OptionResolver(target, host);
+    RawOptions raw;
+    raw.shouldCompile = true;
+    raw.dryRun = true; // The paths stay absolute, and nothing is created
+    raw.options.mainSourceFile = FilePath(request.rootPath);
+    raw.options.noEntryFct = !request.requireMain;
+    // Any other file may be a part of a library, so its public functions are not reported as unused
+    if !request.requireMain {
+        raw.options.outputContainer = OutputContainer::STATIC_LIBRARY;
+    }
+    ResolvedOptions options = raw.options;
+    ResolvePlan plan;
+    if !resolver.enrich(raw, options, plan) {
+        LspDiagnostic diagnostic;
+        diagnostic.isError = true;
+        diagnostic.message = resolver.failure.message;
+        analysis.diagnostics.pushBack(diagnostic);
+        analysis.hasErrors = true;
+        return;
+    }
+
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    CompileContext context = CompileContext(&options, clockPtr);
+    RealFileSystem realFileSystem;
+    IFileSystem* fileSystem = &realFileSystem;
+    Scheduler scheduler = Scheduler(&context, fileSystem, false);
+    Vector<Diagnostic> diagnostics;
+    Vector<String> modulePaths;
+    scheduler.analyze(FilePath(request.importDir), diagnostics, modulePaths);
+
+    foreach const String& modulePath : modulePaths {
+        analysis.files.pushBack(getCanonicalPath(modulePath));
+    }
+    foreach const Diagnostic& diagnostic : diagnostics {
+        LspDiagnostic converted;
+        converted.isError = diagnostic.severity == Severity::ERROR;
+        converted.message = getPrefix(diagnostic);
+        converted.message += ": ";
+        converted.message += diagnostic.message;
+        if diagnostic.span.isValid() {
+            const SourceFile& file = context.sourceManager.getFile(diagnostic.span.file);
+            converted.path = getCanonicalPath(file.path);
+            converted.start = getPosition(file.text, cast<unsigned long>(diagnostic.span.start), utf8);
+            converted.end = getPosition(file.text, cast<unsigned long>(diagnostic.span.stop), utf8);
+        }
+        analysis.hasErrors = analysis.hasErrors || converted.isError;
+        analysis.diagnostics.pushBack(converted);
+    }
+}

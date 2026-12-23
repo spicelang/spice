@@ -75,6 +75,7 @@ public f<String> buildVersionInfo() {
 public type CliDeclaration struct {
     public RawOptions raw
     public FormatOptions formatOptions
+    bool lspUsesStdio // Set by `lsp --stdio`, which is accepted and ignored
     public bool abortOnError = true
     public OptionFailure failure
     ITargetQueries* target = nil<ITargetQueries*>
@@ -103,6 +104,7 @@ public p CliDeclaration.init(ITargetQueries* target) {
     this.addTestSubcommand();
     this.addLintSubcommand();
     this.addFormatSubcommand();
+    this.addLspSubcommand();
     this.addInstallSubcommand();
     this.addUninstallSubcommand();
 }
@@ -282,6 +284,20 @@ p CliDeclaration.addFormatSubcommand() {
     subCmd.addFlag("--stdout", this.formatOptions.toStdout, "Print the formatted code instead of writing it back to the file");
     // Source file or directory
     subCmd.addOption("path", this.formatOptions.path, "Source file or directory to format. '-' reads the source code from stdin and prints the formatted code");
+}
+
+/**
+ * Add lsp subcommand to cli interface
+ */
+p CliDeclaration.addLspSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("lsp", "Starts the language server, which editors talk to via stdin and stdout");
+    subCmd.setCallback(p() {
+        this.raw.shouldServeLsp = true;
+    });
+
+    // --stdio, which some clients pass. It is the only transport, so it changes nothing
+    subCmd.addFlag("--stdio", this.lspUsesStdio, "Communicate via stdin and stdout (default)");
 }
 
 /**

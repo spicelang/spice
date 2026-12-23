@@ -8,6 +8,7 @@ import "@/driver/commands/apply-plan";
 import "@/driver/commands/front-end-command";
 import "@/driver/commands/run-command";
 import "@/driver/host/real-environment";
+import "@/driver/lsp/lsp-command";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
@@ -70,6 +71,9 @@ f<int> main(int argc, string[] argv) {
         return exitCode;
     }
     const RawOptions& raw = declaration.raw;
+    if raw.shouldServeLsp {
+        return runLspCommand();
+    }
     if raw.shouldFormat {
         const FormatOptions& formatOptions = declaration.formatOptions;
         return runFormatCommand(FormatCommandOptions(formatOptions.path, formatOptions.check, formatOptions.toStdout));

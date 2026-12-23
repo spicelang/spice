@@ -226,6 +226,11 @@ f<String> JsonParser.parseStringLiteral() {
                 literal += '\b';
             } else if esc == 'f' {
                 literal += '\f';
+            } else if esc == 'u' {
+                this.parseUnicodeEscape(literal);
+                if this.hasError {
+                    return literal;
+                }
             } else {
                 this.fail("Unsupported escape sequence");
                 return literal;
@@ -242,6 +247,68 @@ f<String> JsonParser.parseStringLiteral() {
     }
     this.fail("Unterminated string literal");
     return literal;
+}
+
+// Parse the four hex digits of a '\u' escape, or -1 if they are not there
+f<int> JsonParser.parseHexQuad() {
+    if this.pos + 4l > this.input.getLength() {
+        return -1;
+    }
+    int value = 0;
+    for unsigned long i = 0l; i < 4l; i++ {
+        const char c = this.input[this.pos + i];
+        int digit = 0;
+        if c >= '0' && c <= '9' {
+            digit = cast<int>(c) - cast<int>('0');
+        } else if c >= 'a' && c <= 'f' {
+            digit = cast<int>(c) - cast<int>('a') + 10;
+        } else if c >= 'A' && c <= 'F' {
+            digit = cast<int>(c) - cast<int>('A') + 10;
+        } else {
+            return -1;
+        }
+        value = value * 16 + digit;
+    }
+    this.pos += 4l;
+    return value;
+}
+
+// Parse the rest of a '\u' escape and append the code point as UTF-8. A code point above U+FFFF is written as two escapes, a
+// surrogate pair. A surrogate without its other half becomes U+FFFD. U+0000 is rejected, because a String ends at it
+p JsonParser.parseUnicodeEscape(String& literal) {
+    int codePoint = this.parseHexQuad();
+    if codePoint <= 0 {
+        this.fail("Unsupported escape sequence");
+        return;
+    }
+    if codePoint >= 0xD800 && codePoint <= 0xDFFF {
+        const unsigned long afterFirst = this.pos;
+        int low = -1;
+        if codePoint <= 0xDBFF && this.matchLiteral("\\u") {
+            low = this.parseHexQuad();
+        }
+        if low >= 0xDC00 && low <= 0xDFFF {
+            codePoint = 0x10000 + ((codePoint - 0xD800) << 10) + (low - 0xDC00);
+        } else {
+            this.pos = afterFirst; // The next escape is not the other half, so it is parsed on its own
+            codePoint = 0xFFFD;
+        }
+    }
+    if codePoint < 0x80 {
+        literal += cast<char>(codePoint);
+    } else if codePoint < 0x800 {
+        literal += cast<char>(0xC0 | (codePoint >> 6));
+        literal += cast<char>(0x80 | (codePoint & 0x3F));
+    } else if codePoint < 0x10000 {
+        literal += cast<char>(0xE0 | (codePoint >> 12));
+        literal += cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+        literal += cast<char>(0x80 | (codePoint & 0x3F));
+    } else {
+        literal += cast<char>(0xF0 | (codePoint >> 18));
+        literal += cast<char>(0x80 | ((codePoint >> 12) & 0x3F));
+        literal += cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+        literal += cast<char>(0x80 | (codePoint & 0x3F));
+    }
 }
 
 f<JsonValue*> JsonParser.parseArray() {

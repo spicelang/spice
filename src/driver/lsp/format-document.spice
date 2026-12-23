@@ -1,0 +1,32 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/diag/diagnostic-engine";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/spice_packages/manifest/manifest-file";
+import "@/tools/format/format-config";
+import "@/tools/format/format-source";
+
+/**
+ * Format the text of a document like `spice format` does, with the configuration of its project
+ *
+ * @param path Path of the document
+ * @param text Text of the document
+ * @param formatted Receives the formatted text
+ * @return Whether the document could be formatted. It cannot with a syntax error or an invalid configuration
+ */
+public f<bool> formatDocument(const String& path, const String& text, String& formatted) {
+    String manifestError;
+    const FormatConfig config = readFormatConfig(findManifest(FilePath(path)), FilePath(FilePath(path).getParentDir()), manifestError);
+    if !manifestError.isEmpty() {
+        return false;
+    }
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(path, text);
+    DiagnosticEngine engine;
+    return formatSourceCode(sourceManager, file, config, engine, formatted) == FormatStatus::OK;
+}

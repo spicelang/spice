@@ -1,0 +1,41 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+/**
+ * A position of the protocol: the line and the column, both zero-based. The unit of the column is the negotiated position encoding
+ */
+public type LspPosition struct {
+    public unsigned long line
+    public unsigned long character
+}
+
+public p LspPosition.ctor() {
+    this.line = 0ul;
+    this.character = 0ul;
+}
+
+/**
+ * Convert a byte offset of a text into a position of the protocol
+ *
+ * @param text UTF-8 text
+ * @param offset Byte offset. An offset behind the end stands for the end
+ * @param utf8 Whether the column counts bytes, otherwise it counts UTF-16 code units
+ * @return Position
+ */
+public f<LspPosition> getPosition(const String& text, unsigned long offset, bool utf8) {
+    result = LspPosition();
+    const unsigned long length = text.getLength();
+    const unsigned long end = offset < length ? offset : length;
+    for unsigned long i = 0ul; i < end; i++ {
+        const int c = cast<int>(text[i]);
+        // The protocol also counts a lone '\r' as a line break
+        if c == '\n' || (c == '\r' && (i + 1ul >= length || cast<int>(text[i + 1ul]) != '\n')) {
+            result.line++;
+            result.character = 0ul;
+        } else if utf8 {
+            result.character++;
+        } else if (c & 0xC0) != 0x80 {
+            // A code point of four bytes is a surrogate pair in UTF-16
+            result.character += c >= 0xF0 ? 2ul : 1ul;
+        }
+    }
+}
