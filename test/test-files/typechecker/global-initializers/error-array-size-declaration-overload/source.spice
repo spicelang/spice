@@ -1,0 +1,18 @@
+f<int> getSize(long _value) {
+    return 1;
+}
+
+f<int> useSize() {
+    return getSize(1);
+}
+
+// The overload that the function calls is declared behind the struct
+type S struct {
+    int[useSize()] values
+}
+
+f<int> getSize(int _value) {
+    return 2;
+}
+
+f<int> main() {}

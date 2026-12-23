@@ -138,13 +138,13 @@ public type IGlobalEvaluation interface {
     public f<bool> evaluateConstant(ModuleId module, NodeId node, QualType& valueType, ConstValue& value);
 
     /**
-     * Whether an expression can be evaluated while the declarations are prepared. No body is checked then, so it may only use literals, operators and constants,
-     * whose values are made of the same
+     * Whether an expression can be evaluated while the declarations are prepared: everything that it can reach has to be prepared already
      *
      * @param module The module of the expression
      * @param node The expression
+     * @param problem Receives the reason, if it cannot
      */
-    public f<bool> isDeclarationConstant(ModuleId module, NodeId node);
+    public f<bool> isDeclarationConstant(ModuleId module, NodeId node, String& problem);
 }
 
 public type ResolvedTables struct {

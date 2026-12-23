@@ -1,0 +1,26 @@
+import "std/data/pair";
+
+type Point struct {
+    int x
+}
+
+f<int> getSize() {
+    const Pair<int, int> pair = Pair<int, int>(3, 4);
+    return pair + 1;
+}
+
+type S struct {
+    int[getSize()] values
+}
+
+// The function cannot reach this operator, because it takes a struct of this module
+f<int> operator+(const Point& point, const int& offset) {
+    return point.x + offset;
+}
+
+// The function uses this operator, which is declared behind the struct
+f<int> operator+(const Pair<int, int>& pair, const int& offset) {
+    return pair.getFirst() + offset;
+}
+
+f<int> main() {}

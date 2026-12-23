@@ -150,7 +150,7 @@ Such a label cannot read the variables of the function around it, and it cannot 
 
 ## Array sizes
 
-Inside of a function body, the size of an array can be any expression of type `int`, which is evaluated at compile time.
+The size of an array can be any expression of type `int`, which is evaluated at compile time.
 
 ```spice
 f<int> square(int x) {
@@ -163,22 +163,36 @@ f<int> main() {
 }
 ```
 
-The sizes in the declaration of a struct field, a parameter or a return type are needed before any function is checked.
-They can use literals, operators, casts, enum items and constants that are declared before them and need no function call.
+The sizes in the declaration of a struct field, a parameter, a return type or a global variable can also call functions, but
+only use what is declared before them:
 
 ```spice
 const int BASE = 4;
 const int DOUBLED = BASE * 2;
 
+f<int> popcount(unsigned int value) {
+    int count = 0;
+    while value != 0u {
+        count += cast<int>(value & 1u);
+        value = value >> 1u;
+    }
+    return count;
+}
+
 type Block struct {
     int[DOUBLED + 1] values
+    int[popcount(0xFFu)] bits
 }
 
 f<int> main() {
     Block block;
-    printf("%d", len(block.values));
+    printf("%d %d", len(block.values), len(block.bits));
 }
 ```
+
+This also holds for the functions that a called function uses, and for all of its overloads. In addition, these functions
+cannot use the structs, interfaces and unions of the same source file. Those of an imported source file can be used, unless it
+imports this one back. Move the functions to a source file of their own if they need more.
 
 Inside of template arguments, not every expression is accepted yet. `Vector<int[BASE * 2]>` works, but
 `Vector<int[BASE + 1]>` and `Vector<int[cast<int>(2)]>` are parser errors. Put such a size into a constant first.

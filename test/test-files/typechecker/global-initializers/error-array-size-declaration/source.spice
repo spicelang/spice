@@ -1,9 +1,15 @@
-f<int> two() {
-    return 2;
+// The module of the struct is not prepared completely yet, so its implicit members are not known
+type Point struct {
+    int x
+}
+
+f<int> getSize() {
+    Point point = Point{3};
+    return point.x;
 }
 
 type S struct {
-    int[two()] values
+    int[getSize()] values
 }
 
 f<int> main() {}

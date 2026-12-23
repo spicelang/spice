@@ -9,6 +9,7 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/comptime-eval";
+import "@/driver/pipeline/declaration-readiness";
 import "@/driver/pipeline/field-default-service";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
@@ -27,9 +28,6 @@ import "@/sema/model/model-env";
 import "@/sema/model/ops-rules";
 import "@/sema/model/resolved";
 import "@/sema/model/triviality";
-import "@/sema/names/module-scope";
-import "@/sema/names/name-registry";
-import "@/sema/names/name-tables";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/target-layout";
@@ -39,12 +37,7 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/source/span";
-import "@/syntax/ast/ast-children";
-import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
-import "@/syntax/ast/ast-store";
-import "@/syntax/ast/nodes-expr";
-import "@/syntax/ast/nodes-type";
 
 /**
  * The values of the global variables with a computed initializer. A global is evaluated when its value is needed first, while the bodies are checked, and at the
@@ -63,11 +56,14 @@ public type GlobalEvaluator struct : IGlobalEvaluation {
     const SourceManager* sourceManager
     FieldDefaultService* fieldDefaults // For the constructors that are lowered for the evaluation
     bool zeroFields
+    ModuleGraph* graph
+    IModuleReadiness* modules // Which modules are prepared, for the evaluations in the middle of the preparation
     bool imageHoldsLambdas // Whether the value of the last evaluation refers to a lambda
 }
 
 public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, SirBodyTable* bodies, ConstPool* consts, OpRuleTable* ops,
-    ITargetLayout* layout, IDiagnosticSink* sink, const SourceManager* sourceManager, FieldDefaultService* fieldDefaults, bool zeroFields) {
+    ITargetLayout* layout, IDiagnosticSink* sink, const SourceManager* sourceManager, FieldDefaultService* fieldDefaults, bool zeroFields,
+    ModuleGraph* graph, IModuleReadiness* modules) {
     this.visitor = visitor;
     this.sema = sema;
     this.interner = interner;
@@ -79,6 +75,8 @@ public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner*
     this.sourceManager = sourceManager;
     this.fieldDefaults = fieldDefaults;
     this.zeroFields = zeroFields;
+    this.graph = graph;
+    this.modules = modules;
     this.imageHoldsLambdas = false;
 }
 
@@ -131,72 +129,13 @@ public f<bool> GlobalEvaluator.evaluateConstant(ModuleId module, NodeId node, Qu
 /**
  * @inheritDoc
  */
-public f<bool> GlobalEvaluator.isDeclarationConstant(ModuleId module, NodeId node) {
-    Vector<DeclId> visited;
-    return this.usesOnlyConstants(module, node, visited);
-}
-
-// The calls and everything that needs a body are left out. `visited` holds the globals on the way, so a cycle of them ends, which the evaluation reports
-f<bool> GlobalEvaluator.usesOnlyConstants(ModuleId module, NodeId node, Vector<DeclId>& visited) {
-    const AstStore& store = *this.visitor.getStore(module);
-    switch store.getKind(node) {
-        case AstNodeKind::CONSTANT, AstNodeKind::TERNARY_EXPR, AstNodeKind::LOGICAL_OR_EXPR, AstNodeKind::LOGICAL_AND_EXPR, AstNodeKind::BITWISE_OR_EXPR,
-            AstNodeKind::BITWISE_XOR_EXPR, AstNodeKind::BITWISE_AND_EXPR, AstNodeKind::EQUALITY_EXPR, AstNodeKind::RELATIONAL_EXPR, AstNodeKind::SHIFT_EXPR,
-            AstNodeKind::ADDITIVE_EXPR, AstNodeKind::MULTIPLICATIVE_EXPR: {}
-        case AstNodeKind::CAST_EXPR: {
-            const CastExprNode& castExpr = store.getCastExpr(node);
-            return store.getDataType(castExpr.dataType).sizeExprs.count == 0u && this.usesOnlyConstants(module, castExpr.assignExpr, visited);
-        }
-        case AstNodeKind::PREFIX_UNARY_EXPR: {
-            const PrefixUnaryOp op = store.getPrefixUnaryExpr(node).op;
-            if op != PrefixUnaryOp::OP_MINUS && op != PrefixUnaryOp::OP_NOT && op != PrefixUnaryOp::OP_BITWISE_NOT {
-                return false;
-            }
-        }
-        case AstNodeKind::ATOMIC_EXPR: {
-            const AtomicExprNode& atomic = store.getAtomicExpr(node);
-            if isNodeId(atomic.value) {
-                return false;
-            }
-            if !isNodeId(atomic.constant) && !isNodeId(atomic.assignExpr) {
-                return this.isConstantName(module, atomic.fqIdentifier, visited);
-            }
-        }
-        default: { return false; }
-    }
-    Vector<NodeId> children;
-    collectChildren(store, node, children);
-    for unsigned long i = 0ul; i < children.getSize(); i++ {
-        if !this.usesOnlyConstants(module, children.get(i), visited) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// An enum item, or a constant of the same kind that is declared already
-f<bool> GlobalEvaluator.isConstantName(ModuleId module, Symbol name, Vector<DeclId>& visited) {
-    NameEntry entry;
-    if !this.sema.names.lookup(module, name, entry) {
-        return false;
-    }
-    if entry.kind == DeclKind::ENUM_ITEM {
+public f<bool> GlobalEvaluator.isDeclarationConstant(ModuleId module, NodeId node, String& problem) {
+    DeclarationReadiness readiness = DeclarationReadiness(this.visitor, this.sema, this.interner, this.graph, this.modules);
+    if readiness.isReady(module, node) {
         return true;
     }
-    if entry.kind != DeclKind::GLOBAL_VAR || !this.sema.resolved.hasDeclType(entry.decl) || !this.sema.resolved.getDeclType(entry.decl).quals.isConst() {
-        return false;
-    }
-    const NodeId computedValue = this.sema.decls.getGlobal(entry.decl).computedValue;
-    if !isNodeId(computedValue) {
-        return true;
-    }
-    for unsigned long i = 0ul; i < visited.getSize(); i++ {
-        if visited.get(i) == entry.decl {
-            return true;
-        }
-    }
-    visited.pushBack(entry.decl);
-    return this.usesOnlyConstants(this.sema.decls.get(entry.decl).module, computedValue, visited);
+    problem = readiness.problem;
+    return false;
 }
 
 f<bool> GlobalEvaluator.evaluate(DeclId global) {
