@@ -27,6 +27,7 @@ import "@/sema/model/decls";
 import "@/sema/model/ops-enums";
 import "@/sema/model/instances";
 import "@/sema/model/ops-rule";
+import "@/sema/model/ops-rules";
 import "@/sema/model/resolved";
 import "@/sema/sir/asm-constraints";
 import "@/sema/sir/sir-children";
@@ -487,7 +488,7 @@ f<ExprResult> ExprEmitter.emitPrimBinary(SirId id) {
     // The lhs is visited before the rhs, the loads follow the order of the rule
     ExprResult lhs = this.emit(node.lhs);
     ExprResult rhs = this.emit(node.rhs);
-    return this.opEmitter.emitBinary(this.fnCtx.ops.get(node.opRule), lhs, this.getType(node.lhs), rhs, this.getType(node.rhs));
+    return this.opEmitter.emitBinary(getOpRule(node.opRule), lhs, this.getType(node.lhs), rhs, this.getType(node.rhs));
 }
 
 /**
@@ -496,7 +497,7 @@ f<ExprResult> ExprEmitter.emitPrimBinary(SirId id) {
 f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
     const PrimUnaryNode& node = this.fnCtx.body.store.getPrimUnary(id);
     ExprResult operand = this.emit(node.operand);
-    const OpRule& rule = this.fnCtx.ops.get(node.opRule);
+    const OpRule& rule = getOpRule(node.opRule);
     ExprResult res = this.opEmitter.emitUnary(rule, operand, this.getType(node.operand));
     if rule.op == OpKind::PREFIX_MINUS {
         res.ptr = this.fnCtx.insertAlloca(res.value.getType());
@@ -511,7 +512,7 @@ f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
 f<ExprResult> ExprEmitter.emitIncDec(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
     const IncDecNode& node = ctx.body.store.getIncDec(id);
-    const OpRule& rule = ctx.ops.get(node.opRule);
+    const OpRule& rule = getOpRule(node.opRule);
     ExprResult place = this.emit(node.place);
     const QualType placeType = this.getType(node.place);
     // Make sure a value is present
@@ -765,7 +766,7 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
     const PrimBinaryNode& operation = ctx.body.store.getPrimBinary(node.rhs);
     ExprResult rhs = this.emit(operation.rhs);
     ExprResult lhs = this.emit(node.lhs);
-    ExprResult res = this.opEmitter.emitBinary(ctx.ops.get(operation.opRule), lhs, this.getType(operation.lhs), rhs, this.getType(operation.rhs));
+    ExprResult res = this.opEmitter.emitBinary(getOpRule(operation.opRule), lhs, this.getType(operation.lhs), rhs, this.getType(operation.rhs));
     lhs.value = res.value;
     storeValue(ctx.unit.builder, lhs.value, resolveAddress(ctx, lhs));
     return lhs;

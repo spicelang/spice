@@ -45,22 +45,21 @@ public f<QualType> applyIntegerSignedness(const TypeStore& store, const QualType
 
 /**
  * @param store The type store
- * @param table The rule table
  * @param op The operator
  * @param lhs Type of the lhs operand (the only one of a unary operator)
  * @param rhs Type of the rhs operand. Ignored for a unary operator
  * @return The id of the row, or `noOpRuleId()` if the operator does not apply to the types. The conditions of the row hold: an `RHS_UNSIGNED` row needs an
  * unsigned rhs, and a `POINTS_TO_CHAR` row a pointer operand to char.
  */
-public f<OpRuleId> lookupOpRule(TypeStore& store, const OpRuleTable& table, OpKind op, const QualType& lhs, const QualType& rhs) {
+public f<OpRuleId> lookupOpRule(TypeStore& store, OpKind op, const QualType& lhs, const QualType& rhs) {
     const bool isUnary = getOpInfo(op).isUnary;
     const TypeKind lhsKind = getKind(store, lhs.id);
     const TypeKind rhsKind = isUnary ? TypeKind::INVALID : getKind(store, rhs.id);
-    const OpRuleId id = table.find(op, lhsKind, rhsKind);
+    const OpRuleId id = findOpRule(op, lhsKind, rhsKind);
     if id == noOpRuleId() {
         return id;
     }
-    const OpRule& rule = table.get(id);
+    const OpRule& rule = getOpRule(id);
     if rule.hasFlag(OPF_RHS_UNSIGNED) && !rhs.quals.isUnsigned() {
         return noOpRuleId();
     }
@@ -75,15 +74,14 @@ public f<OpRuleId> lookupOpRule(TypeStore& store, const OpRuleTable& table, OpKi
 
 /**
  * @param store The type store
- * @param table The rule table
  * @param id A row that `lookupOpRule` returned
  * @param lhs Type of the lhs operand
  * @param rhs Type of the rhs operand (the lhs again for a unary operator)
  * @return The result type of the operation: the type of an operand for a pointer row, or the type of the kind of the row with the default qualifiers (the
  * qualifiers of the lhs for the operators that preserve them), made unsigned as the sign policy of the operator says
  */
-public f<QualType> computeOpResult(TypeStore& store, const OpRuleTable& table, OpRuleId id, const QualType& lhs, const QualType& rhs) {
-    const OpRule& rule = table.get(id);
+public f<QualType> computeOpResult(TypeStore& store, OpRuleId id, const QualType& lhs, const QualType& rhs) {
+    const OpRule& rule = getOpRule(id);
     if rule.resultSel == ResultSel::LHS_TYPE {
         return lhs;
     }
@@ -210,14 +208,13 @@ f<CastCheck> makeCastCheck(CastVerdict verdict, bool heapMismatch, const QualTyp
  * a pointer or string, a function or procedure to a pointer to byte), and the table of the primitives.
  *
  * @param store The type store
- * @param table The rule table
  * @param env The declarations, for the interfaces and composed bases of structs
  * @param origLhs The target type
  * @param origRhs The type of the operand
  * @return The verdict. The checker raises the unsafe soft error for `NEEDS_UNSAFE` and for the heap mismatch, and the hard error `Cannot apply '(cast)' operator
  * on types ...` for `REJECTED`
  */
-public f<CastCheck> checkCast(TypeStore& store, const OpRuleTable& table, IRelationsEnv* env, const QualType& origLhs, const QualType& origRhs) {
+public f<CastCheck> checkCast(TypeStore& store, IRelationsEnv* env, const QualType& origLhs, const QualType& origRhs) {
     const QualType lhs = removeReferenceWrapper(store, origLhs);
     const QualType rhs = removeReferenceWrapper(store, origRhs);
     const TypeKind lhsKind = getKind(store, lhs.id);
@@ -257,9 +254,9 @@ public f<CastCheck> checkCast(TypeStore& store, const OpRuleTable& table, IRelat
     if isPtrTo(store, lhs, TypeKind::BYTE) && (rhsKind == TypeKind::FUNCTION || rhsKind == TypeKind::PROCEDURE) {
         return makeCastCheck(CastVerdict::NEEDS_UNSAFE, heapMismatch, lhs);
     }
-    const OpRuleId id = lookupOpRule(store, table, OpKind::CAST, lhs, rhs);
+    const OpRuleId id = lookupOpRule(store, OpKind::CAST, lhs, rhs);
     if id == noOpRuleId() {
         return makeCastCheck(CastVerdict::REJECTED, heapMismatch, QualType());
     }
-    return makeCastCheck(CastVerdict::OK, heapMismatch, computeOpResult(store, table, id, lhs, rhs));
+    return makeCastCheck(CastVerdict::OK, heapMismatch, computeOpResult(store, id, lhs, rhs));
 }

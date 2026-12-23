@@ -121,7 +121,6 @@ public type ICalleeBodies interface {
  */
 public type EvalEnv struct {
     public TypeStore* types
-    public OpRuleTable* rules
     public ConstPool* consts
     public IdVec<FunctionInstance>* functions
     public IdVec<StructInstance>* structs
@@ -162,7 +161,7 @@ p ImageBuilder.ctor() {
 }
 
 // The largest array or struct that a global can be computed as
-const unsigned long MAX_IMAGE_SIZE = 16777216ul;
+const unsigned long MAX_IMAGE_SIZE = 16ul * 1024ul * 1024ul;
 
 /**
  * The state of one call: the memory of the locals of the body, by `LocalId`, and the value of a `return`
@@ -642,7 +641,7 @@ f<bool> Evaluator.evalExpr(Frame& frame, SirId id, ConstValue& out) {
             if !this.evalExpr(frame, node.operand, operand) {
                 return false;
             }
-            const FoldUnaryOp op = getFoldUnaryOp(this.env.rules.get(node.opRule).op);
+            const FoldUnaryOp op = getFoldUnaryOp(getOpRule(node.opRule).op);
             out = foldUnary(op, operand, getFoldType(*this.env.types, this.typeOf(frame, node.operand)), getFoldType(*this.env.types, header.valueType));
             return true;
         }
@@ -974,7 +973,7 @@ f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
     } else if !this.evalExpr(frame, node.lhs, lhs) || !this.evalExpr(frame, node.rhs, rhs) {
         return false;
     }
-    const LoweringKind lowering = this.env.rules.get(node.opRule).lowering;
+    const LoweringKind lowering = getOpRule(node.opRule).lowering;
     switch lowering {
         case LoweringKind::PTR_ADD, LoweringKind::PTR_ADD_ASSIGN, LoweringKind::PTR_SUB, LoweringKind::PTR_SUB_ASSIGN, LoweringKind::INT_PTR_ADD: {
             return this.evalPointerArithmetic(frame, node, lowering, lhs, rhs, out);
@@ -1012,7 +1011,7 @@ f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
         case LoweringKind::FN_EQ, LoweringKind::FN_NE: { return this.unsupported(SirKind::PRIM_BINARY, span); }
         default: {}
     }
-    const OpRule& rule = this.env.rules.get(node.opRule);
+    const OpRule& rule = getOpRule(node.opRule);
     const FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
     FoldType rhsType = getFoldType(*this.env.types, this.typeOf(frame, node.rhs));
     // The right side is converted to the type of the left one, whose signedness decides then. The type can be the narrower one in a compound assignment
@@ -1416,7 +1415,7 @@ f<bool> Evaluator.evalIncDec(Frame& frame, SirId id, ConstValue& out) {
     if !this.evalPlace(frame, node.place, place) || !this.readScalar(place, placeType, node.header.span, old) {
         return false;
     }
-    const bool increment = this.env.rules.get(node.opRule).op == OpKind::PREFIX_PLUS_PLUS || this.env.rules.get(node.opRule).op == OpKind::POSTFIX_PLUS_PLUS;
+    const bool increment = getOpRule(node.opRule).op == OpKind::PREFIX_PLUS_PLUS || getOpRule(node.opRule).op == OpKind::POSTFIX_PLUS_PLUS;
     const FoldType foldType = getFoldType(*this.env.types, placeType);
     ConstValue updated = foldUnary(increment ? FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT, old, foldType, foldType);
     if this.isPointerNode(frame, node.place) {

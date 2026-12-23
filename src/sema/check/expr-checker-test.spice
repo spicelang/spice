@@ -23,7 +23,6 @@ import "@/sema/model/manifestation-hooks";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
-import "@/sema/model/ops-rules";
 import "@/sema/overload/candidate-index";
 import "@/sema/model/ops-enums";
 import "@/sema/resolve/decl-prepare";
@@ -85,7 +84,6 @@ type ExprRun struct {
     AstStore store
     SemaContext sema
     FakeFileSystem fs
-    OpRuleTable ops
     SirBodyTable bodies
     ConstPool consts
     CallServices services
@@ -133,7 +131,7 @@ p ExprRun.ctor(const string text) {
     IDeclLocations* locationsPtr = &this.locations;
     this.services.locations = locationsPtr;
     this.services.refresh(locationsPtr);
-    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.bodies,
         &this.consts, &this.services);
     checker.checkModule(this.root);
 }

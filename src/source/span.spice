@@ -18,6 +18,8 @@ public type Span struct {
     public unsigned int stop = 0u
 }
 
+static_assert(sizeof<Span>() == 12l, "Every token and node holds a span, so it has to stay small");
+
 public p Span.ctor() {
     this.file = noFileId();
     this.start = 0u;

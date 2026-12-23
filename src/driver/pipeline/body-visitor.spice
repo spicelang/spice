@@ -21,7 +21,6 @@ import "@/sema/model/const-pool";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/analysis";
-import "@/sema/model/ops-rules";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-store";
@@ -40,7 +39,6 @@ public type BodyVisitor struct : IModuleVisitor, IBodyHost, IAggregatePreparatio
     Interner* interner
     IDiagnosticSink* sink
     const SourceManager* sourceManager
-    const OpRuleTable* ops
     SirBodyTable* bodies
     ConstPool* consts
     CallServices* calls
@@ -51,13 +49,12 @@ public type BodyVisitor struct : IModuleVisitor, IBodyHost, IAggregatePreparatio
 }
 
 public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
-    const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts, CallServices* calls, ITypeRuntimeHooks* runtimeHooks) {
+    SirBodyTable* bodies, ConstPool* consts, CallServices* calls, ITypeRuntimeHooks* runtimeHooks) {
     this.loader = loader;
     this.sema = sema;
     this.interner = interner;
     this.sink = sink;
     this.sourceManager = sourceManager;
-    this.ops = ops;
     this.bodies = bodies;
     this.consts = consts;
     this.calls = calls;
@@ -76,7 +73,7 @@ public f<bool> BodyVisitor.hasSoftErrors() {
 
 public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.bodies,
         this.consts, this.calls);
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
@@ -98,7 +95,7 @@ public f<bool> BodyVisitor.checkInstanceNow(FunctionInstanceId instance) {
     }
     const ModuleId module = this.sema.decls.get(decl).module;
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.bodies,
         this.consts, this.calls);
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
@@ -124,7 +121,7 @@ public p BodyVisitor.prepareDefaults(TypeId aggregate) {
     }
     const ModuleId module = this.sema.decls.get(decl).module;
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.bodies,
         this.consts, this.calls);
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
@@ -165,7 +162,7 @@ public f<const AstStore*> BodyVisitor.getStore(ModuleId module) {
  */
 public f<SirBodyId> BodyVisitor.checkConstantExpression(ModuleId module, NodeId node, QualType& valueType) {
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.bodies,
         this.consts, this.calls);
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
@@ -181,7 +178,7 @@ public f<SirBodyId> BodyVisitor.checkConstantExpression(ModuleId module, NodeId 
 public f<SirBodyId> BodyVisitor.checkGlobalInitializer(DeclId global) {
     const ModuleId module = this.sema.decls.get(global).module;
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.bodies,
         this.consts, this.calls);
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;

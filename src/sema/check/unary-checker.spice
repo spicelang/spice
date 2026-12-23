@@ -138,7 +138,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
         this.ctx.markUnsupported();
         return this.unresolved();
     }
-    const CastCheck check = checkCast(store, *this.ops.table, this.env, dstType, src.valueType);
+    const CastCheck check = checkCast(store, this.env, dstType, src.valueType);
     const QualType dstNoRef = removeReferenceWrapper(store, dstType);
     const QualType srcNoRef = removeReferenceWrapper(store, src.valueType);
     if check.heapMismatch {

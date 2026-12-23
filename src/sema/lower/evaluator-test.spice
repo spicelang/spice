@@ -74,7 +74,6 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
     TestLayout layout;
     EvalEnv env;
     env.types = &run.sema.types;
-    env.rules = &run.ops;
     env.consts = &run.consts;
     env.functions = &run.sema.instances.functions;
     env.structs = &run.sema.instances.structs;

@@ -28,7 +28,6 @@ type OpsRun struct {
     Interner interner
     NameDisambiguator names
     TypePrinter printer
-    OpRuleTable table
 }
 
 p OpsRun.ctor() {
@@ -52,7 +51,7 @@ f<QualType> OpsRun.ptrTo(const QualType& element) {
 }
 
 f<OpRuleId> OpsRun.find(OpKind op, const QualType& lhs, const QualType& rhs) {
-    return lookupOpRule(this.store, this.table, op, lhs, rhs);
+    return lookupOpRule(this.store, op, lhs, rhs);
 }
 
 f<bool> OpsRun.has(OpKind op, const QualType& lhs, const QualType& rhs) {
@@ -62,13 +61,13 @@ f<bool> OpsRun.has(OpKind op, const QualType& lhs, const QualType& rhs) {
 f<const OpRule&> OpsRun.rule(OpKind op, const QualType& lhs, const QualType& rhs) {
     const OpRuleId id = this.find(op, lhs, rhs);
     assert id != noOpRuleId();
-    return this.table.get(id);
+    return getOpRule(id);
 }
 
 f<QualType> OpsRun.result(OpKind op, const QualType& lhs, const QualType& rhs) {
     const OpRuleId id = this.find(op, lhs, rhs);
     assert id != noOpRuleId();
-    return computeOpResult(this.store, this.table, id, lhs, rhs);
+    return computeOpResult(this.store, id, lhs, rhs);
 }
 
 f<bool> isKindOf(const OpsRun& run, const QualType& qt, TypeKind kind) {
@@ -299,37 +298,37 @@ f<bool> testCastRules() {
     const QualType intPtr = run.ptrTo(run.t(TypeKind::INT));
     const QualType stringType = run.t(TypeKind::STRING);
     // The identity ignores the qualifiers, so `cast<unsigned int>(int)` is the lhs
-    const CastCheck identity = checkCast(run.store, run.table, nil<IRelationsEnv*>, run.unsignedOf(TypeKind::INT), run.t(TypeKind::INT));
+    const CastCheck identity = checkCast(run.store, nil<IRelationsEnv*>, run.unsignedOf(TypeKind::INT), run.t(TypeKind::INT));
     assert identity.verdict == CastVerdict::OK && !identity.heapMismatch && identity.result.quals.isUnsigned();
     // The primitives of the table
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::DOUBLE), run.t(TypeKind::INT)).verdict == CastVerdict::OK;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::INT), run.t(TypeKind::BOOL)).verdict == CastVerdict::OK;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::BOOL), run.t(TypeKind::INT)).verdict == CastVerdict::REJECTED;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::INT), run.t(TypeKind::STRING)).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::DOUBLE), run.t(TypeKind::INT)).verdict == CastVerdict::OK;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::INT), run.t(TypeKind::BOOL)).verdict == CastVerdict::OK;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::BOOL), run.t(TypeKind::INT)).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::INT), run.t(TypeKind::STRING)).verdict == CastVerdict::REJECTED;
     // A string and a pointer to char are safe, another pointer is unsafe
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, charPtr, stringType).verdict == CastVerdict::OK;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, stringType, charPtr).verdict == CastVerdict::OK;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, stringType).verdict == CastVerdict::NEEDS_UNSAFE;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, charPtr).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, nil<IRelationsEnv*>, charPtr, stringType).verdict == CastVerdict::OK;
+    assert checkCast(run.store, nil<IRelationsEnv*>, stringType, charPtr).verdict == CastVerdict::OK;
+    assert checkCast(run.store, nil<IRelationsEnv*>, intPtr, stringType).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, nil<IRelationsEnv*>, intPtr, charPtr).verdict == CastVerdict::NEEDS_UNSAFE;
     // A string and a char array are safe, in both directions
     DerivationError error;
     const QualType charArray = toArr(run.store, run.t(TypeKind::CHAR), 4ul, false, error);
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, charArray, stringType).verdict == CastVerdict::OK;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, stringType, charArray).verdict == CastVerdict::OK;
+    assert checkCast(run.store, nil<IRelationsEnv*>, charArray, stringType).verdict == CastVerdict::OK;
+    assert checkCast(run.store, nil<IRelationsEnv*>, stringType, charArray).verdict == CastVerdict::OK;
     const QualType intArray = toArr(run.store, run.t(TypeKind::INT), 4ul, false, error);
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intArray, stringType).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, nil<IRelationsEnv*>, intArray, stringType).verdict == CastVerdict::REJECTED;
     // A pointer and a long are unsafe, only a long: an int cannot be a pointer
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::LONG), intPtr).verdict == CastVerdict::NEEDS_UNSAFE;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::LONG)).verdict == CastVerdict::NEEDS_UNSAFE;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::LONG), stringType).verdict == CastVerdict::NEEDS_UNSAFE;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::INT), intPtr).verdict == CastVerdict::REJECTED;
-    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::INT)).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::LONG), intPtr).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::LONG)).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::LONG), stringType).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::INT), intPtr).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::INT)).verdict == CastVerdict::REJECTED;
     // A heap qualifier that changes is reported, whatever the verdict is
     QualType heapIntPtr = intPtr;
     heapIntPtr.quals.set(QUAL_HEAP, true);
-    const CastCheck heapCast = checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, heapIntPtr);
+    const CastCheck heapCast = checkCast(run.store, nil<IRelationsEnv*>, intPtr, heapIntPtr);
     assert heapCast.verdict == CastVerdict::OK && heapCast.heapMismatch;
-    const CastCheck rejected = checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::BOOL), heapIntPtr);
+    const CastCheck rejected = checkCast(run.store, nil<IRelationsEnv*>, run.t(TypeKind::BOOL), heapIntPtr);
     assert rejected.verdict == CastVerdict::REJECTED && rejected.heapMismatch;
     return true;
 }

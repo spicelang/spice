@@ -271,7 +271,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     if options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances || options.dump.dumpSir {
         // None of them is there, so they run behind the front end
         IDiagnosticSink* dumpSink = &this.context.engine;
-        if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader, &pipelineHooks.bodies, &pipelineHooks.consts, &pipelineHooks.ops) {
+        if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader, &pipelineHooks.bodies, &pipelineHooks.consts) {
             return this.failWithStop();
         }
         if options.dump.abortAfterDump {
@@ -282,7 +282,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     // The evaluation replaces the back end
     if !options.dump.evalFunction.isEmpty() {
         this.context.progress.clear(); // The result prints to the console
-        if !runComptimeEval(options.dump.evalFunction, this.context.sema, this.context.interner, pipelineHooks.bodies, pipelineHooks.consts, pipelineHooks.ops,
+        if !runComptimeEval(options.dump.evalFunction, this.context.sema, this.context.interner, pipelineHooks.bodies, pipelineHooks.consts,
             pipelineHooks.getTargetLayout()) {
             return EXIT_CODE_ERROR;
         }
@@ -318,7 +318,6 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         inputs.graph = &loader.graph;
         inputs.bodies = &pipelineHooks.bodies;
         inputs.consts = &pipelineHooks.consts;
-        inputs.ops = &pipelineHooks.ops;
         inputs.rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
         inputs.clock = this.context.clock;
         inputs.progress = &this.context.progress;

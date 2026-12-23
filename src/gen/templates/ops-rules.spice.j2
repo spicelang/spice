@@ -1,26 +1,50 @@
 {% include "_file-start.j2" %}
-/**
- * The rule table: every row of `ops.def` in its order, so the index of a row is its `OpRuleId`. Build it once per compilation
- */
-public type OpRuleTable struct {
-    Vector<OpRule> rules
+// The rule table: every row of `ops.def` in its order, so the index of a row is its `OpRuleId`. It is part of the read-only data of the compiler
+const int RULE_COUNT = {{ total }};
+const OpRule[RULE_COUNT] OP_RULES = [
+{% for op in ops %}
+    // {{ op.name }}
+{% set last_op = loop.last %}
+{% for r in op.rules %}
+    OpRule(OpKind::{{ r.op }}, TypeKind::{{ r.lhs }}, TypeKind::{{ r.rhs }}, ResultSel::{{ r.result_sel }}, TypeKind::{{ r.result_kind }}, {{ r.flags }}, LoweringKind::{{ r.lowering }}, OperandPrep::{{ r.prep }}){{ "" if last_op and loop.last else "," }}
+{% endfor %}
+{% endfor %}
+];
+
+// The index of the row for an operator and the kinds of its operands. It is computed from the rows at compile time
+const int OP_KIND_COUNT = OpKind::{{ ops[-1].name }} + 1;
+const int SLOT_COUNT = OP_KIND_COUNT * TYPE_KIND_COUNT * TYPE_KIND_COUNT;
+const short NO_RULE = -1s;
+const short[SLOT_COUNT] RULE_INDEX = buildRuleIndex();
+
+inline f<int> getRuleSlot(OpKind op, TypeKind lhs, TypeKind rhs) {
+    return (op * TYPE_KIND_COUNT + lhs) * TYPE_KIND_COUNT + rhs;
 }
 
-public p OpRuleTable.ctor() {
-    this.rules.reserve({{ total }}ul);
-{% for op in ops %}
-    add{{ op.camel }}Rules(this.rules);
-{% endfor %}
+f<short[SLOT_COUNT]> buildRuleIndex() {
+    short[SLOT_COUNT] index;
+    for int slot = 0; slot < SLOT_COUNT; slot++ {
+        index[slot] = NO_RULE;
+    }
+    for int i = 0; i < RULE_COUNT; i++ {
+        const OpRule& rule = OP_RULES[i];
+        index[getRuleSlot(rule.op, rule.lhs, rule.rhs)] = cast<short>(i);
+    }
+    return index;
 }
 
 #[testOnly]
-public const f<unsigned long> OpRuleTable.getCount() {
-    return this.rules.getSize();
+public f<unsigned int> getOpRuleCount() {
+    return cast<unsigned int>(RULE_COUNT);
 }
 
-public const f<OpRule&> OpRuleTable.get(OpRuleId id) {
-    assert id.index < this.rules.getSize();
-    return this.rules.get(id.index);
+/**
+ * @param id The id of a row
+ * @return The row
+ */
+public f<const OpRule&> getOpRule(OpRuleId id) {
+    assert id.index < cast<unsigned int>(RULE_COUNT);
+    return OP_RULES[id.index];
 }
 
 /**
@@ -29,15 +53,7 @@ public const f<OpRule&> OpRuleTable.get(OpRuleId id) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The id of the row for the operator and the kinds, or `noOpRuleId()`. The flags of the row (RHS_UNSIGNED, POINTS_TO_CHAR) are not checked
  */
-public const f<OpRuleId> OpRuleTable.find(OpKind op, TypeKind lhs, TypeKind rhs) {
-    unsigned int index = UINT_MAX_VALUE;
-    switch op {
-{% for op in ops %}
-        case OpKind::{{ op.name }}: { index = find{{ op.camel }}Rule(lhs, rhs); }
-{% endfor %}
-    }
-    if index == UINT_MAX_VALUE {
-        return noOpRuleId();
-    }
-    return Id<OpRuleTag>(index);
+public f<OpRuleId> findOpRule(OpKind op, TypeKind lhs, TypeKind rhs) {
+    const short index = RULE_INDEX[getRuleSlot(op, lhs, rhs)];
+    return index == NO_RULE ? noOpRuleId() : Id<OpRuleTag>(cast<unsigned int>(index));
 }

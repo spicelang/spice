@@ -13,7 +13,6 @@ import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
-import "@/sema/model/ops-rules";
 import "@/sema/model/temps";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-children";
@@ -74,7 +73,6 @@ public type FnEmitContext struct {
     public const ConstPool* consts
     public const TypeStore* store
     public const Interner* interner
-    public const OpRuleTable* ops // The rows of the operators, which the SIR refers to by id
     public const SourceManager* sources // Line and column of the spans, for the names of the blocks
     public const ModelView* model // The declarations, the instances and the names of the functions
     public llvm::Function fct
@@ -107,13 +105,12 @@ public type FnEmitContext struct {
 }
 
 public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstPool* consts, const TypeStore* store, const Interner* interner,
-    const OpRuleTable* ops, const SourceManager* sources, const ModelView* model) {
+    const SourceManager* sources, const ModelView* model) {
     this.unit = unit;
     this.body = body;
     this.consts = consts;
     this.store = store;
     this.interner = interner;
-    this.ops = ops;
     this.sources = sources;
     this.model = model;
     this.resultLocal = noLocalId();

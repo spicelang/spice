@@ -58,18 +58,16 @@ public type SirDumper struct : ISirNames {
     Interner* interner
     const SirBodyTable* bodies
     const ConstPool* consts // The constants of the bodies, the dump writes their values. Without it, it writes their ids
-    const OpRuleTable* ops // The rules of the operators, the dump writes their operators. Without it, it writes their ids
     TypePrinter printer
     Vector<SirBodyId> lambdas // The bodies of the lambdas that the node tree met, in the order of the nodes
     Vector<String> localNames // The names of the locals of the body that is dumped, by `LocalId`
 }
 
-public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops) {
+public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies, const ConstPool* consts) {
     this.sema = sema;
     this.interner = interner;
     this.bodies = bodies;
     this.consts = consts;
-    this.ops = ops;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
 }
 
@@ -214,10 +212,7 @@ public f<String> SirDumper.getDeclName(DeclId id) {
 }
 
 public f<String> SirDumper.getOpRuleName(OpRuleId id) {
-    if this.ops == nil<const OpRuleTable*> {
-        return String("#") + toString(cast<long>(id.index));
-    }
-    const OpRule& rule = this.ops.get(id);
+    const OpRule& rule = getOpRule(id);
     return String(getOpKindName(rule.op)) + "/" + getLoweringKindName(rule.lowering);
 }
 

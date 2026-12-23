@@ -36,7 +36,6 @@ import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/model/ops-enums";
-import "@/sema/model/ops-rules";
 import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/scope-records";
@@ -89,7 +88,6 @@ public type ExprChecker struct : IExprChecker {
  * @param interner The interner of the symbols
  * @param printer Writes the types of the diagnostics
  * @param module The module of the body
- * @param table The rule table of the operators
  * @param env The questions about declarations that the type relations ask
  * @param matcher The overload resolution of the calls
  * @param builtins The names of the builtin functions
@@ -98,12 +96,12 @@ public type ExprChecker struct : IExprChecker {
  * @param graph The imports of the modules, for the visibility of fields and methods. Nil if there is no loader
  */
 public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
-    ModuleId module, const OpRuleTable* table, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime,
+    ModuleId module, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime,
     const BuiltinOptions* options, ModuleGraph* graph) {
     this.ctx = ctx;
     this.resolver = resolver;
     this.needs = RuntimeNeeds(resolver, options);
-    this.ops = OpChecker(ctx, printer, table, sema, interner);
+    this.ops = OpChecker(ctx, printer, sema, interner);
     this.structs = StructAssign(ctx, sema, printer, interner, module, graph, env);
     this.structs.testBuild = options.testBuild;
     this.overloads = OpOverloads(ctx, sema, matcher, printer, interner, graph, module, &this.structs.queries, &this.structs);

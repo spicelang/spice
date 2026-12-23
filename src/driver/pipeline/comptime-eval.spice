@@ -18,7 +18,6 @@ import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
-import "@/sema/model/ops-rules";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -49,7 +48,7 @@ public p CheckedBodiesHost.prepareImplicitMember(TypeId _structType, bool _isCop
  * @param name The name of the function
  * @return Whether there is a result
  */
-public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& interner, SirBodyTable& bodies, ConstPool& consts, OpRuleTable& ops,
+public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& interner, SirBodyTable& bodies, ConstPool& consts,
     ITargetLayout* layout) {
     FunctionInstanceId instance = noFunctionInstanceId();
     unsigned long matches = 0ul;
@@ -83,7 +82,7 @@ public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& 
     ModelEnv model = ModelEnv(&sema.types, &sema.decls, &sema.instances);
     IAggregateShapes* shapes = &model;
     ICalleeBodies* calleesPtr = &callees;
-    const EvalEnv env = makeEvalEnv(sema, consts, ops, layout, shapes, calleesPtr);
+    const EvalEnv env = makeEvalEnv(sema, consts, layout, shapes, calleesPtr);
     Evaluator evaluator = Evaluator(env, EvalLimits());
     ConstValue value;
     const EvalStatus status = evaluator.evaluateCall(instance, Vector<ConstValue>(), value);
@@ -101,7 +100,7 @@ public f<bool> runComptimeEval(const String& name, SemaContext& sema, Interner& 
  *
  * @return Whether all of them hold
  */
-public f<bool> checkStaticAsserts(SemaContext& sema, Interner& interner, SirBodyTable& bodies, ConstPool& consts, OpRuleTable& ops, ITargetLayout* layout,
+public f<bool> checkStaticAsserts(SemaContext& sema, Interner& interner, SirBodyTable& bodies, ConstPool& consts, ITargetLayout* layout,
     IDiagnosticSink* sink, const SourceManager& sourceManager) {
     bool ok = true;
     for unsigned long b = 0ul; b < bodies.getCount(); b++ {
@@ -121,7 +120,7 @@ public f<bool> checkStaticAsserts(SemaContext& sema, Interner& interner, SirBody
             ModelEnv model = ModelEnv(&sema.types, &sema.decls, &sema.instances);
             IAggregateShapes* shapes = &model;
             ICalleeBodies* calleesPtr = &callees;
-            const EvalEnv env = makeEvalEnv(sema, consts, ops, layout, shapes, calleesPtr);
+            const EvalEnv env = makeEvalEnv(sema, consts, layout, shapes, calleesPtr);
             Evaluator evaluator = Evaluator(env, EvalLimits());
             const SirId block = body.store.getStaticAssert(node).block;
             const EvalStatus status = evaluator.evaluateStaticAssert(body, block);
@@ -181,10 +180,9 @@ f<String> formatCallChain(SemaContext& sema, Interner& interner, const String& f
     return message;
 }
 
-public f<EvalEnv> makeEvalEnv(SemaContext& sema, ConstPool& consts, OpRuleTable& ops, ITargetLayout* layout, IAggregateShapes* shapes, ICalleeBodies* callees) {
+public f<EvalEnv> makeEvalEnv(SemaContext& sema, ConstPool& consts, ITargetLayout* layout, IAggregateShapes* shapes, ICalleeBodies* callees) {
     EvalEnv env;
     env.types = &sema.types;
-    env.rules = &ops;
     env.consts = &consts;
     env.functions = &sema.instances.functions;
     env.structs = &sema.instances.structs;

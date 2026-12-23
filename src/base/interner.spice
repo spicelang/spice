@@ -15,7 +15,7 @@ import "@/base/memory";
 ext f<int> strcmp(string, string);
 
 // Size of a block of string storage. A longer string gets a block of its own
-public const unsigned long STRING_BLOCK_SIZE = 65536l;
+public const unsigned long STRING_BLOCK_SIZE = 64ul * 1024ul;
 // Slots of the table at the start. A power of two
 const unsigned long INITIAL_SLOT_COUNT = 64l;
 

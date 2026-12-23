@@ -19,7 +19,6 @@ import "@/sema/check/stmt-checker";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/const-pool";
-import "@/sema/model/ops-rules";
 import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
@@ -53,7 +52,6 @@ public type LambdaFactory struct : ILambdaBodies {
     ModuleId module
     FileId file
     IDiagnosticSink* sink
-    const OpRuleTable* ops
     IRelationsEnv* env
     FunctionMatcher* matcher
     const BuiltinTable* builtins
@@ -66,7 +64,7 @@ public type LambdaFactory struct : ILambdaBodies {
 }
 
 public p LambdaFactory.ctor(const AstStore* ast, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
-    ModuleId module, FileId file, IDiagnosticSink* sink, const OpRuleTable* ops, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins,
+    ModuleId module, FileId file, IDiagnosticSink* sink, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins,
     const RuntimeCatalog* runtime, const BuiltinOptions* options, ModuleGraph* graph, ICallTargets* targets, ConstPool* consts, SirBodyTable* bodies) {
     this.ast = ast;
     this.sema = sema;
@@ -77,7 +75,6 @@ public p LambdaFactory.ctor(const AstStore* ast, SemaContext* sema, TypeResolver
     this.module = module;
     this.file = file;
     this.sink = sink;
-    this.ops = ops;
     this.env = env;
     this.matcher = matcher;
     this.builtins = builtins;
@@ -97,7 +94,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     ctx.isStdFile = parent.isStdFile;
     ctx.hasTypeMapping = parent.hasTypeMapping;
     ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes
-    ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.ops, this.env, this.matcher,
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.env, this.matcher,
         this.builtins, this.runtime, this.options, this.graph);
     ILambdaBodies* self = this;
     exprs.lambdas = self;
