@@ -221,6 +221,35 @@ f<bool> testGetLinkerFlagCommandArgs() {
     const Vector<String> otherArgs = getLinkerFlagCommandArgs(otherTokens, true);
     assert otherArgs.getSize() == 1l;
     assert otherArgs.get(0l) == "--libs";
+
+    // No log file
+    const Vector<String> logArgs = getLinkerFlagCommandArgs(splitAtWhitespace(String("pkg-config --log-file=/tmp/x --libs")), false);
+    assert logArgs.getSize() == 1l && logArgs.get(0l) == "--libs";
+    return true;
+}
+
+f<bool> isForbidden(const string flags) {
+    String forbidden;
+    return findForbiddenLinkerFlag(splitAtWhitespace(String(flags)), forbidden);
+}
+
+#[test]
+f<bool> testFindForbiddenLinkerFlag() {
+    // What the std, the packages and pkg-config use
+    assert !isForbidden("-lm -l:libjitterentropy.a -L/usr/lib -I/usr/include -isystem /usr/include/krb5 -DCURL_STATICLIB -pthread");
+    assert !isForbidden("-std=c++17 -framework Cocoa /opt/lib/libclang_rt.builtins-aarch64.a libfoo.so.3 ws2_32.lib -l m");
+    assert !isForbidden("-Wl,--start-group -Wl,--end-group -Wl,-rpath,/opt/lib -Wl,-z,now,--export-dynamic");
+    assert !isForbidden("");
+
+    // What would run code at build time, or is unknown
+    foreach const string flags : ["-fuse-ld=/tmp/ld", "-B/tmp", "-B /tmp", "-specs=x", "-wrapper sh", "-fplugin=x.so", "-Xlinker -plugin",
+        "-Wl,-plugin,x.so", "-Wl,-rpath,-plugin=x.so", "-Wl,@file", "-Wl,", "@file", "-L @file", "-framework", "-I -fplugin=x.so", "-l", "main.c",
+        "-mllvm"] {
+        assert isForbidden(flags);
+    }
+
+    String forbidden;
+    assert findForbiddenLinkerFlag(splitAtWhitespace(String("-lm -fuse-ld=x")), forbidden) && forbidden == "-fuse-ld=x";
     return true;
 }
 

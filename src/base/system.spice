@@ -8,6 +8,7 @@ import "std/os/env";
 import "std/os/os";
 import "std/os/process";
 import "std/text/analysis";
+import "std/text/string-ext";
 import "std/text/stringstream";
 
 // Only what needs std and nothing of the compiler is ported here. The rest moves to the layer that owns the type it needs:
@@ -251,6 +252,84 @@ public f<bool> isAllowedLinkerFlagCommand(const String& flag, String& program) {
 }
 
 /**
+ * Find a flag that a source file, also one of a package, may not pass to the linker invoker. Only flags that select libraries,
+ * search paths, macros and the like are allowed. Others, e.g. '-fuse-ld', '-B', '-specs', '-wrapper', '-Wl,-plugin' or '@file',
+ * would let the source file run arbitrary code at build time
+ *
+ * @param flags Expanded flags of one linker flag attribute
+ * @param forbidden Receives the first flag that is not allowed
+ * @return Whether there is such a flag
+ */
+public f<bool> findForbiddenLinkerFlag(const Vector<String>& flags, String& forbidden) {
+    for unsigned long i = 0ul; i < flags.getSize(); i++ {
+        const String& flag = flags.get(i);
+        // Options, whose operand may also be the next argument
+        if flag == "-l" || flag == "-L" || flag == "-I" || flag == "-D" || flag == "-U" || flag == "-F" || flag == "-isystem" || flag == "-iquote" ||
+            flag == "-idirafter" || flag == "-framework" || flag == "-weak_framework" {
+            if i + 1ul < flags.getSize() && isLinkerFlagOperand(flags.get(i + 1ul)) {
+                i++;
+                continue;
+            }
+        } else if isAllowedSingleLinkerFlag(flag) {
+            continue;
+        }
+        forbidden = flag;
+        return true;
+    }
+    return false;
+}
+
+// An operand must not look like an option or a response file
+f<bool> isLinkerFlagOperand(const String& operand) {
+    return !operand.isEmpty() && operand[0l] != '-' && operand[0l] != '@';
+}
+
+// A flag that is complete on its own
+f<bool> isAllowedSingleLinkerFlag(const String& flag) {
+    if isLinkerFlagOperand(flag) {
+        // A library or object file
+        return flag.endsWith(".a") || flag.endsWith(".so") || flag.find(".so.") >= 0l || flag.endsWith(".dylib") || flag.endsWith(".tbd") ||
+            flag.endsWith(".lib") || flag.endsWith(".o") || flag.endsWith(".obj");
+    }
+    foreach const string prefix : ["-l", "-L", "-I", "-D", "-U", "-F", "-std=", "-stdlib=", "-march=", "-mcpu=", "-mtune=", "-msse", "-mavx"] {
+        if flag.startsWith(prefix) && flag != prefix {
+            return true;
+        }
+    }
+    foreach const string allowed : ["-pthread", "-mthreads", "-mwindows", "-mconsole", "-municode", "-fopenmp", "-fPIC", "-fpic", "-fexceptions",
+        "-fno-exceptions", "-fno-rtti", "-rdynamic"] {
+        if flag == allowed {
+            return true;
+        }
+    }
+    return flag.startsWith("-Wl,") && isAllowedLinkerOptions(flag.getSubstring(4l));
+}
+
+// The comma separated options behind '-Wl,'
+f<bool> isAllowedLinkerOptions(const String& options) {
+    const Vector<String> parts = split(options, ',');
+    for unsigned long i = 0ul; i < parts.getSize(); i++ {
+        const String& part = parts.get(i);
+        if part == "-rpath" || part == "-rpath-link" || part == "-framework" {
+            if i + 1ul >= parts.getSize() || !isLinkerFlagOperand(parts.get(i + 1ul)) {
+                return false;
+            }
+            i++;
+        } else if part == "-z" {
+            if i + 1ul >= parts.getSize() || (parts.get(i + 1ul) != "relro" && parts.get(i + 1ul) != "now" && parts.get(i + 1ul) != "noexecstack") {
+                return false;
+            }
+            i++;
+        } else if !part.startsWith("-rpath=") && part != "--start-group" && part != "--end-group" && part != "--as-needed" && part != "--no-as-needed" &&
+            part != "--whole-archive" && part != "--no-whole-archive" && part != "--export-dynamic" && part != "--enable-new-dtags" &&
+            part != "-Bstatic" && part != "-Bdynamic" {
+            return false;
+        }
+    }
+    return !parts.isEmpty();
+}
+
+/**
  * Check whether a linker flag may run the given program in a command substitution. Only the plain names of pkg-config
  * and pkgconf are allowed, no paths, so the program cannot come from the sources themselves.
  *
@@ -275,7 +354,10 @@ public f<Vector<String>> getLinkerFlagCommandArgs(const Vector<String>& tokens, 
         cmdArgs.pushBack(String("--static"));
     }
     for unsigned long k = 1l; k < tokens.getSize(); k++ {
-        cmdArgs.pushBack(tokens.get(k));
+        // pkg-config would write its log to any path, that a source file names, so this option is dropped
+        if !tokens.get(k).startsWith("--log") {
+            cmdArgs.pushBack(tokens.get(k));
+        }
     }
     return cmdArgs;
 }

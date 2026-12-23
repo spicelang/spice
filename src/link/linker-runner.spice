@@ -139,6 +139,12 @@ f<bool> LinkerRunner.expandLinkerFlags(Vector<String>& expandedFlags, LinkFailur
             this.expandedLinkerFlags.upsert(linkerFlag, expanded.unwrap());
         }
         const Vector<String>& flags = this.expandedLinkerFlags.get(linkerFlag);
+        // Checked after the expansion, so that a variable or pkg-config cannot bring in what a source file may not write itself
+        String forbiddenFlag;
+        if this.request.isSourceLinkerFlag(linkerFlag) && findForbiddenLinkerFlag(flags, forbiddenFlag) {
+            failure.setLinkerError(LinkerErrorType::LINKER_ERROR, "A source file is not allowed to pass the linker flag '" + forbiddenFlag + "'");
+            return false;
+        }
         foreach const String& flag : flags {
             expandedFlags.pushBack(flag);
         }

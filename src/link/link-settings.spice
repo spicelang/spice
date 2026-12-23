@@ -88,6 +88,7 @@ public type LinkRequest struct {
     public Vector<FilePath> emittedObjectFiles // The object files that the compiler emitted itself. Only these are intermediary
     public Vector<FilePath> createdDirectories // The directories below the output dir that the compiler made for the emitted object files. The cleanup removes them if they are empty
     public Vector<String> linkerFlags
+    public Vector<String> sourceLinkerFlags // The linker flags that source files asked for. Those are restricted, see findForbiddenLinkerFlag
     public bool linkLibMath = false // The code uses a function of libm, e.g. fmod
 }
 
@@ -152,6 +153,29 @@ public p LinkRequest.addLinkerFlag(const String& linkerFlag) {
         }
     }
     this.linkerFlags.pushBack(linkerFlag);
+}
+
+/**
+ * Add a linker flag that a source file asked for
+ *
+ * @param linkerFlag Linker flag
+ */
+public p LinkRequest.addSourceLinkerFlag(const String& linkerFlag) {
+    this.sourceLinkerFlags.pushBack(linkerFlag);
+    this.addLinkerFlag(linkerFlag);
+}
+
+/**
+ * @param linkerFlag Linker flag
+ * @return Whether a source file asked for the flag
+ */
+public f<bool> LinkRequest.isSourceLinkerFlag(const String& linkerFlag) {
+    foreach const String& sourceFlag : this.sourceLinkerFlags {
+        if sourceFlag == linkerFlag {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
