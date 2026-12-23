@@ -1,0 +1,145 @@
+import "std/data/vector";
+
+// The active field of a union in a computed value can hold addresses: strings, pointers and functions
+type Named struct {
+    byte id
+    string name
+    int[2] range
+}
+
+type Value union {
+    int number
+    double real
+    string text
+    const int* items
+    f<int>(int) apply
+    Named named
+    string[2] pair
+}
+
+type Entry struct {
+    byte kind
+    Value value
+    short tail
+}
+
+type Table struct {
+    Vector<Entry> entries
+    Value last
+}
+
+f<int> twice(int x) {
+    return x * 2;
+}
+
+f<const int*> makeItems() {
+    unsafe {
+        int* items = cast<int*>(sAllocUnsafe(8l));
+        items[0] = 21;
+        items[1] = 22;
+        return cast<const int*>(items);
+    }
+}
+
+f<Entry> makeEntry(int kind) {
+    Entry entry;
+    entry.kind = cast<byte>(kind);
+    entry.tail = cast<short>(100 + kind);
+    switch kind {
+        case 0: { entry.value.number = -7; }
+        case 1: { entry.value.real = 2.5; }
+        case 2: { entry.value.text = "text"; }
+        case 3: { entry.value.items = makeItems(); }
+        case 4: { entry.value.apply = twice; }
+        case 5: { entry.value.named = Named{cast<byte>(9), "named", [3, 4]}; }
+        case 6: { entry.value.pair = ["first", "second"]; }
+        default: {
+            Value unset; // No field is active
+            entry.value = unset;
+        }
+    }
+    return entry;
+}
+
+f<Entry[8]> makeEntries() {
+    Entry[8] entries;
+    for int i = 0; i < 8; i++ {
+        entries[i] = makeEntry(i);
+    }
+    return entries;
+}
+
+// All items have the same field active
+f<Entry[3]> makeTexts() {
+    Entry[3] entries;
+    for int i = 0; i < 3; i++ {
+        entries[i] = makeEntry(2);
+    }
+    return entries;
+}
+
+f<Table> makeTable() {
+    Table table;
+    for int i = 0; i < 8; i++ {
+        table.entries.pushBack(makeEntry(i));
+    }
+    table.last.text = "last";
+    return table;
+}
+
+const Entry[8] ENTRIES = makeEntries();
+const Entry[3] TEXTS = makeTexts();
+const Table TABLE = makeTable();
+Entry MUTABLE_ENTRY = makeEntry(2);
+
+// Another evaluation reads the unions back
+f<int> sum() {
+    const f<int>(int) apply = ENTRIES[4].value.apply;
+    int total = apply(10) + ENTRIES[5].value.named.range[1];
+    unsafe {
+        total += ENTRIES[3].value.items[1];
+    }
+    if ENTRIES[6].value.pair[1] == "second" {
+        total += 1000;
+    }
+    return total;
+}
+
+const int SUM = sum();
+
+p print(const Entry& entry) {
+    printf("%d %d: ", cast<int>(entry.kind), cast<int>(entry.tail));
+    switch cast<int>(entry.kind) {
+        case 0: { printf("%d\n", entry.value.number); }
+        case 1: { printf("%.1f\n", entry.value.real); }
+        case 2: { printf("%s\n", entry.value.text); }
+        case 3: {
+            unsafe {
+                printf("%d %d\n", entry.value.items[0], entry.value.items[1]);
+            }
+        }
+        case 4: {
+            const f<int>(int) apply = entry.value.apply;
+            printf("%d\n", apply(21));
+        }
+        case 5: { printf("%d %s %d %d\n", cast<int>(entry.value.named.id), entry.value.named.name, entry.value.named.range[0], entry.value.named.range[1]); }
+        case 6: { printf("%s %s\n", entry.value.pair[0], entry.value.pair[1]); }
+        default: { printf("unset\n"); }
+    }
+}
+
+f<int> main() {
+    for int i = 0; i < 8; i++ {
+        print(ENTRIES[i]);
+    }
+    print(TEXTS[2]);
+    for unsigned long i = 0ul; i < TABLE.entries.getSize(); i++ {
+        print(TABLE.entries.get(i));
+    }
+    printf("%s\n", TABLE.last.text);
+    print(MUTABLE_ENTRY);
+    MUTABLE_ENTRY.kind = cast<byte>(0);
+    MUTABLE_ENTRY.value.number = 5;
+    print(MUTABLE_ENTRY);
+    printf("%d\n", SUM);
+}

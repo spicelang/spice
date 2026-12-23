@@ -83,9 +83,15 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         name = promotedName.getRaw();
     }
     // The type of the entry decides, because the data type of the declaration might be dyn
-    const llvm::Type varType = this.unit.types.lower(globalType.id);
+    const llvm::Type loweredType = this.unit.types.lower(globalType.id);
+    llvm::Type varType = loweredType;
+    if this.shard == 0u && this.resolved.hasGlobalInit(decl) && this.holdsUnion(globalType) {
+        const GlobalInit& init = this.resolved.getGlobalInit(decl);
+        varType = this.getImageType(globalType, init.image, init.blobs.getSize());
+    }
     const llvm::Value varAddress = this.unit.module.getOrInsertGlobal(name, varType);
     llvm::Value var = this.unit.module.getNamedGlobal(name);
+    this.keepAlignment(var, loweredType);
     // A method without `const` can modify a `const` struct, which is only warned about (issue #1827): such a value stays writable
     var.setConstant(globalType.quals.isConst() && !this.isModifiedByMethods(globalType));
     const bool isExternal = globalType.quals.isPublic() || sharded;
@@ -170,24 +176,109 @@ f<Vector<llvm::Value>> GlobalEmitter.emitBlobs(string name, const Vector<ImageBl
     for unsigned long i = 0ul; i < blobs.getSize(); i++ {
         const ImageBlob& blob = blobs.get(i);
         const String blobName = String(name) + ".blob" + toString(cast<long>(i));
-        const llvm::Type blobType = llvm::getArrayType(this.unit.types.lower(blob.itemType.id), blob.count);
+        const llvm::Type loweredType = llvm::getArrayType(this.unit.types.lower(blob.itemType.id), blob.count);
+        const llvm::Type blobType = this.holdsUnion(blob.itemType) ? this.getBlobType(blob, blobs.getSize()) : loweredType;
         addresses.pushBack(this.unit.module.getOrInsertGlobal(blobName.getRaw(), blobType));
         llvm::Value variable = this.unit.module.getNamedGlobal(blobName.getRaw());
+        this.keepAlignment(variable, loweredType);
         variable.setConstant(true);
         variable.setLinkage(llvm::LLVMLinkage::PrivateLinkage);
         variables.pushBack(variable);
     }
     for unsigned long i = 0ul; i < blobs.getSize(); i++ {
-        const ImageBlob& blob = blobs.get(i);
-        Vector<llvm::Value> items;
-        unsigned long next = 0ul;
-        for unsigned long item = 0ul; item < blob.count; item++ {
-            items.pushBack(this.emitImage(blob.itemType, blob.leaves, addresses, next));
-        }
         llvm::Value variable = variables.get(i);
-        variable.setInitializer(llvm::getConstArray(this.unit.types.lower(blob.itemType.id), items));
+        variable.setInitializer(this.emitBlob(blobs.get(i), addresses));
     }
     return addresses;
+}
+
+f<llvm::Value> GlobalEmitter.emitBlob(const ImageBlob& blob, const Vector<llvm::Value>& addresses) {
+    Vector<llvm::Value> items;
+    unsigned long next = 0ul;
+    for unsigned long item = 0ul; item < blob.count; item++ {
+        items.pushBack(this.emitImage(blob.itemType, blob.leaves, addresses, next));
+    }
+    return this.emitItems(this.unit.types.lower(blob.itemType.id), items);
+}
+
+// The type of the constant of an image that holds a union, see `emitStruct`. It does not depend on the addresses of the blobs, which are not known yet
+f<llvm::Type> GlobalEmitter.getImageType(const QualType& valueType, const Vector<ConstValue>& image, unsigned long blobCount) {
+    const Vector<llvm::Value> addresses = Vector<llvm::Value>(blobCount, llvm::getNullValue(llvm::getPtrTy(*this.unit.context)));
+    unsigned long next = 0ul;
+    return this.emitImage(valueType, image, addresses, next).getType();
+}
+
+f<llvm::Type> GlobalEmitter.getBlobType(const ImageBlob& blob, unsigned long blobCount) {
+    const Vector<llvm::Value> addresses = Vector<llvm::Value>(blobCount, llvm::getNullValue(llvm::getPtrTy(*this.unit.context)));
+    return this.emitBlob(blob, addresses).getType();
+}
+
+// A global with another type than the lowered one is packed, so the alignment has to be given
+p GlobalEmitter.keepAlignment(llvm::Value variable, const llvm::Type& loweredType) {
+    if !variable.getValueType().isSameAs(loweredType) {
+        variable.setAlignment(this.unit.module.getABITypeAlign(loweredType));
+    }
+}
+
+// Whether a value of the type holds a union in itself, not behind a pointer
+f<bool> GlobalEmitter.holdsUnion(const QualType& valueType) {
+    const TypeNode& node = this.store.get(valueType.id);
+    if node.kind == TypeKind::ARRAY {
+        return this.holdsUnion(QualType(node.inner, valueType.quals));
+    }
+    StructInstanceId id;
+    if node.kind != TypeKind::STRUCT || !this.model.instances.findStruct(valueType.id, id) {
+        return node.kind == TypeKind::UNION;
+    }
+    const StructInstance& instance = this.model.instances.structs.get(id);
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if this.holdsUnion(instance.fieldTypes.get(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The constant of an array. Items that hold a union can have different types, then it is a struct with the same layout
+f<llvm::Value> GlobalEmitter.emitItems(const llvm::Type& itemType, const Vector<llvm::Value>& items) {
+    if items.isEmpty() {
+        return llvm::getConstArray(itemType, items);
+    }
+    const llvm::Type firstType = items.get(0ul).getType();
+    for unsigned long i = 1ul; i < items.getSize(); i++ {
+        if !items.get(i).getType().isSameAs(firstType) {
+            return llvm::getConstStruct(*this.unit.context, items, true);
+        }
+    }
+    return llvm::getConstArray(firstType, items);
+}
+
+// The constant of a struct or a union. The active field of a union has its own type and not the one of the payload, which is made of bytes and cannot hold an
+// address. Such a constant is a packed struct with explicit padding, which has the layout of the lowered type
+f<llvm::Value> GlobalEmitter.emitStruct(const llvm::Type& structType, const Vector<llvm::Value>& parts) {
+    bool isSameType = true;
+    for unsigned long i = 0ul; i < parts.getSize(); i++ {
+        isSameType = isSameType && parts.get(i).getType().isSameAs(structType.getStructElementType(cast<unsigned int>(i)));
+    }
+    if isSameType {
+        return llvm::getConstNamedStruct(structType, parts);
+    }
+    Vector<llvm::Value> padded;
+    unsigned long end = 0ul;
+    for unsigned long i = 0ul; i < parts.getSize(); i++ {
+        const unsigned long offset = this.unit.module.getStructElementOffset(structType, cast<unsigned int>(i));
+        this.addPadding(padded, offset - end);
+        padded.pushBack(parts.get(i));
+        end = offset + this.unit.module.getTypeAllocSize(parts.get(i).getType());
+    }
+    this.addPadding(padded, this.unit.module.getTypeAllocSize(structType) - end);
+    return llvm::getConstStruct(*this.unit.context, padded, true);
+}
+
+p GlobalEmitter.addPadding(Vector<llvm::Value>& parts, unsigned long size) {
+    if size > 0ul {
+        parts.pushBack(llvm::getNullValue(llvm::getArrayType(llvm::getInt8Ty(*this.unit.context), size)));
+    }
 }
 
 // The constant of an array or a struct, from the scalars of its elements and fields
@@ -199,7 +290,7 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
         for unsigned long i = 0ul; i < node.arraySize; i++ {
             parts.pushBack(this.emitImage(itemType, image, blobs, next));
         }
-        return llvm::getConstArray(this.unit.types.lower(node.inner), parts);
+        return this.emitItems(this.unit.types.lower(node.inner), parts);
     }
     if node.kind == TypeKind::STRUCT {
         StructInstanceId id;
@@ -219,10 +310,10 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
         for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
             parts.pushBack(this.emitImage(instance.fieldTypes.get(i), image, blobs, next));
         }
-        return llvm::getConstNamedStruct(this.unit.types.lower(valueType.id), parts);
+        return this.emitStruct(this.unit.types.lower(valueType.id), parts);
     }
     if node.kind == TypeKind::UNION {
-        return this.emitUnion(valueType, image, next);
+        return this.emitUnion(valueType, image, blobs, next);
     }
     const ConstValue value = image.get(next++);
     if node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE {
@@ -260,21 +351,19 @@ f<llvm::Value> GlobalEmitter.emitFunctionValue(const ConstValue& value) {
     return llvm::getConstNamedStruct(this.unit.types.getFatPtrType(), fields);
 }
 
-// The tag and the bytes of the payload of a union of an image
-f<llvm::Value> GlobalEmitter.emitUnion(const QualType& valueType, const Vector<ConstValue>& image, unsigned long& next) {
+// The constant of a union: the tag and the active field, or zeros if no field is active
+f<llvm::Value> GlobalEmitter.emitUnion(const QualType& valueType, const Vector<ConstValue>& image, const Vector<llvm::Value>& blobs, unsigned long& next) {
     const llvm::Type unionType = this.unit.types.lower(valueType.id);
-    const llvm::Type payloadType = unionType.getStructElementType(2u);
     const unsigned long tag = cast<unsigned long>(image.get(next++).bits);
-    // The image has a byte for each one of the union behind the tag, also for the padding at the end, which the type does not list
-    const unsigned long imageBytes = cast<unsigned long>(image.get(next++).bits);
-    Vector<llvm::Value> bytes;
-    for unsigned long i = 0ul; i < payloadType.getArrayNumElements(); i++ {
-        bytes.pushBack(llvm::getConstInt(llvm::getInt8Ty(*this.unit.context), cast<unsigned long>(image.get(next + i).bits)));
+    if tag == 0ul {
+        return llvm::getNullValue(unionType);
     }
-    next += imageBytes;
-    Vector<llvm::Value> fields;
-    fields.pushBack(llvm::getConstInt(llvm::getInt32Ty(*this.unit.context), tag));
-    fields.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
-    fields.pushBack(llvm::getConstArray(llvm::getInt8Ty(*this.unit.context), bytes));
-    return llvm::getConstNamedStruct(unionType, fields);
+    UnionInstanceId id;
+    const bool found = this.model.instances.findUnion(valueType.id, id);
+    assert found;
+    Vector<llvm::Value> parts;
+    parts.pushBack(llvm::getConstInt(llvm::getInt32Ty(*this.unit.context), tag));
+    parts.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
+    parts.pushBack(this.emitImage(this.model.instances.unions.get(id).fieldTypes.get(tag - 1ul), image, blobs, next));
+    return this.emitStruct(unionType, parts);
 }

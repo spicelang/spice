@@ -22,8 +22,7 @@
 - [x] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [x] Phase 2: Constant contexts for global initializers and `static_assert`
 - [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Arrays, structs, strings, pointers with the
-      memory that they point to, functions and unions of numbers are done. Unions that hold addresses and lambdas are
-      open
+      memory that they point to, functions and unions are done. Lambdas are open
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels). `case` labels and array
       sizes in function bodies are done. Sizes in declarations can use operators and constants, calls in them are open
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
@@ -285,6 +284,11 @@ allocation, with all relocations pointing into `STATIC` or `STRING` allocations 
 constant image is emitted as an LLVM constant by `src/codegen/` (phase 3, with `.rodata` for `const`). Until then, only
 globals with a scalar result fold, the other results are the error `COMPTIME_UNSUPPORTED` ("not supported yet"), and
 `static_assert` needs scalars only.
+
+The image of a union is its tag and the image of the active field. Its LLVM type has an array of bytes as the payload, which
+cannot hold an address. So a constant that holds a union with an active field is a packed struct with explicit padding,
+which has the layout of the lowered type and the active field with its own type. The global has the type of that constant
+and the alignment of the lowered type.
 
 ## Diagnostics
 
