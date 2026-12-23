@@ -28,34 +28,35 @@
 
 ## Motivation
 
-Spice evaluates constant expressions only on the level of literals and operators. Everything else needs the runtime:
+Before this spec, Spice evaluated constant expressions only on the level of literals and operators. Everything else needed
+the runtime:
 
-- The initializer of a global variable is a literal (`GlobalInit` is decoded from a literal node in
-  `src/sema/resolve/decl-prepare.spice`). A lookup table has to be filled by code that runs at program start.
-- The size of an array is an integer literal or a global that holds one (`readArraySizeOfGlobal` in
-  `src/sema/resolve/type-resolver.spice` reads the literal from the AST node).
-- Compile-time checks of invariants (the size of a struct, the range of a constant) have no `static_assert`.
+- The initializer of a global variable was a literal. A lookup table had to be filled by code that runs at program start.
+- The size of an array was an integer literal or a global that holds one.
+- Compile-time checks of invariants (the size of a struct, the range of a constant) had no `static_assert`.
 
-## What exists today
+## Starting point
 
-| Part                   | Where                                         | What it does                                                                               |
+This section describes the compiler before the implementation of this spec.
+
+| Part                   | Where                                         | What it did                                                                                |
 |------------------------|-----------------------------------------------|--------------------------------------------------------------------------------------------|
 | `ConstValue`           | `src/sema/model/const-value.spice`            | A kind and 64 bits. Narrow values are stored zero-extended, a double as its bit pattern    |
 | `ConstPool`, `ConstId` | `src/sema/model/const-pool.spice`             | Interned constants. The SIR node `CONST` holds a `ConstId`                                 |
 | Operator folding       | `src/sema/consteval/const-fold.spice`         | `foldBinary` and `foldUnary` over `ConstValue`, with the rules of the former compiler      |
 | `isConstant`           | `src/sema/check/typed-expr.spice`             | Flag of a checked expression, `constant` holds the `ConstId`                               |
-| `FoldedBranch`         | `src/sema/check/stmt-checker.spice:625`       | An `if` with a constant condition checks only the live branch                              |
+| `FoldedBranch`         | `src/sema/check/stmt-checker.spice`           | An `if` with a constant condition checks only the live branch                              |
 | Builtins               | `src/sema/check/builtin-meta.spice`           | `sizeof`, `alignof`, `typeid`, `__is_same`, `__is_heap`, build variables fold to constants |
 | Target layout          | `src/sema/types/target-layout.spice`          | Size, alignment and field offsets of every type for the target (`ITargetLayout`)           |
-| Global variables       | `src/sema/check/atomic-checker.spice:321`     | A reference is a `GlobalRef` (the place). A read of a `const` global with a literal initializer is also a constant (`foldConstGlobal`) |
+| Global variables       | `src/sema/check/atomic-checker.spice`         | A reference is a `GlobalRef` (the place). A read of a `const` global with a literal initializer is also a constant (`foldConstGlobal`) |
 
-Constraints that follow from the current design:
+Constraints that followed from that design:
 
-1. The bodies are checked in rounds over the modules (`src/sema/check/module-rounds.spice`), a fixpoint, and not on
+1. The bodies were checked in rounds over the modules (`src/sema/check/module-rounds.spice`), a fixpoint, and not on
    demand. A body can only be evaluated if it is checked.
-2. Array sizes are resolved by the `TypeResolver` before any body is checked.
-3. `const-fold.spice` keeps the rules and the bugs of the former compiler: every operand is read with `asLong`, so the
-   `int` -1 compares as 4294967295, and a double is folded as its bit pattern, so there is no floating point
+2. Array sizes were resolved by the `TypeResolver` before any body was checked.
+3. `const-fold.spice` kept the rules and the bugs of the former compiler: every operand was read with `asLong`, so the
+   `int` -1 compared as 4294967295, and a double was folded as its bit pattern, so there was no floating point
    arithmetic at compile time. This was corrected before this spec.
 
 ## Goals and non-goals
@@ -120,6 +121,8 @@ Pointer (a value of 64 bits plus a provenance)
 - Casting a pointer to an integer and back, and comparing pointers of different allocations by order, is an error in the
   first version.
 - Scalars are stored in the byte order of the target.
+- An encoded pointer takes 8 bytes. On targets with narrower pointers (`wasm32`), loading or storing a pointer is
+  `COMPTIME_UNSUPPORTED`, so method calls, references and the std containers cannot be evaluated there yet.
 - Integers wrap on overflow like at runtime (two's complement). A division by zero is an error. A shift by at least the
   bit width is an error. These are the rules of the corrected fold, the interpreter calls the same
   functions.
@@ -137,7 +140,7 @@ A tree-walker over a `SirBody`:
   [Demand-driven body check](#demand-driven-body-check).
 - A virtual call through an interface reference resolves the vtable entry of the dynamic type, like at runtime.
 - There is no memoization of calls in the first version.
-- Limits (options with defaults): 10 million steps, call depth 512, 256 MiB of allocations. Exceeding a limit is an
+- Fixed limits (`EvalLimits`): 10 million steps, call depth 512, 256 MiB of allocations. Exceeding a limit is an
   error (`COMPTIME_LIMIT`) with the call chain.
 
 #### Inferred usability
@@ -184,7 +187,7 @@ buffer of a `String` or a `Vector`.
 - When the result of an evaluation is stored as a constant (the value of a `const` global, a default value, a value
   argument), every `HEAP` allocation that is reachable from it is **promoted** to a `STATIC` allocation: read-only, with
   the bytes as they are, emitted into `.rodata`. The pointers in the image are relocated to the static allocations.
-  The size of images is limited (option, default 16 MiB), exceeding it is `COMPTIME_LIMIT`.
+  The size of images is limited to 16 MiB, exceeding it is `COMPTIME_LIMIT`.
 - The runtime never owns promoted memory. The destructor of a constant value is **never run**, neither at program exit
   nor when the constant is read. Global variables have no destructor call at exit today either.
 - Using a constant at runtime goes through the copy constructor, which allocates new heap memory and reads the static
@@ -228,7 +231,7 @@ if the scalar fold does not decide it. A failure of the evaluation is an error a
 
 | Context                                  | Phase | Note                                                                   |
 |------------------------------------------|-------|------------------------------------------------------------------------|
-| initializer of a global variable         | 2     | Today only a literal. The grammar takes an expression, see below       |
+| initializer of a global variable         | 2     | The grammar takes an expression, see below                             |
 | argument of `static_assert`              | 2     |                                                                        |
 | `case` label of a `switch`               | 4     | Duplicates are already reported (#2103), now for any constant          |
 | array size                               | 4     | Needs the demand-driven query in the declaration phase                 |
@@ -250,8 +253,8 @@ rounds. A global with a computed value needs an explicit type, because its type 
 checked. A function that reads a global, whose value calls that function, is a cycle, also if the read is on a path that
 the evaluation would not take.
 
-**Grammar change of phase 2.** The initializer of a global is a literal today (`node.constant` in `decl-parser.spice`),
-which the preparation decodes into a `GlobalInit`. It becomes an expression. A literal keeps its current path (no
+**Grammar change of phase 2.** The initializer of a global was a literal (`node.constant` in `decl-parser.spice`),
+which the preparation decodes into a `GlobalInit`. It is an expression now. A literal keeps its current path (no
 interpreter, no new IR). The expression of any other global initializer must evaluate at compile time, and a
 non-constant initializer is an error (`COMPTIME_NOT_CONSTANT`, which has the position of the first operation that was
 not constant), because there is no dynamic initialization of globals. A non-`const` global with such an initializer is

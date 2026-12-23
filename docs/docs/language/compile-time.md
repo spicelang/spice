@@ -66,9 +66,10 @@ f<int> main() {
 }
 ```
 
-A global with a computed value needs an explicit type: `int`, `short`, `long`, `byte`, `char`, `bool`, `double`, or an
-array or a struct of these types and enums. Its value cannot be used as the size of an array yet. The initializer can only read globals that are `const`,
-and a global whose value depends on itself is an error.
+A global with a computed value needs an explicit type: `int`, `short`, `long`, `byte`, `char`, `bool`, `double`, `string`,
+an enum, a pointer, or an array or a struct. [Tables and structs](#tables-and-structs) and [Heap memory](#heap-memory)
+describe what these can hold. A `const` global of type `int` can also be the [size of an array](#array-sizes). The
+initializer can only read globals that are `const`, and a global whose value depends on itself is an error.
 
 ## Tables and structs
 
@@ -218,4 +219,7 @@ chain of calls that led to it.
 ## Limits
 
 The evaluation of one `static_assert` or one global variable stops with an error after 10 million steps, at a call depth of 512 or if it
-allocates more than 256 MiB.
+allocates more than 256 MiB. These limits cannot be changed.
+
+On targets with 32-bit pointers, like `wasm32`, code that uses pointers or references cannot be evaluated yet. This includes
+method calls and types like `String`. Calculations with numbers and arrays work.
