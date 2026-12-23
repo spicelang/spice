@@ -96,6 +96,9 @@ The helper scripts are Python-based and cross-platform.
 - Stress the lexer, the parser and the formatter with generated programs of growing size (deep nesting, long chains and lists,
   long tokens): reports crashes (smallest size) and a runtime that grows faster than linear. Run it on an idle machine:
     - `python tools/fuzz_frontend.py --compiler build/spice --mode stress`
+- Compare the compile-time evaluation of random expressions with the runtime (reduces every difference and saves it to
+  `build/fuzz-comptime/`):
+    - `python tools/fuzz_comptime.py --compiler build/spice --count 20000`
 - See `python test/run-tests.py --help` for all options.
 - Compile all complete programs in the docs (`spice` code blocks with `f<int> main(`) with a built compiler. A
   `<!-- doc-test: skip <reason> -->` or `<!-- doc-test: expect-error <message> -->` comment in front of a code block
