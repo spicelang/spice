@@ -1,8 +1,0 @@
-[Error|Compiler]:
-Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
-
-[Error|Semantic] ./source.spice:17:15:
-Not supported at compile time: A constant with such pointers, unions, functions or interfaces is not supported yet
-
-17  const S BAD = make();
-                  ^^^^^^

@@ -1,0 +1,28 @@
+// The active field of a union in a computed global keeps its type, the rest of the payload is padding
+type Payload union {
+    int number
+    string text
+    long[3] triple
+}
+
+type Entry struct {
+    bool used
+    Payload payload
+}
+
+f<Entry[3]> makeEntries() {
+    Entry[3] entries;
+    entries[0].used = true;
+    entries[0].payload.number = 7;
+    entries[1].used = true;
+    entries[1].payload.text = "text";
+    entries[2].used = false;
+    entries[2].payload.triple = [1l, 2l, 3l];
+    return entries;
+}
+
+const Entry[3] ENTRIES = makeEntries();
+
+f<int> main() {
+    printf("%d\n", ENTRIES[1].used);
+}

@@ -1,0 +1,48 @@
+// Pointers into a table of function values: the items have the same size at compile time and at runtime
+type Op alias f<int>(int);
+
+type Target union {
+    int none
+    const Op* op
+}
+
+type Ops struct {
+    const Op* plain
+    Target target
+}
+
+f<int> addOne(int x) {
+    return x + 1;
+}
+
+f<int> addTwo(int x) {
+    return x + 2;
+}
+
+f<Ops> makeOps() {
+    Ops ops;
+    unsafe {
+        Op* table = cast<Op*>(sAllocUnsafe(sizeof<Op>() * 2l));
+        table[0] = addOne;
+        table[1] = addTwo;
+        ops.plain = cast<const Op*>(table + 1);
+        ops.target.op = cast<const Op*>(table + 1);
+    }
+    return ops;
+}
+
+const Ops OPS = makeOps();
+
+f<int> callOps() {
+    unsafe {
+        const Op plain = *OPS.plain;
+        const Op inUnion = *OPS.target.op;
+        return plain(10) * 100 + inUnion(20);
+    }
+}
+
+const int COMPUTED = callOps();
+
+f<int> main() {
+    printf("%d %d\n", COMPUTED, callOps());
+}
