@@ -446,9 +446,10 @@ f<bool> Evaluator.checkPointerSize(const Span& span) {
     return true;
 }
 
-// The two words of a function value. The first one names the code: the kind in the upper half, the instance or the body of the lambda in the lower one. 0 is
-// the null function. The second one is the pointer to the captures of a lambda, 0 if there are none
-const unsigned long FN_VALUE_SIZE = 16ul;
+// The three words of a function value, which has the layout of the fat pointer of the target. The first one names the code: the kind in the upper half, the instance or the body of the lambda in the lower one. 0 is
+// the null function. The second one is the pointer to the captures of a lambda, 0 if there are none. The third one is the size of the captures at runtime, which the
+// interpreter does not need: it is always 0
+const unsigned long FN_VALUE_SIZE = 24ul;
 const unsigned long FN_KIND_INSTANCE = 1ul;
 const unsigned long FN_KIND_LAMBDA = 2ul;
 
@@ -510,7 +511,7 @@ f<bool> Evaluator.isAggregateType(const QualType& valueType) {
     return node.kind == TypeKind::STRUCT || node.kind == TypeKind::UNION || node.kind == TypeKind::INTERFACE || (node.kind == TypeKind::ARRAY && node.arraySize != ARRAY_SIZE_UNKNOWN) || this.isFunctionType(valueType);
 }
 
-// A function or a procedure as a value takes 16 bytes: the code, and the captures of a lambda
+// A function or a procedure as a value takes FN_VALUE_SIZE bytes: the code, the captures of a lambda and their size
 f<bool> Evaluator.isFunctionType(const QualType& valueType) {
     const TypeKind kind = getKind(*this.env.types, valueType.id);
     return kind == TypeKind::FUNCTION || kind == TypeKind::PROCEDURE;
@@ -1459,16 +1460,14 @@ f<bool> Evaluator.evalCall(Frame& frame, SirId id, ConstValue& out) {
  * Store a function value: the two words of the code and the captures
  */
 f<bool> Evaluator.writeFunctionValue(const ConstPointer& dest, unsigned long code, unsigned long captures, const Span& span) {
-    ConstPointer second;
-    if !this.movePointer(dest, 8l, span, second) {
-        return false;
+    MemResult written = this.memory.writeInt(dest, 8ul, code);
+    if written == MemResult::OK {
+        written = this.memory.writeInt(dest.advance(8ul), 8ul, captures);
     }
-    const MemResult first = this.memory.writeInt(dest, 8ul, code);
-    if first != MemResult::OK {
-        return this.failMemory(first, span);
+    if written == MemResult::OK {
+        written = this.memory.writeInt(dest.advance(16ul), 8ul, 0ul);
     }
-    const MemResult last = this.memory.writeInt(second, 8ul, captures);
-    return last == MemResult::OK || this.failMemory(last, span);
+    return written == MemResult::OK || this.failMemory(written, span);
 }
 
 /**
