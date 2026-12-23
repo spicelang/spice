@@ -1,0 +1,82 @@
+// Differences between the compile-time evaluation and the runtime that tools/fuzz_comptime.py found. Every function runs at compile time and at runtime
+// The right side of a compound assignment is converted to the type of the left one, whose signedness decides
+f<int> divideByLong(int value, unsigned long divisor) {
+    value /= divisor;
+    return value;
+}
+
+f<int> remainderByLong(int value, unsigned long divisor) {
+    value %= divisor;
+    return value;
+}
+
+f<short> divideShort(short value, unsigned int divisor) {
+    value /= divisor;
+    return value;
+}
+
+// The wider type decides about the signedness of any other operator
+f<int> compareMixed(long wide, unsigned short narrow) {
+    return (wide >= narrow ? 1 : 0) + (wide / narrow < 0l ? 2 : 0);
+}
+
+// The compound shift of two shorts is a logical one
+f<short> shiftShort(short value, short amount) {
+    value >>= amount;
+    return value;
+}
+
+f<int> shiftInt(int value, short amount) {
+    value >>= amount;
+    return value;
+}
+
+f<int> one() {
+    return 1;
+}
+
+// One side of the ternary is a variable, the other one a value
+f<int> pickSides(bool condition, int variable) {
+    int count = 5;
+    int digits = condition ? one() : variable;
+    digits = digits * 10 + (condition ? cast<int>(3l) : variable);
+    digits = digits * 10 + (condition ? count++ : variable);
+    return digits * 10 + count;
+}
+
+f<int> pickPointers(bool condition, string text, int* pointer) {
+    const string picked = condition ? "abc" : text;
+    const int* target = condition ? nil<int*> : pointer;
+    return (picked == "abc" ? 1 : 0) + (target == nil<const int*> ? 2 : 0);
+}
+
+f<int> pickPointersOf(bool condition) {
+    int variable = 1;
+    return pickPointers(condition, "xy", &variable);
+}
+
+const int C0 = divideByLong(-1000, 7ul);
+const int C1 = divideByLong(-2147483647, 18446744073709551614ul);
+const int C2 = remainderByLong(-1000, 7ul);
+const short C3 = divideShort(-1000s, 7u);
+const int C4 = compareMixed(-4l, 1us);
+const short C5 = shiftShort(-1s, 1s);
+const int C6 = shiftInt(-16, 2s);
+const int C7 = pickSides(true, 7);
+const int C8 = pickSides(false, 7);
+const int C9 = pickPointersOf(true);
+const int C10 = pickPointersOf(false);
+
+f<int> main() {
+    printf("%d %d\n", C0, divideByLong(-1000, 7ul));
+    printf("%d %d\n", C1, divideByLong(-2147483647, 18446744073709551614ul));
+    printf("%d %d\n", C2, remainderByLong(-1000, 7ul));
+    printf("%d %d\n", C3, divideShort(-1000s, 7u));
+    printf("%d %d\n", C4, compareMixed(-4l, 1us));
+    printf("%d %d\n", C5, shiftShort(-1s, 1s));
+    printf("%d %d\n", C6, shiftInt(-16, 2s));
+    printf("%d %d\n", C7, pickSides(true, 7));
+    printf("%d %d\n", C8, pickSides(false, 7));
+    printf("%d %d\n", C9, pickPointersOf(true));
+    printf("%d %d\n", C10, pickPointersOf(false));
+}

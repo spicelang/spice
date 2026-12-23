@@ -796,18 +796,8 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
             return true;
         }
         // A computed value where a place is wanted, like a side of a ternary whose other side is a variable: a temporary holds it
-        case SirKind::CONST, SirKind::PRIM_UNARY, SirKind::PRIM_BINARY, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR: {
-            ConstValue value;
-            unsigned long size = 0ul;
-            if !this.isScalarType(header.valueType) {
-                return this.unsupported(store.getKind(id), header.span);
-            }
-            if !this.evalExpr(frame, id, value) || !this.getScalarSize(header.valueType, header.span, size) || !this.allocateTemp(size, header.span, out) {
-                return false;
-            }
-            frame.temps.pushBack(out);
-            return this.writeScalar(out, header.valueType, header.span, value);
-        }
+        case SirKind::CONST, SirKind::NIL, SirKind::STRING_LIT, SirKind::CAST, SirKind::PRIM_UNARY, SirKind::PRIM_BINARY, SirKind::INC_DEC, SirKind::LOGICAL_AND,
+            SirKind::LOGICAL_OR: { return this.materialize(frame, id, out); }
         default: { return this.unsupported(store.getKind(id), header.span); }
     }
 }
@@ -1024,9 +1014,18 @@ f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
         case LoweringKind::FN_EQ, LoweringKind::FN_NE: { return this.unsupported(SirKind::PRIM_BINARY, span); }
         default: {}
     }
-    const FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
-    const FoldType rhsType = getFoldType(*this.env.types, this.typeOf(frame, node.rhs));
-    const FoldOp op = getFoldOp(this.env.rules.get(node.opRule).op);
+    const OpRule& rule = this.env.rules.get(node.opRule);
+    FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
+    FoldType rhsType = getFoldType(*this.env.types, this.typeOf(frame, node.rhs));
+    // The right side is converted to the type of the left one, whose signedness decides then. The type can be the narrower one in a compound assignment
+    if rule.prep == OperandPrep::RHS_TO_LHS && lhsType.kind != rhsType.kind {
+        rhs = foldCast(rhs, rhsType, lhsType).value;
+        rhsType = lhsType;
+    }
+    if lowering == LoweringKind::LSHR { // A logical shift, whatever the signedness of the type is
+        lhsType.isSigned = false;
+    }
+    const FoldOp op = getFoldOp(rule.op);
     if (op == FoldOp::DIV || op == FoldOp::REM) && lhsType.kind != ConstKind::DOUBLE && rhsType.kind != ConstKind::DOUBLE && isZero(rhs, rhsType) {
         return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A division by zero"), span);
     }
@@ -1257,10 +1256,18 @@ f<bool> Evaluator.isTemporary(const Frame& frame, SirId id) {
 // A value that only exists as a value, but is used as a place: it is built in a temporary that lives as long as the frame
 f<bool> Evaluator.materialize(Frame& frame, SirId id, ConstPointer& out) {
     const SirHeader* header = getSirHeader(frame.body.store, id);
+    unsigned long size = 0ul;
+    if this.isScalarType(header.valueType) {
+        ConstValue value;
+        if !this.evalExpr(frame, id, value) || !this.getScalarSize(header.valueType, header.span, size) || !this.allocateTemp(size, header.span, out) {
+            return false;
+        }
+        frame.temps.pushBack(out);
+        return this.writeScalar(out, header.valueType, header.span, value);
+    }
     if !this.isAggregateType(header.valueType) {
         return this.unsupported(frame.body.store.getKind(id), header.span);
     }
-    unsigned long size = 0ul;
     if !this.getSize(header.valueType, header.span, size) || !this.allocateTemp(size, header.span, out) {
         return false;
     }

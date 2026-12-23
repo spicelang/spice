@@ -350,8 +350,9 @@ and not only where the evaluation started.
    at runtime in `main`, and the program asserts equality of the two. This is the main guard of the rule "same result as
    at runtime". It runs for each supported target of the CI, so it also covers the layout differences. The intrinsics are
    covered the same way.
-4. **Fuzzing** (later): random expression trees over the integer and floating point operators, folded by the interpreter
-   and compiled at `-O0` and run.
+4. **Fuzzing**: `tools/fuzz_comptime.py` generates functions with random expression trees over the integer, floating point
+   and bool operators. Each one is evaluated by the interpreter, and compiled at `-O0` and run. The operands that are undefined
+   behavior are avoided, and so is the smallest integer divided by -1, which wraps at compile time and traps on some targets.
 5. **Bootstrap**: the compiler must still reach its fixed point (`python bootstrap.py`). Phase 0 must
    not change the semantics of the compiler or the emitted code.
 
