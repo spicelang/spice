@@ -88,6 +88,7 @@ public type FnEmitContext struct {
     public CaptureLayout captureLayout // The captures of the lambda that the body belongs to
     public Vector<llvm::Value> captureAddrs // The address of each capture of the body of a lambda, by the index of the capture
     public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
+    public String lambdaOwner // The function that a computed global has for its lambda and that this body belongs to: the lambdas in it are named after it. Else empty
     public String enclosingSignature // The signature of the function that the body belongs to, for the error return trace. Only set if the trace is on
     public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
     public bool unnamedFieldGeps // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field

@@ -70,6 +70,23 @@ public f<unsigned long> getPointedOffset(long pointer) {
     return cast<unsigned long>(pointer) & 4294967295ul;
 }
 
+// A function value in an image, and in the memory of the interpreter: the kind in the upper half, the index of the function instance or of the body of the lambda in
+// the lower one. 0 is the null function
+public const unsigned long FN_KIND_INSTANCE = 1ul;
+public const unsigned long FN_KIND_LAMBDA = 2ul;
+
+public f<unsigned long> getFnCode(unsigned long kind, unsigned int index) {
+    return (kind << 32ul) | cast<unsigned long>(index);
+}
+
+public f<unsigned long> getFnKind(unsigned long code) {
+    return code >> 32ul;
+}
+
+public f<unsigned int> getFnIndex(unsigned long code) {
+    return cast<unsigned int>(code & 4294967295ul);
+}
+
 /**
  * The value that a global variable starts with: the literal of its declaration. The text is the value of a string literal, which the constant pool does not hold
  * here, the code generation creates the global of the string from it
@@ -80,9 +97,12 @@ public type GlobalInit struct {
     public Vector<ConstValue> image // The scalars of an array or a struct, in the order of its elements and fields. Empty for any other value
     public Vector<ImageBlob> blobs // What the pointers in the images point to. A pointer scalar is `getBlobPointer`, 0 is the null pointer
     public Span span // The position of the literal, which the debug info of a string refers to
+    public bool holdsLambdas // Whether the image or a blob refers to a lambda
 }
 
-public p GlobalInit.ctor() {}
+public p GlobalInit.ctor() {
+    this.holdsLambdas = false;
+}
 
 /**
  * Where the evaluation of the initializer of a global variable stands. Only a global whose initializer is no literal has a state

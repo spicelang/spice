@@ -1,11 +1,13 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "std/type/type-conversion";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/fn-ptr-emitter";
+import "@/codegen/llvm/function-emitter";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -18,6 +20,7 @@ import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/vtable-layout";
 import "@/modules/graph/module-graph";
+import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/const-value";
 import "@/sema/model/decls";
@@ -39,6 +42,11 @@ public type GlobalEmitter struct {
     public const ModelView* model // For the debug info of the globals, `nil` without
     public unsigned int shard // The shard of the unit. Only the shard 0 defines the globals of the module, the others declare them
     public FnEmitContext* functions // For the functions that a computed value refers to, `nil` without
+    public FunctionEmitter* lambdas // For the lambdas that a computed value refers to, `nil` without
+    Vector<DeclId> lambdaGlobals // The globals that wait for `emitLambdaGlobals`
+    String lambdaPrefix // The name of the global whose lambdas are emitted
+    UnorderedMap<unsigned int, llvm::Function> lambdaFunctions // The functions of the lambdas of that global, by the index of the body
+    bool typesOnly // Only the type of a constant is needed: no function is emitted for it
 }
 
 public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, ResolvedTables* resolved, const Interner* interner) {
@@ -50,6 +58,8 @@ public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const Dec
     this.model = nil<const ModelView*>;
     this.shard = 0u;
     this.functions = nil<FnEmitContext*>;
+    this.lambdas = nil<FunctionEmitter*>;
+    this.typesOnly = false;
 }
 
 /**
@@ -105,20 +115,19 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         // A computed pointer has an image, a literal one has none
         if kind != TypeKind::ARRAY && kind != TypeKind::STRUCT && (kind != TypeKind::PTR || init.image.isEmpty()) {
             initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
+        } else if this.shard == 0u && init.holdsLambdas {
+            this.lambdaGlobals.pushBack(decl);
         } else if this.shard == 0u {
             // Only the defining shard emits the promoted memory, which is private to it
-            const Vector<llvm::Value> blobs = this.emitBlobs(name, init.blobs);
-            unsigned long next = 0ul;
-            initializer = this.emitImage(globalType, init.image, blobs, next);
+            initializer = this.emitComputedValue(name, globalType, init);
         }
     } else {
         initializer = emitDefaultValue(*this.unit, *this.store, nil<const ModelView*>, globalType);
     }
-    // The other shards only declare the global, which the shard 0 defines
-    if this.shard == 0u {
+    // The other shards only declare the global, which the shard 0 defines. They have no constant of an array or a struct, which nothing folds anyway
+    if this.shard == 0u && !initializer.isNull() {
         var.setInitializer(initializer);
     }
-    // The other shards have no constant of an array or a struct, which nothing folds anyway
     if !initializer.isNull() {
         this.unit.setGlobalInitializer(decl, initializer);
     }
@@ -127,6 +136,28 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
         this.unit.debug.generateGlobalVarDebugInfo(var, types.getLine(header.span), types.getType(globalType), !globalType.quals.isPublic());
     }
+}
+
+/**
+ * Define the global variables whose values refer to lambdas. The body of a lambda can use every global of the module, so all of them have to be declared before
+ */
+public p GlobalEmitter.emitLambdaGlobals() {
+    for unsigned long i = 0ul; i < this.lambdaGlobals.getSize(); i++ {
+        const DeclId decl = this.lambdaGlobals.get(i);
+        llvm::Value var = this.unit.getGlobal(decl);
+        const String name = var.getName();
+        this.lambdaPrefix = name;
+        this.lambdaFunctions = UnorderedMap<unsigned int, llvm::Function>();
+        var.setInitializer(this.emitComputedValue(name.getRaw(), this.resolved.getDeclType(decl), this.resolved.getGlobalInit(decl)));
+    }
+    this.lambdaGlobals.clear();
+}
+
+// The constant of an array, a struct or a pointer, with the promoted memory that it points to
+f<llvm::Value> GlobalEmitter.emitComputedValue(string name, const QualType& globalType, const GlobalInit& init) {
+    const Vector<llvm::Value> blobs = this.emitBlobs(name, init.blobs);
+    unsigned long next = 0ul;
+    return this.emitImage(globalType, init.image, blobs, next);
 }
 
 // Whether the value is a struct, or holds one in a field or an element, that has a method without `const`
@@ -205,12 +236,18 @@ f<llvm::Value> GlobalEmitter.emitBlob(const ImageBlob& blob, const Vector<llvm::
 f<llvm::Type> GlobalEmitter.getImageType(const QualType& valueType, const Vector<ConstValue>& image, unsigned long blobCount) {
     const Vector<llvm::Value> addresses = Vector<llvm::Value>(blobCount, llvm::getNullValue(llvm::getPtrTy(*this.unit.context)));
     unsigned long next = 0ul;
-    return this.emitImage(valueType, image, addresses, next).getType();
+    this.typesOnly = true;
+    const llvm::Type imageType = this.emitImage(valueType, image, addresses, next).getType();
+    this.typesOnly = false;
+    return imageType;
 }
 
 f<llvm::Type> GlobalEmitter.getBlobType(const ImageBlob& blob, unsigned long blobCount) {
     const Vector<llvm::Value> addresses = Vector<llvm::Value>(blobCount, llvm::getNullValue(llvm::getPtrTy(*this.unit.context)));
-    return this.emitBlob(blob, addresses).getType();
+    this.typesOnly = true;
+    const llvm::Type blobType = this.emitBlob(blob, addresses).getType();
+    this.typesOnly = false;
+    return blobType;
 }
 
 // A global with another type than the lowered one is packed, so the alignment has to be given
@@ -317,7 +354,7 @@ f<llvm::Value> GlobalEmitter.emitImage(const QualType& valueType, const Vector<C
     }
     const ConstValue value = image.get(next++);
     if node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE {
-        return this.emitFunctionValue(value);
+        return this.emitFunctionValue(valueType, value);
     }
     if node.kind != TypeKind::PTR && node.kind != TypeKind::STRING {
         return emitConstValue(*this.unit, *this.store, valueType, value, String(), 0u);
@@ -335,12 +372,15 @@ f<unsigned int> GlobalEmitter.getLine(const Span& span) {
 }
 
 // The fat pointer of a function of an image, which has no captures
-f<llvm::Value> GlobalEmitter.emitFunctionValue(const ConstValue& value) {
+f<llvm::Value> GlobalEmitter.emitFunctionValue(const QualType& valueType, const ConstValue& value) {
     const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(*this.unit.context));
     llvm::Value code = nullPtr;
-    if value.bits != 0l {
+    const unsigned long fnCode = cast<unsigned long>(value.bits);
+    if fnCode != 0ul && !this.typesOnly && getFnKind(fnCode) == FN_KIND_LAMBDA {
+        code = this.getLambdaFunction(Id<SirBodyTag>(getFnIndex(fnCode)), valueType).asValue();
+    } else if fnCode != 0ul && !this.typesOnly {
         assert this.functions != nil<FnEmitContext*>;
-        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(value.bits - 1l));
+        const FunctionInstanceId id = Id<FunctionInstance>(getFnIndex(fnCode));
         const llvm::Function thunk = getOrCreateFatFctPtrThunk(*this.functions, declareFunction(*this.functions, id));
         code = thunk.asValue();
     }
@@ -349,6 +389,18 @@ f<llvm::Value> GlobalEmitter.emitFunctionValue(const ConstValue& value) {
     fields.pushBack(nullPtr);
     fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(*this.unit.context), 0ul));
     return llvm::getConstNamedStruct(this.unit.types.getFatPtrType(), fields);
+}
+
+// A lambda that the value refers to more than once has one function
+f<llvm::Function> GlobalEmitter.getLambdaFunction(SirBodyId body, const QualType& lambdaType) {
+    if this.lambdaFunctions.contains(body.index) {
+        return this.lambdaFunctions.get(body.index);
+    }
+    assert this.lambdas != nil<FunctionEmitter*>;
+    const String name = this.lambdaPrefix + ".lambda" + toString(cast<long>(this.lambdaFunctions.getSize()));
+    const llvm::Function function = this.lambdas.emitGlobalLambda(body, lambdaType, name);
+    this.lambdaFunctions.upsert(body.index, function);
+    return function;
 }
 
 // The constant of a union: the tag and the active field, or zeros if no field is active

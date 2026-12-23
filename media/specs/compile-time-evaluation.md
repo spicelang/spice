@@ -21,8 +21,8 @@
 - [x] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [x] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
 - [x] Phase 2: Constant contexts for global initializers and `static_assert`
-- [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`). Arrays, structs, strings, pointers with the
-      memory that they point to, functions and unions are done. Lambdas are open
+- [x] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`): arrays, structs, strings, pointers with the
+      memory that they point to, functions, unions and lambdas without captures
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels). `case` labels and array
       sizes in function bodies are done. Sizes in declarations can use operators and constants, calls in them are open
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
@@ -281,14 +281,18 @@ demand-driven check, and the code generation skips it.
 
 The result of an evaluation of an aggregate type is a *constant image*: the bytes and pointer relocations of the
 allocation, with all relocations pointing into `STATIC` or `STRING` allocations (after promotion). A global with a
-constant image is emitted as an LLVM constant by `src/codegen/` (phase 3, with `.rodata` for `const`). Until then, only
-globals with a scalar result fold, the other results are the error `COMPTIME_UNSUPPORTED` ("not supported yet"), and
-`static_assert` needs scalars only.
+constant image is emitted as an LLVM constant by `src/codegen/` (with `.rodata` for `const`). Only
+globals with a scalar result fold, and `static_assert` needs scalars only.
 
 The image of a union is its tag and the image of the active field. Its LLVM type has an array of bytes as the payload, which
 cannot hold an address. So a constant that holds a union with an active field is a packed struct with explicit padding,
 which has the layout of the lowered type and the active field with its own type. The global has the type of that constant
 and the alignment of the lowered type.
+
+A lambda in an image is the id of its body. The function that made it might not be emitted, or be emitted once per instance,
+so the global gets functions of its own for its lambdas (`<global>.lambda0`). They are emitted once all globals of the
+module are declared, because their bodies can use them. Two cases are the error `COMPTIME_UNSUPPORTED`: a lambda with captures,
+whose memory has no type, and a lambda of another module, whose body can use the private functions of that module.
 
 ## Diagnostics
 

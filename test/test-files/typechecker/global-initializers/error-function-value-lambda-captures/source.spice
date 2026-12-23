@@ -1,0 +1,19 @@
+type Op alias f<int>(int);
+
+type Handler struct {
+    Op apply
+}
+
+f<Handler> make(int factor) {
+    Handler handler;
+    Op& apply = handler.apply;
+    apply = f<int>(int x) {
+        return x * factor;
+    };
+    return handler;
+}
+
+// The captures of the lambda have no place in a computed value
+const Handler BAD = make(2);
+
+f<int> main() {}

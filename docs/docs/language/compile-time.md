@@ -96,8 +96,9 @@ at most 16 MiB.
 
 A union in such a value keeps its active field, which can hold everything that a field of a struct can hold.
 
-A field of such a value can refer to a function, which builds a table of functions at compile time. It cannot refer to a
-lambda, and a function of another module has to be `public`.
+A field of such a value can refer to a function, which builds a table of functions at compile time. A function
+of another module has to be `public`. The field can also refer to a lambda, if the lambda is written in the same module and
+has no captures.
 
 ## Heap memory
 

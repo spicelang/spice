@@ -193,6 +193,7 @@ p Frame.ctor() {
 
 public type Evaluator struct {
     public Vector<FunctionInstanceId> imageFunctions // The functions that the image of the last initializer refers to
+    public Vector<SirBodyId> imageLambdas // The lambdas that the image of the last initializer refers to
     EvalEnv env
     EvalLimits limits
     ConstMemory memory
@@ -229,6 +230,7 @@ public f<EvalStatus> Evaluator.evaluateStaticAssert(SirBody* body, SirId block) 
     this.constantContext = true;
     this.failedCalls = Vector<FailedCall>();
     this.imageFunctions = Vector<FunctionInstanceId>();
+    this.imageLambdas = Vector<SirBodyId>();
     this.steps = 0ul;
     Frame frame;
     frame.body = body;
@@ -265,6 +267,7 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType
     this.constantContext = true;
     this.failedCalls = Vector<FailedCall>();
     this.imageFunctions = Vector<FunctionInstanceId>();
+    this.imageLambdas = Vector<SirBodyId>();
     this.steps = 0ul;
     Frame frame;
     frame.body = body;
@@ -446,12 +449,9 @@ f<bool> Evaluator.checkPointerSize(const Span& span) {
     return true;
 }
 
-// The three words of a function value, which has the layout of the fat pointer of the target. The first one names the code: the kind in the upper half, the instance or the body of the lambda in the lower one. 0 is
-// the null function. The second one is the pointer to the captures of a lambda, 0 if there are none. The third one is the size of the captures at runtime, which the
-// interpreter does not need: it is always 0
+// The three words of a function value, which has the layout of the fat pointer of the target. The first one names the code (`getFnCode`). The second one is the
+// pointer to the captures of a lambda, 0 if there are none. The third one is the size of the captures at runtime, which the interpreter does not need: it is always 0
 const unsigned long FN_VALUE_SIZE = 24ul;
-const unsigned long FN_KIND_INSTANCE = 1ul;
-const unsigned long FN_KIND_LAMBDA = 2ul;
 
 // The bytes that a pointer moves by are an offset that has to stay in the 32 bits that the encoding holds
 f<bool> Evaluator.movePointer(const ConstPointer& pointer, long bytes, const Span& span, ConstPointer& moved) {
@@ -1482,7 +1482,7 @@ f<bool> Evaluator.evalFunctionRef(Frame& frame, SirId id, const ConstPointer& de
     if !this.env.bodies.resolveFunction(node.global, instance) {
         return this.fail(EvalStatus::UNSUPPORTED, String("The function that is used as a value has no single instance"), node.header.span);
     }
-    return this.writeFunctionValue(dest, (FN_KIND_INSTANCE << 32ul) | cast<unsigned long>(instance.index), 0ul, node.header.span);
+    return this.writeFunctionValue(dest, getFnCode(FN_KIND_INSTANCE, instance.index), 0ul, node.header.span);
 }
 
 /**
@@ -1522,7 +1522,7 @@ f<bool> Evaluator.evalLambda(Frame& frame, SirId id, const ConstPointer& dest) {
             }
         }
     }
-    return this.writeFunctionValue(dest, (FN_KIND_LAMBDA << 32ul) | cast<unsigned long>(node.body.index), cast<unsigned long>(encodePointer(captures)), node.header.span);
+    return this.writeFunctionValue(dest, getFnCode(FN_KIND_LAMBDA, node.body.index), cast<unsigned long>(encodePointer(captures)), node.header.span);
 }
 
 f<bool> Evaluator.evalFnPtrCall(Frame& frame, SirId id, ConstValue& out) {
@@ -1591,12 +1591,11 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
     if code == 0ul {
         return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A call through a null function pointer"), span);
     }
-    const unsigned long index = code & 4294967295ul;
-    if (code >> 32ul) == FN_KIND_INSTANCE {
-        return this.call(Id<FunctionInstance>(cast<unsigned int>(index)), args, dest, out, span);
+    if getFnKind(code) == FN_KIND_INSTANCE {
+        return this.call(Id<FunctionInstance>(getFnIndex(code)), args, dest, out, span);
     }
     SirBody* body = nil<SirBody*>;
-    switch this.env.bodies.requireLambda(Id<SirBodyTag>(cast<unsigned int>(index)), body) {
+    switch this.env.bodies.requireLambda(Id<SirBodyTag>(getFnIndex(code)), body) {
         case BodyAvailability::READY: {}
         default: { return this.fail(EvalStatus::ERROR, String("The lambda has no body that can be evaluated"), span); }
     }
@@ -1722,7 +1721,7 @@ f<bool> Evaluator.getActiveField(const ConstPointer& place, const QualType& unio
     return true;
 }
 
-// A function of an image is the index of its instance plus one, nil is zero. A lambda has no place in an image
+// A function of an image is its code (`getFnCode`). The captures of a lambda have no place in an image: their memory has no type
 f<bool> Evaluator.readImageFunction(const ConstPointer& place, const Span& span, bool inBlob, Vector<ConstValue>& image) {
     if inBlob && !this.memory.isWritten(place, FN_VALUE_SIZE) {
         image.pushBack(ConstValue(ConstKind::LONG, 0l));
@@ -1733,16 +1732,19 @@ f<bool> Evaluator.readImageFunction(const ConstPointer& place, const Span& span,
     if read != MemResult::OK {
         return this.failMemory(read, span);
     }
-    if code == 0ul {
-        image.pushBack(ConstValue(ConstKind::LONG, 0l));
-        return true;
+    if getFnKind(code) == FN_KIND_INSTANCE {
+        this.imageFunctions.pushBack(Id<FunctionInstance>(getFnIndex(code)));
+    } else if code != 0ul {
+        ConstPointer captures;
+        if !this.loadPointer(place.advance(8ul), span, captures) {
+            return false;
+        }
+        if !captures.isNull() {
+            return this.fail(EvalStatus::UNSUPPORTED, String("The value refers to a lambda with captures"), span);
+        }
+        this.imageLambdas.pushBack(Id<SirBodyTag>(getFnIndex(code)));
     }
-    if (code >> 32ul) != FN_KIND_INSTANCE {
-        return this.failImageType(span);
-    }
-    const unsigned long index = code & 4294967295ul;
-    this.imageFunctions.pushBack(Id<FunctionInstance>(cast<unsigned int>(index)));
-    image.pushBack(ConstValue(ConstKind::LONG, cast<long>(index) + 1l));
+    image.pushBack(ConstValue(ConstKind::LONG, cast<long>(code)));
     return true;
 }
 
@@ -1840,8 +1842,7 @@ f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueTyp
     const TypeKind kind = this.env.types.get(valueType.id).kind;
     const ConstValue value = image.get(next++);
     if this.isFunctionType(valueType) {
-        const unsigned long code = value.bits == 0l ? 0ul : (FN_KIND_INSTANCE << 32ul) | cast<unsigned long>(value.bits - 1l);
-        return this.writeFunctionValue(place, code, 0ul, span);
+        return this.writeFunctionValue(place, cast<unsigned long>(value.bits), 0ul, span);
     }
     if kind != TypeKind::PTR && kind != TypeKind::STRING {
         return this.writeScalar(place, valueType, span, value);
@@ -1887,7 +1888,7 @@ f<bool> Evaluator.restoreBlobs(const GlobalInit& init, const Span& span, Vector<
 }
 
 f<bool> Evaluator.failImageType(const Span& span) {
-    return this.fail(EvalStatus::UNSUPPORTED, String("A constant with such pointers, lambdas or interfaces is not supported yet"), span);
+    return this.fail(EvalStatus::UNSUPPORTED, String("A constant with such pointers or interfaces is not supported yet"), span);
 }
 
 // The elements of an array or the fields of a struct at a place. A scalar has none. A type that an image cannot hold is an error
@@ -2970,7 +2971,7 @@ f<bool> Evaluator.execDefaultValueInit(Frame& frame, SirId id) {
         if !this.env.bodies.resolveFunction(global, function) {
             return this.fail(EvalStatus::UNSUPPORTED, String("The function that is used as a value has no single instance"), span);
         }
-        return this.writeFunctionValue(place, (FN_KIND_INSTANCE << 32ul) | cast<unsigned long>(function.index), 0ul, span);
+        return this.writeFunctionValue(place, getFnCode(FN_KIND_INSTANCE, function.index), 0ul, span);
     }
     ConstPointer source;
     unsigned long size = 0ul;

@@ -159,11 +159,10 @@ public p DebugInfoEmitter.popLexicalBlock() {
 }
 
 /**
- * @return The innermost scope, the subprogram of the function or a lexical block in it
+ * @return The innermost scope, the subprogram of the function or a lexical block in it. Outside of a function, it is the file
  */
 public f<llvm::Metadata> DebugInfoEmitter.getScope() {
-    assert !this.scopes.isEmpty();
-    return this.scopes.get(this.scopes.getSize() - 1ul);
+    return this.scopes.isEmpty() ? this.diFile : this.scopes.get(this.scopes.getSize() - 1ul);
 }
 
 /**

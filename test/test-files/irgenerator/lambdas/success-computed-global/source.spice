@@ -1,0 +1,31 @@
+// A computed global has functions of its own for the lambdas that it refers to, also for a lambda in such a lambda
+type Op alias f<int>(int);
+
+type Ops struct {
+    Op first
+    Op second
+}
+
+f<Ops> makeOps() {
+    Ops ops;
+    ops.first = f<int>(int x) {
+        Op nested = f<int>(int y) {
+            return y + 1;
+        };
+        return nested(x) + OFFSETS[1];
+    };
+    ops.second = ops.first;
+    return ops;
+}
+
+f<int[2]> makeOffsets() {
+    return [10, 20];
+}
+
+const Ops OPS = makeOps();
+const int[2] OFFSETS = makeOffsets();
+
+f<int> main() {
+    const Op second = OPS.second;
+    printf("%d\n", second(1));
+}

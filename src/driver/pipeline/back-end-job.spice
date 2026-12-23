@@ -156,6 +156,8 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, un
     }
     FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, inputs.consts, &interner, inputs.ops, inputs.sourceManager, &model);
     emitter.bodies = inputs.bodies;
+    globals.lambdas = &emitter;
+    globals.emitLambdaGlobals();
     ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, inputs.bodies,
         options.generateTestMain);
     // The runtime of the type information has no vtable of `TypeInfo` to point to

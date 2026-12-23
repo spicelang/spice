@@ -1,0 +1,6 @@
+import "oplib" as oplib;
+
+// The body of the lambda uses a private function of its module
+const Op BAD = makeOp();
+
+f<int> main() {}
