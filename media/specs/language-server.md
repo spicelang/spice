@@ -80,7 +80,7 @@ A snapshot holds only its own data, so the compile context can be destructed aft
 
 ### Scheduling
 
-An analysis runs after 200 ms without a change (phase 1: on open and save only). A running analysis is not cancelled.
+An analysis runs after 200 ms without a change (phase 1: on open and save only). A running analysis is not canceled.
 Changes that arrive meanwhile are applied afterwards and trigger one new analysis.
 
 ## Diagnostics
