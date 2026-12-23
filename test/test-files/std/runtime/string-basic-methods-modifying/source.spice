@@ -39,6 +39,26 @@ f<int> main() {
     assert s.getRaw() == "This was a demo. And because this was a d, it was a demonstration.";
     assert s.replaceAll('t', 'y') == 4;
     assert s.getRaw() == "This was a demo. And because yhis was a d, iy was a demonsyrayion.";
+    // Inserted text is not searched again
+    String inserted = String("abab");
+    assert inserted.replaceAll("b", "ab") == 2;
+    assert inserted.getRaw() == "aabaab";
+    inserted = String("hello world");
+    assert inserted.replaceAll("o", "oo") == 2;
+    assert inserted.getRaw() == "helloo woorld";
+    // Neither is an occurrence, that only emerges from joining the text around a removed one
+    inserted = String("aabb");
+    assert inserted.replaceAll("ab", "") == 1;
+    assert inserted.getRaw() == "ab";
+    // Adjacent occurrences, up to the end of the string
+    inserted = String("aaa");
+    assert inserted.replaceAll("a", "") == 3;
+    assert inserted.isEmpty();
+    inserted = String("aaaaa");
+    assert inserted.replaceAll("aa", "a") == 2;
+    assert inserted.getRaw() == "aaa";
+    // A needle, that is longer than the string
+    assert inserted.replaceAll("aaaa", "b") == 0;
     // An empty needle replaces nothing
     assert s.replaceAll("", "x") == 0;
     assert s.replaceAll("", "") == 0;

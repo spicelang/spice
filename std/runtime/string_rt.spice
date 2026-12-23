@@ -801,7 +801,8 @@ public f<bool> String.replace(
 }
 
 /**
- * Replace all occurrences of substring with the replacement string
+ * Replace all occurrences of substring with the replacement string.
+ * The occurrences are replaced from left to right and the inserted text is not searched again.
  *
  * @param needle Substring to replace
  * @param replacement Replacement for the substring
@@ -821,13 +822,14 @@ public f<unsigned long> String.replaceAll(string needle, string replacement) {
 
     unsigned long startIdx = 0l;
     unsigned long foundOccurrences = 0l;
-    const unsigned long needleLength = getRawLength(needle);
     const unsigned long replacementLength = getRawLength(replacement);
 
-    while startIdx <= this.length - needleLength {
-        if !this.replace(needleCopy.getRaw(), replacementCopy.getRaw(), startIdx) {
-            break;
-        }
+    while true {
+        const long matchIdx = this.find(needleCopy.getRaw(), startIdx);
+        if matchIdx == -1l { break; }
+        // Continue behind the inserted text, so that it is not searched again
+        startIdx = cast<unsigned long>(matchIdx);
+        this.replace(needleCopy.getRaw(), replacementCopy.getRaw(), startIdx);
         startIdx += replacementLength;
         foundOccurrences++;
     }
