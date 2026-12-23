@@ -473,7 +473,6 @@ f<bool> Evaluator.loadPointer(const ConstPointer& slot, const Span& span, ConstP
 
 f<bool> Evaluator.storePointer(const ConstPointer& slot, const ConstPointer& pointer, const Span& span) {
     const MemResult written = this.memory.writeWord(slot, cast<unsigned long>(encodePointer(pointer)));
-    this.memory.markPointer(slot);
     return written == MemResult::OK || this.failMemory(written, span);
 }
 
@@ -1788,7 +1787,8 @@ f<bool> Evaluator.readImagePointer(const ConstPointer& slot, const QualType& poi
     const TypeKind itemKind = this.env.types.get(itemType).kind;
     // Raw memory that pointers were stored in would keep addresses of the interpreter
     if itemSize == 0ul || size % itemSize != 0ul || (holdsPointers && itemKind != TypeKind::PTR && itemKind != TypeKind::STRING &&
-        itemKind != TypeKind::STRUCT && itemKind != TypeKind::UNION && itemKind != TypeKind::ARRAY) {
+        itemKind != TypeKind::STRUCT && itemKind != TypeKind::UNION && itemKind != TypeKind::ARRAY && itemKind != TypeKind::FUNCTION &&
+        itemKind != TypeKind::PROCEDURE) {
         return this.failImageType(span);
     }
     builder.bytes += size;

@@ -1,0 +1,23 @@
+// The code of a function is no address during the evaluation, so raw memory that holds one cannot become a constant
+ext f<byte*> malloc(unsigned long);
+
+type Handler struct {
+    f<int>(int) apply
+}
+
+f<int> twice(int x) {
+    return x * 2;
+}
+
+f<const byte*> make() {
+    byte* raw = malloc(sizeof<Handler>());
+    unsafe {
+        Handler* handler = cast<Handler*>(raw);
+        handler.apply = twice;
+    }
+    return raw;
+}
+
+const byte* RAW = make();
+
+f<int> main() {}

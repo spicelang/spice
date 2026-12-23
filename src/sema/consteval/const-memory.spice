@@ -78,7 +78,7 @@ public type ConstAllocation struct {
     public Vector<byte> bytes
     public Vector<byte> written // One entry per byte of `bytes`: 1 if the byte was written
     public bool live
-    public bool holdsPointers // A pointer was stored into it, directly or by a copy
+    public bool holdsPointers // A word other than 0 was stored into it, directly or by a copy
 }
 
 public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
@@ -294,18 +294,28 @@ public const f<unsigned long> ConstMemory.getWordSize() {
 }
 
 /**
- * Write a word in the size of a pointer
+ * Write a word in the size of a pointer. The allocation holds pointers from then on, because the bytes of the word have no meaning outside of the evaluation
  */
 public f<MemResult> ConstMemory.writeWord(const ConstPointer& pointer, unsigned long word) {
+    const MemResult written = this.writeInt(pointer, this.wordSize, this.getStoredWord(word));
+    if written == MemResult::OK && word != 0ul {
+        ConstAllocation& allocation = this.allocations.get(pointer.allocation);
+        allocation.holdsPointers = true;
+    }
+    return written;
+}
+
+// The bytes that stand for a word in memory: the word itself or its handle
+f<unsigned long> ConstMemory.getStoredWord(unsigned long word) {
     if this.wordSize == 8ul {
-        return this.writeInt(pointer, 8ul, word);
+        return word;
     }
     const long key = cast<long>(word);
     if !this.wordHandles.contains(key) {
         this.wordHandles.upsert(key, this.words.getSize());
         this.words.pushBack(key);
     }
-    return this.writeInt(pointer, this.wordSize, this.wordHandles.get(key));
+    return this.wordHandles.get(key);
 }
 
 /**
@@ -431,13 +441,6 @@ public f<bool> ConstMemory.isWritten(const ConstPointer& pointer, unsigned long 
         }
     }
     return true;
-}
-
-public p ConstMemory.markPointer(const ConstPointer& slot) {
-    if !slot.isNull() && cast<unsigned long>(slot.allocation) < this.allocations.getSize() {
-        ConstAllocation& allocation = this.allocations.get(slot.allocation);
-        allocation.holdsPointers = true;
-    }
 }
 
 /**

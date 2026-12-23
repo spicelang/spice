@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:21:19:
+Not supported at compile time: A constant with such pointers or interfaces is not supported yet
+
+21  const byte* RAW = make();
+                      ^^^^^^
