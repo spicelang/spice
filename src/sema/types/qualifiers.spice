@@ -5,18 +5,18 @@ import "@/sema/types/type-kind";
 
 // The qualifiers of a type as one bit set. The seven bools are the bits, with the indices. Merging, matching and the hash have one implementation here.
 
-public const unsigned int QUAL_COMPOSITION = 1u;
-public const unsigned int QUAL_INLINE = 2u;
-public const unsigned int QUAL_PUBLIC = 4u;
-public const unsigned int QUAL_HEAP = 8u;
-public const unsigned int QUAL_UNSIGNED = 16u;
-public const unsigned int QUAL_SIGNED = 32u;
-public const unsigned int QUAL_CONST = 64u;
+public const unsigned int QUAL_COMPOSITION = 1u << 0;
+public const unsigned int QUAL_INLINE = 1u << 1;
+public const unsigned int QUAL_PUBLIC = 1u << 2;
+public const unsigned int QUAL_HEAP = 1u << 3;
+public const unsigned int QUAL_UNSIGNED = 1u << 4;
+public const unsigned int QUAL_SIGNED = 1u << 5;
+public const unsigned int QUAL_CONST = 1u << 6;
 const unsigned int QUAL_BIT_COUNT = 7u;
 // The bits that count for the equality of qualifiers: public, inline and composition do not
-const unsigned int QUAL_EQUALITY_MASK = 120u; // QUAL_CONST | QUAL_SIGNED | QUAL_UNSIGNED | QUAL_HEAP
+const unsigned int QUAL_EQUALITY_MASK = QUAL_CONST | QUAL_SIGNED | QUAL_UNSIGNED | QUAL_HEAP;
 // The bits that the hash folds in: public is left out
-const unsigned int QUAL_KEY_MASK = 123u; // The equality mask, QUAL_INLINE and QUAL_COMPOSITION
+const unsigned int QUAL_KEY_MASK = QUAL_EQUALITY_MASK | QUAL_INLINE | QUAL_COMPOSITION;
 
 public type Qualifiers struct {
     public unsigned int bits

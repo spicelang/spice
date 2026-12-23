@@ -37,7 +37,6 @@ import "@/sema/model/const-pool";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
-import "@/sema/model/ops-rules";
 import "@/sema/types/target-layout";
 import "@/source/source-file";
 import "@/source/source-manager";
@@ -59,7 +58,6 @@ public type BackEndInputs struct {
     public const ModuleGraph* graph
     public const SirBodyTable* bodies
     public const ConstPool* consts
-    public const OpRuleTable* ops
     public Span rootSpan // The span of the ENTRY node of the main source file, which starts at its first token
     public IMicroClock* clock
     public CompileProgress* progress
@@ -148,13 +146,13 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, un
     globals.model = &model;
     globals.shard = shard;
     const SirBody noBody = SirBody();
-    FnEmitContext globalContext = FnEmitContext(&unit, &noBody, inputs.consts, &sema.types, &interner, inputs.ops, inputs.sourceManager, &model);
+    FnEmitContext globalContext = FnEmitContext(&unit, &noBody, inputs.consts, &sema.types, &interner, inputs.sourceManager, &model);
     globals.functions = &globalContext;
     globals.emitModule(module);
     if sema.special.panicHandler.isSet {
         model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
     }
-    FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, inputs.consts, &interner, inputs.ops, inputs.sourceManager, &model);
+    FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, inputs.consts, &interner, inputs.sourceManager, &model);
     emitter.bodies = inputs.bodies;
     globals.lambdas = &emitter;
     globals.emitLambdaGlobals();

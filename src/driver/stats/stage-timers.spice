@@ -41,7 +41,7 @@ public type StageKind enum {
     OBJECT_EMITTER
 }
 
-public const unsigned long STAGE_COUNT = 12ul;
+public const unsigned long STAGE_COUNT = cast<unsigned long>(StageKind::OBJECT_EMITTER) + 1ul; // OBJECT_EMITTER is the last stage
 
 /**
  * @param stage Stage

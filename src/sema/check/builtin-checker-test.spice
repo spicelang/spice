@@ -26,7 +26,6 @@ import "@/sema/names/name-registry";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
-import "@/sema/model/ops-rules";
 import "@/sema/overload/candidate-index";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/sir/sir-body-table";
@@ -104,7 +103,6 @@ public type BuiltinRun struct {
     AstStore store
     public SemaContext sema
     FakeFileSystem fs
-    OpRuleTable ops
     public SirBodyTable bodies
     ConstPool consts
     CallServices services
@@ -169,7 +167,7 @@ public p BuiltinRun.ctor(const string text, const BuiltinRunOptions& options) {
         ITargetLayout* layoutPtr = &this.layout;
         this.services.options.layout = layoutPtr;
     }
-    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.bodies,
         &this.consts, &this.services);
     checker.checkModule(this.root);
 }

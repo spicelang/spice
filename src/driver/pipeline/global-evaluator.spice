@@ -25,7 +25,6 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
-import "@/sema/model/ops-rules";
 import "@/sema/model/resolved";
 import "@/sema/model/triviality";
 import "@/sema/sir/sir-body-table";
@@ -50,7 +49,6 @@ public type GlobalEvaluator struct : IGlobalEvaluation {
     Interner* interner
     SirBodyTable* bodies
     ConstPool* consts
-    OpRuleTable* ops
     ITargetLayout* layout
     IDiagnosticSink* sink
     const SourceManager* sourceManager
@@ -61,7 +59,7 @@ public type GlobalEvaluator struct : IGlobalEvaluation {
     bool imageHoldsLambdas // Whether the value of the last evaluation refers to a lambda
 }
 
-public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, SirBodyTable* bodies, ConstPool* consts, OpRuleTable* ops,
+public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, SirBodyTable* bodies, ConstPool* consts,
     ITargetLayout* layout, IDiagnosticSink* sink, const SourceManager* sourceManager, FieldDefaultService* fieldDefaults, bool zeroFields,
     ModuleGraph* graph, IModuleReadiness* modules) {
     this.visitor = visitor;
@@ -69,7 +67,6 @@ public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner*
     this.interner = interner;
     this.bodies = bodies;
     this.consts = consts;
-    this.ops = ops;
     this.layout = layout;
     this.sink = sink;
     this.sourceManager = sourceManager;
@@ -201,7 +198,7 @@ f<bool> GlobalEvaluator.run(SirBodyId bodyId, const QualType& resultType, const 
     ModelEnv model = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IAggregateShapes* shapes = &model;
     ICalleeBodies* calleesPtr = &callees;
-    const EvalEnv env = makeEvalEnv(*this.sema, *this.consts, *this.ops, this.layout, shapes, calleesPtr);
+    const EvalEnv env = makeEvalEnv(*this.sema, *this.consts, this.layout, shapes, calleesPtr);
     Evaluator evaluator = Evaluator(env, EvalLimits());
     const EvalStatus status = evaluator.evaluateInitializer(body, resultType, value, image, blobs);
     if status == EvalStatus::OK {

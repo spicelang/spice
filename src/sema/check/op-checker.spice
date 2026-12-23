@@ -25,15 +25,13 @@ import "@/syntax/ast/ast-node";
 public type OpChecker struct {
     FnCheckContext* ctx
     TypePrinter* printer
-    const OpRuleTable* table
     SemaContext* sema
     Interner* interner
 }
 
-public p OpChecker.ctor(FnCheckContext* ctx, TypePrinter* printer, const OpRuleTable* table, SemaContext* sema, Interner* interner) {
+public p OpChecker.ctor(FnCheckContext* ctx, TypePrinter* printer, SemaContext* sema, Interner* interner) {
     this.ctx = ctx;
     this.printer = printer;
-    this.table = table;
     this.sema = sema;
     this.interner = interner;
 }
@@ -106,15 +104,15 @@ public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType&
     const QualType lhs = unwrapOperands ? removeReferenceWrapper(store, lhsIn) : lhsIn;
     const QualType rhs = unwrapOperands ? removeReferenceWrapper(store, rhsIn) : rhsIn;
     const OpInfo info = getOpInfo(op);
-    rule = lookupOpRule(store, *this.table, op, lhs, rhs);
+    rule = lookupOpRule(store, op, lhs, rhs);
     if rule == noOpRuleId() {
         this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getBinaryOpErrorMessage(*this.printer, info.symbol, lhs, rhs, customPrefix));
         return this.getUnresolved();
     }
-    if this.table.get(rule).hasFlag(OPF_UNSAFE) {
+    if getOpRule(rule).hasFlag(OPF_UNSAFE) {
         this.ensureUnsafeAllowedBinary(node, info.symbol, lhs, rhs);
     }
-    return computeOpResult(store, *this.table, rule, lhs, rhs);
+    return computeOpResult(store, rule, lhs, rhs);
 }
 
 /**
@@ -124,13 +122,13 @@ public f<QualType> OpChecker.checkUnary(NodeId node, OpKind op, const QualType& 
     TypeStore& store = *this.ctx.types;
     const QualType operand = removeReferenceWrapper(store, operandIn);
     const OpInfo info = getOpInfo(op);
-    rule = lookupOpRule(store, *this.table, op, operand, operand);
+    rule = lookupOpRule(store, op, operand, operand);
     if rule == noOpRuleId() {
         this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getUnaryOpErrorMessage(*this.printer, info.symbol, operand));
         return this.getUnresolved();
     }
-    if this.table.get(rule).hasFlag(OPF_UNSAFE) {
+    if getOpRule(rule).hasFlag(OPF_UNSAFE) {
         this.ensureUnsafeAllowedUnary(node, info.symbol, operand);
     }
-    return computeOpResult(store, *this.table, rule, operand, operand);
+    return computeOpResult(store, rule, operand, operand);
 }

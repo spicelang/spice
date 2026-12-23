@@ -27,6 +27,7 @@ public type RuntimeModule enum {
  * The number of runtime modules, which are the first RUNTIME_MODULE_COUNT entries of `getRuntimeModuleAt`
  */
 public const unsigned int RUNTIME_MODULE_COUNT = 8u;
+static_assert(cast<unsigned int>(RuntimeModule::LIBC_RT) == 1u << (RUNTIME_MODULE_COUNT - 1u), "RUNTIME_MODULE_COUNT does not match RuntimeModule");
 
 /**
  * Names of a runtime module

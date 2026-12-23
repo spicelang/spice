@@ -62,7 +62,6 @@ public type TestBodyBuilder struct {
     Interner interner
     ConstPool consts
     SourceManager sources
-    OpRuleTable ops
     SirBody body
     FileId file
     public bool releaseBuild
@@ -580,7 +579,7 @@ public f<SirId> TestBodyBuilder.binary(OpKind op, SirId lhs, SirId rhs, const Qu
     PrimBinaryNode node;
     node.lhs = lhs;
     node.rhs = rhs;
-    node.opRule = this.ops.find(op, this.kindOf(lhs), this.kindOf(rhs));
+    node.opRule = findOpRule(op, this.kindOf(lhs), this.kindOf(rhs));
     assert node.opRule != noOpRuleId();
     return this.body.store.addPrimBinary(node, resultType, Span());
 }
@@ -588,7 +587,7 @@ public f<SirId> TestBodyBuilder.binary(OpKind op, SirId lhs, SirId rhs, const Qu
 public f<SirId> TestBodyBuilder.unary(OpKind op, SirId operand, const QualType& resultType) {
     PrimUnaryNode node;
     node.operand = operand;
-    node.opRule = this.ops.find(op, getKind(this.store, this.typeOf(operand).id), TypeKind::INVALID);
+    node.opRule = findOpRule(op, getKind(this.store, this.typeOf(operand).id), TypeKind::INVALID);
     assert node.opRule != noOpRuleId();
     return this.body.store.addPrimUnary(node, resultType, Span());
 }
@@ -597,7 +596,7 @@ public f<SirId> TestBodyBuilder.incDec(OpKind op, SirId place, bool prefix) {
     IncDecNode node;
     node.place = place;
     node.prefix = prefix;
-    node.opRule = this.ops.find(op, getKind(this.store, this.typeOf(place).id), TypeKind::INVALID);
+    node.opRule = findOpRule(op, getKind(this.store, this.typeOf(place).id), TypeKind::INVALID);
     assert node.opRule != noOpRuleId();
     return this.body.store.addIncDec(node, this.typeOf(place), Span());
 }
@@ -1076,7 +1075,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
         globals.model = &model;
         globals.emitModule(makeModuleId(0u));
     }
-    FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
+    FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.sources, &model);
     emitter.bodies = &builder.lambdaBodies;
     emitter.emit(spec, builder.body);
     unit.debug.finalize();

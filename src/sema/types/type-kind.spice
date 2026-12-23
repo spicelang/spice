@@ -32,6 +32,8 @@ public type TypeKind enum {
     UNION
 }
 
+public const int TYPE_KIND_COUNT = TypeKind::UNION + 1; // UNION is the last kind
+
 /**
  * @param kind Kind of a type
  * @return Ordinal of the kind, the position in the enum

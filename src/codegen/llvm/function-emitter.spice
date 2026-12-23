@@ -24,7 +24,6 @@ import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/const-pool";
 import "@/sema/model/decl-id";
-import "@/sema/model/ops-rules";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
@@ -90,18 +89,16 @@ public type FunctionEmitter struct : ILambdaEmitter {
     const TypeStore* store
     const ConstPool* consts
     const Interner* interner
-    const OpRuleTable* ops
     const SourceManager* sources
     const ModelView* model
 }
 
-public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const ConstPool* consts, const Interner* interner, const OpRuleTable* ops,
+public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const ConstPool* consts, const Interner* interner,
     const SourceManager* sources, const ModelView* model) {
     this.unit = unit;
     this.store = store;
     this.consts = consts;
     this.interner = interner;
-    this.ops = ops;
     this.sources = sources;
     this.model = model;
 }
@@ -111,7 +108,7 @@ public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const C
  * @return A context of the emitters with the state of this emitter
  */
 public f<FnEmitContext> FunctionEmitter.createContext(const SirBody* body) {
-    return FnEmitContext(this.unit, body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
+    return FnEmitContext(this.unit, body, this.consts, this.store, this.interner, this.sources, this.model);
 }
 
 /**
@@ -121,7 +118,7 @@ public f<FnEmitContext> FunctionEmitter.createContext(const SirBody* body) {
  */
 public p FunctionEmitter.declareExt(DeclId decl) {
     const SirBody body;
-    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
+    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.sources, this.model);
     declareExtFunction(ctx, decl);
 }
 
@@ -135,7 +132,7 @@ public p FunctionEmitter.declareExt(DeclId decl) {
 #[ignoreUnusedReturnValue]
 public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
     assert isSirId(body.root);
-    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
+    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.sources, this.model);
     // A release build does not store the default values (a union always starts in its unset state)
     ctx.storeDefaults = !this.unit.settings.releaseBuild;
     ctx.elideFieldGeps = spec.isImplicit;

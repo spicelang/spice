@@ -29,7 +29,6 @@ import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/triviality";
 import "@/sema/model/model-env";
-import "@/sema/model/ops-rules";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
 import "@/sema/overload/generic-hooks";
@@ -108,7 +107,6 @@ public type BodyChecker struct {
     const SourceManager* sources
     ModuleId module
     FileId file
-    const OpRuleTable* ops
     SirBodyTable* bodies
     ConstPool* consts // The pool of the compilation: the stored bodies refer to it
     CallServices* calls // The candidates and the matcher of the calls
@@ -118,7 +116,7 @@ public type BodyChecker struct {
 }
 
 public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sources, ModuleId module,
-    FileId file, const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts, CallServices* calls) {
+    FileId file, SirBodyTable* bodies, ConstPool* consts, CallServices* calls) {
     this.ast = ast;
     this.sema = sema;
     this.interner = interner;
@@ -126,7 +124,6 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
     this.sources = sources;
     this.module = module;
     this.file = file;
-    this.ops = ops;
     this.bodies = bodies;
     this.consts = consts;
     this.calls = calls;
@@ -318,7 +315,7 @@ p BodyChecker.checkStaticAssert(NodeId def) {
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
-    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, envPtr, &this.calls.matcher,
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
@@ -373,7 +370,7 @@ public f<SirBodyId> BodyChecker.checkConstantExpression(NodeId valueNode, const 
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
-    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, envPtr, &this.calls.matcher,
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
@@ -621,7 +618,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
-    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, envPtr, &this.calls.matcher,
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
@@ -1094,14 +1091,14 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
-    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, envPtr, &this.calls.matcher,
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
     ctx.isStdFile = this.isStdFile;
     ctx.isTestCode = function.flags.isTest || function.flags.isTestOnly;
     // The lambdas of the body are bodies of their own, which share the services of this one
-    LambdaFactory lambdaFactory = LambdaFactory(this.ast, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.file, this.sink, this.ops,
+    LambdaFactory lambdaFactory = LambdaFactory(this.ast, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.file, this.sink,
         envPtr, &this.calls.matcher, &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph, targetsPtr, this.consts, this.bodies);
     ILambdaBodies* lambdaFactoryPtr = &lambdaFactory;
     exprs.lambdas = lambdaFactoryPtr;

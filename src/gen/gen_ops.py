@@ -3,8 +3,7 @@
 Reads src/sema/model/ops.def (the format is described in its header) and writes, below src/sema/model/:
   ops-enums.spice  OpKind, LoweringKind, OperandPrep, the flags, ResultSel, SignPolicy and getOpInfo (the properties of an operator)
   ops-rule.spice   OpRule, a row of the table
-  ops-rules.spice  OpRuleTable (the rows in the order of the definition, built once, and the lookup by operator and operand kinds)
-  ops-rows-<n>.spice  the rows and the finder of each operator, in chunks of at most ROWS_PER_FILE rows (the size budget of a file)
+  ops-rules.spice  the rows in the order of the definition as a constant, and the lookup by operator and operand kinds
   ops-rules-test.spice  a test that every row is found again by its key, and the row counts of the operators
 """
 import re
@@ -19,7 +18,6 @@ NAME = "ops"
 DEF_PATH = "src/sema/model/ops.def"
 OUT_DIR = "src/sema/model/"
 GENERATOR = "src/gen/gen_ops.py"
-ROWS_PER_FILE = 130
 
 KINDS = {"D": "DOUBLE", "I": "INT", "S": "SHORT", "L": "LONG", "B": "BYTE", "C": "CHAR", "STR": "STRING", "Z": "BOOL", "FN": "FUNCTION",
          "PR": "PROCEDURE", "P": "PTR"}
@@ -287,55 +285,25 @@ def validate(d: Definition) -> None:
                 raise SystemExit(f"error: ops.def: operator {op.name} row {r.lhs}:{r.rhs} has the unknown lowering {r.lowering} or preparation {r.prep}")
 
 
-def camel(name: str) -> str:
-    return "".join(part.capitalize() for part in name.split("_"))
-
-
 def flag_expr(flags: list[str]) -> str:
     return " | ".join(f"OPF_{f}" for f in flags) if flags else "0u"
 
 
-def op_view(op: Op, first_index: int) -> dict:
-    """What the templates need to know about an operator: its rows, and the rows grouped by lhs kind for the finder."""
-    by_lhs: dict[str, list[dict]] = {}
-    for i, r in enumerate(op.rules):
-        by_lhs.setdefault(r.lhs, []).append({"rhs": r.rhs, "index": first_index + i})
+def op_view(op: Op) -> dict:
+    """What the templates need to know about an operator, and its rows."""
     rules = [{"op": r.op, "lhs": r.lhs, "rhs": r.rhs, "result_sel": r.result_sel, "result_kind": r.result_kind, "flags": flag_expr(r.flags),
               "lowering": r.lowering, "prep": r.prep} for r in op.rules]
-    return {"name": op.name, "camel": camel(op.name), "symbol": op.symbol, "overload": op.overload, "unary": op.unary, "preserve": op.preserve,
-            "sign": op.sign, "rules": rules, "by_lhs": [{"lhs": lhs, "entries": entries} for lhs, entries in by_lhs.items()]}
+    return {"name": op.name, "symbol": op.symbol, "overload": op.overload, "unary": op.unary, "preserve": op.preserve, "sign": op.sign, "rules": rules}
 
 
-def op_views(ops: list[Op], first_index: int = 0) -> list[dict]:
-    """The views of consecutive operators. `first_index` is the index in the whole table of the first row of the first operator."""
-    views = []
-    for op in ops:
-        views.append(op_view(op, first_index))
-        first_index += len(op.rules)
-    return views
-
-
-def chunks(d: Definition) -> list[list[Op]]:
-    """The operators in the order of the definition, in groups of at most ROWS_PER_FILE rows (an operator is never split)"""
-    groups: list[list[Op]] = [[]]
-    for op in d.ops:
-        if groups[-1] and sum(len(o.rules) for o in groups[-1]) + len(op.rules) > ROWS_PER_FILE:
-            groups.append([])
-        groups[-1].append(op)
-    return groups
+def op_views(ops: list[Op]) -> list[dict]:
+    return [op_view(op) for op in ops]
 
 
 def emit_enums(d: Definition) -> str:
-    flags = [{"name": flag, "value": 1 << i} for i, flag in enumerate(d.flags)]
+    flags = [{"name": flag, "bit": i} for i, flag in enumerate(d.flags)]
     return render("ops-enums.spice.j2", GENERATOR, DEF_PATH, ops=op_views(d.ops), op_names=[op.name for op in d.ops],
                   lowering=d.enums["LoweringKind"], preps=d.enums["OperandPrep"], flags=flags)
-
-
-def emit_rows(d: Definition, number: int) -> str:
-    group = chunks(d)[number - 1]
-    first = sum(len(o.rules) for o in d.ops[:d.ops.index(group[0])])
-    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/model/ops-enums"', '"@/sema/model/ops-rule"', '"@/sema/types/type-kind"']
-    return render("ops-rows.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(group, first))
 
 
 def emit_rule_struct() -> str:
@@ -343,8 +311,7 @@ def emit_rule_struct() -> str:
 
 
 def emit_rules(d: Definition) -> str:
-    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/model/body-ids"', '"@/sema/model/ops-enums"', '"@/sema/model/ops-rule"', '"@/sema/types/type-kind"'] \
-        + [f'"@/sema/model/ops-rows-{n}"' for n in range(1, len(chunks(d)) + 1)]
+    imports = ['"@/base/id"', '"@/sema/model/body-ids"', '"@/sema/model/ops-enums"', '"@/sema/model/ops-rule"', '"@/sema/types/type-kind"']
     return render("ops-rules.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(d.ops), total=len(d.rules()))
 
 
@@ -355,7 +322,5 @@ def emit_rules_test(d: Definition) -> str:
 
 def generate(root: Path) -> dict[str, str]:
     d = parse((root / DEF_PATH).read_text(encoding="utf-8"))
-    files = {OUT_DIR + "ops-enums.spice": emit_enums(d), OUT_DIR + "ops-rule.spice": emit_rule_struct(), OUT_DIR + "ops-rules.spice": emit_rules(d), OUT_DIR + "ops-rules-test.spice": emit_rules_test(d)}
-    for number in range(1, len(chunks(d)) + 1):
-        files[OUT_DIR + f"ops-rows-{number}.spice"] = emit_rows(d, number)
-    return files
+    return {OUT_DIR + "ops-enums.spice": emit_enums(d), OUT_DIR + "ops-rule.spice": emit_rule_struct(), OUT_DIR + "ops-rules.spice": emit_rules(d),
+            OUT_DIR + "ops-rules-test.spice": emit_rules_test(d)}

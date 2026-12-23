@@ -15,7 +15,6 @@ import "@/sema/lower/implicit-members";
 import "@/sema/model/const-pool";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
-import "@/sema/model/ops-rules";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
@@ -38,7 +37,6 @@ public type FieldDefaultService struct : IFieldDefaultChecker {
     SemaContext* sema
     Interner* interner
     const SourceManager* sourceManager
-    const OpRuleTable* ops
     SirBodyTable* bodies
     ConstPool* consts
     CallServices* calls
@@ -46,13 +44,12 @@ public type FieldDefaultService struct : IFieldDefaultChecker {
     DiscardSink sink
 }
 
-public p FieldDefaultService.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, const SourceManager* sourceManager, const OpRuleTable* ops,
+public p FieldDefaultService.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, const SourceManager* sourceManager,
     SirBodyTable* bodies, ConstPool* consts, CallServices* calls, ITypeRuntimeHooks* runtimeHooks) {
     this.loader = loader;
     this.sema = sema;
     this.interner = interner;
     this.sourceManager = sourceManager;
-    this.ops = ops;
     this.bodies = bodies;
     this.consts = consts;
     this.calls = calls;
@@ -71,7 +68,7 @@ public f<SirId> FieldDefaultService.checkFieldDefault(SirBody& body, StructInsta
     const ModuleId module = this.sema.decls.get(decl).module;
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
     IDiagnosticSink* sinkPtr = &this.sink;
-    BodyChecker checker = BodyChecker(&syntax.store, this.sema, this.interner, sinkPtr, this.sourceManager, module, syntax.file, this.ops, this.bodies, this.consts,
+    BodyChecker checker = BodyChecker(&syntax.store, this.sema, this.interner, sinkPtr, this.sourceManager, module, syntax.file, this.bodies, this.consts,
         this.calls);
     checker.setRuntimeHooks(this.runtimeHooks);
     checker.isStdFile = this.loader.graph.get(module).isStd;

@@ -17,7 +17,6 @@ import "@/sema/dump/instance-dump";
 import "@/sema/dump/sir-dump";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/const-pool";
-import "@/sema/model/ops-rules";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-printer";
 import "@/source/source-manager";
@@ -63,11 +62,10 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
  * @param loader Loader that knows the modules and their syntax
  * @param bodies The checked bodies, which know the scopes of the instances of the functions
  * @param consts The constants that the bodies refer to
- * @param ops The rules of the operators that the bodies refer to
  * @return Whether the dumps went through. If not, the error went to the sink
  */
 public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
-    ModuleLoader& loader, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops) {
+    ModuleLoader& loader, const SirBodyTable* bodies, const ConstPool* consts) {
     if options.dump.dumpSymbolTable {
         SymbolTableDumper dumper = SymbolTableDumper(&sema, &interner, &sourceManager, bodies);
         for unsigned long i = 0ul; i < loader.graph.size(); i++ {
@@ -94,7 +92,7 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
         }
     }
     if options.dump.dumpSir {
-        SirDumper dumper = SirDumper(&sema, &interner, bodies, consts, ops);
+        SirDumper dumper = SirDumper(&sema, &interner, bodies, consts);
         const String text = dumper.dump(loader.graph, makeModuleId(0u));
         const Module& mainFile = loader.graph.get(makeModuleId(0u));
         if !outputDump(options, sink, String("SIR"), getSirDumpFileName(mainFile), text) {

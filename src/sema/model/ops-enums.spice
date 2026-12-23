@@ -134,11 +134,11 @@ public type SignPolicy enum {
     BOTH
 }
 
-public const unsigned int OPF_UNSAFE = 1u;
-public const unsigned int OPF_KEEP_LHS_ENTRY = 2u;
-public const unsigned int OPF_RHS_UNSIGNED = 4u;
-public const unsigned int OPF_POINTS_TO_CHAR = 8u;
-public const unsigned int OPF_SIGN_FROM_LHS = 16u;
+public const unsigned int OPF_UNSAFE = 1u << 0;
+public const unsigned int OPF_KEEP_LHS_ENTRY = 1u << 1;
+public const unsigned int OPF_RHS_UNSIGNED = 1u << 2;
+public const unsigned int OPF_POINTS_TO_CHAR = 1u << 3;
+public const unsigned int OPF_SIGN_FROM_LHS = 1u << 4;
 
 /**
  * The properties of an operator that its rows share

@@ -9,7 +9,7 @@ import "@/sema/dump/sir-dump";
 #[test]
 f<bool> testDumpPrintsTheBodiesOfAModule() {
     CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
-    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts);
     const String text = dumper.dumpModule(run.module, String("source.spice"));
     assert text.contains("module source.spice\n");
     assert text.contains("fn f<int> add(%a: int, %b: int) {\n");
@@ -22,7 +22,7 @@ f<bool> testDumpPrintsTheBodiesOfAModule() {
 #[test]
 f<bool> testDumpIsStable() {
     CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
-    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts);
     const String text = dumper.dumpModule(run.module, String("source.spice"));
     // The entities are written by name, the operator as its symbol with the lowering, a call by its signature and the positions are left out
     assert text.contains("  return add(int,int)(int(1), int(2))\n");
@@ -35,7 +35,7 @@ f<bool> testDumpIsStable() {
 #[test]
 f<bool> testDumpNumbersLocalsOfTheSameName() {
     CallRun run = CallRun("f<int> main() {\n    int sum = 0;\n    {\n        int x = 1;\n        sum += x;\n    }\n    {\n        int x = 2;\n        sum += x;\n    }\n    return sum;\n}\n");
-    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts);
     const String text = dumper.dumpModule(run.module, String("source.spice"));
     assert text.contains("    let %x: int = int(1)\n");
     assert text.contains("    let %x.2: int = int(2)\n");
@@ -46,7 +46,7 @@ f<bool> testDumpNumbersLocalsOfTheSameName() {
 #[test]
 f<bool> testDumpWritesTheControlFlowLikeSource() {
     CallRun run = CallRun("f<int> main() {\n    int i = 0;\n    while i < 3 {\n        i++;\n    }\n    if i == 3 {\n        return 1;\n    } else {\n        return 2;\n    }\n}\n");
-    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts);
     const String text = dumper.dumpModule(run.module, String("source.spice"));
     assert text.contains("  while (%i <[ICMP_LT, rhsFirst] int(3)) {\n    %i++[INC]\n  }\n");
     assert text.contains("  if (%i ==[ICMP_EQ, rhsFirst] int(3)) {\n    return int(1)\n  } else {\n    return int(2)\n  }\n");
@@ -56,7 +56,7 @@ f<bool> testDumpWritesTheControlFlowLikeSource() {
 #[test]
 f<bool> testDumpGroupsADereferenceThatIsIndexed() {
     CallRun run = CallRun("f<int> main() {\n    int[2] values = [1, 2];\n    int[2]* grid = &values;\n    return (*grid)[1];\n}\n");
-    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts);
     const String text = dumper.dumpModule(run.module, String("source.spice"));
     assert text.contains("(*%grid)[");
     assert !text.contains("*%grid[");
