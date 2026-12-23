@@ -812,6 +812,8 @@ public f<unsigned long> String.replaceAll(string needle, string replacement) {
     if cast<char*>(needle) == nil<char*> || cast<char*>(replacement) == nil<char*> {
         return 0l;
     }
+    // An empty needle matches everywhere, so the search would never come to an end
+    if getRawLength(needle) == 0l { return 0l; }
 
     // Both may point into the own buffer, which every replacement modifies, so copy them first
     const String needleCopy = String(needle);
