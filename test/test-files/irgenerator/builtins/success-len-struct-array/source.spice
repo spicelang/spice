@@ -1,0 +1,43 @@
+type Point struct {
+    public int x
+}
+
+p Point.ctor(int x) {
+    this.x = x;
+}
+
+type Resource struct {
+    int id
+}
+
+p Resource.ctor(int id) {
+    this.id = id;
+}
+
+p Resource.dtor() {
+    printf("Dtor %d\n", this.id);
+}
+
+type Holder struct {
+    public Point[4] points
+}
+
+const Point[3] POINTS = [Point(1), Point(2), Point(3)];
+static_assert(len(POINTS) == 3l, "Wrong length at compile time");
+
+f<long> getLength(const Point[2]& points) {
+    return len(points);
+}
+
+f<int> main() {
+    printf("Global: %d\n", len(POINTS));
+    Point[2] points = [Point{1}, Point{2}];
+    printf("Local: %d\n", len(points));
+    printf("Reference: %d\n", getLength(points));
+    Holder holder = Holder{[Point(1), Point(2), Point(3), Point(4)]};
+    printf("Field: %d\n", len(holder.points));
+    Resource[2] resources = [Resource(1), Resource(2)];
+    printf("With dtor: %d\n", len(resources));
+    String[5] strings;
+    printf("Strings: %d\n", len(strings));
+}
