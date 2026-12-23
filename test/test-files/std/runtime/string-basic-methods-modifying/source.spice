@@ -39,6 +39,10 @@ f<int> main() {
     assert s.getRaw() == "This was a demo. And because this was a d, it was a demonstration.";
     assert s.replaceAll('t', 'y') == 4;
     assert s.getRaw() == "This was a demo. And because yhis was a d, iy was a demonsyrayion.";
+    // An empty needle replaces nothing
+    assert s.replaceAll("", "x") == 0;
+    assert s.replaceAll("", "") == 0;
+    assert s.getRaw() == "This was a demo. And because yhis was a d, iy was a demonsyrayion.";
     String test = String("Test");
     test.insert(4, '.');
     test.insert(2, "--");
