@@ -1,7 +1,7 @@
 # Technical Specification for compile-time evaluation
 
-> **Status: in implementation**, see [Implementation steps](#implementation-steps). Spice code can use it in
-> `static_assert` and in the initializers of global variables. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
+> **Status: implemented**, see [Implementation steps](#implementation-steps). Spice code can use it in
+> `static_assert`, in the initializers of global variables, in `case` labels and in array sizes. Names of diagnostics are proposals. The open points are listed in [Open questions](#open-questions).
 
 ## Decisions of the review
 
@@ -23,9 +23,8 @@
 - [x] Phase 2: Constant contexts for global initializers and `static_assert`
 - [x] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`): arrays, structs, strings, pointers with the
       memory that they point to, functions, unions and lambdas without captures
-- [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels). `case` labels and array
-      sizes in function bodies are done. Sizes in declarations can use operators and constants, calls in them are open
-- [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
+- [x] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels)
+- [x] Add tests (reference tests, unit tests, differential tests) and docs for each phase
 
 ## Motivation
 
@@ -263,8 +262,20 @@ that is not a literal lazily: the type gets a pending size, and the first use th
 declaration phase) forces the evaluation through `BodyQuery`. The rules for cycles are the same as above.
 
 Pending sizes are not implemented: the interned types, the signatures and the layouts would all have to be patched.
-Instead, a size in a declaration is evaluated while the declaration is prepared, and is limited to expressions that need
-no function body: literals, operators, casts, enum items and constants that are declared before and are made of the same.
+Instead, a size in a declaration is evaluated while the declaration is prepared, which happens in the order of the source.
+The evaluation checks the bodies of the functions that it calls, and a body is checked once, so everything that these bodies
+can reach has to be prepared. `DeclarationReadiness` (`src/driver/pipeline/declaration-readiness.spice`) decides that before
+anything is checked, by the names in the expression and in the declarations that they stand for:
+
+- A module that is prepared together with all of its imports is ready as a whole.
+- In any other module (the one that is being prepared, or one in a cycle of imports), a declaration has to stand before the use.
+  All overloads of a called function have to be prepared, because another one could be the better match.
+- The structs, interfaces and unions of such a module are never ready, because the implicit members of a struct are decided
+  once its module is prepared. An operator function that does not take one of them could be used without its name, so it has
+  to be prepared as well.
+
+The names are followed without the scopes of the local variables. A local variable with the name of a function that is declared
+later is rejected, too.
 
 ### `static_assert`
 

@@ -1,0 +1,263 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/driver/pipeline/body-visitor";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/resolved";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr";
+import "@/syntax/ast/nodes-type";
+
+/**
+ * Says which modules are prepared completely. The pipeline implements it
+ */
+public type IModuleReadiness interface {
+    /**
+     * @param module The module
+     * @return Whether all declarations of the module are prepared, including the implicit members of its structs
+     */
+    public f<bool> isModuleComplete(ModuleId module);
+}
+
+const string OPERATOR_PREFIX = "op."; // The names of the operator functions start with it
+
+/**
+ * Decides whether an expression can be evaluated while the declarations are prepared, which happens in the order of the source. The evaluation checks the bodies
+ * of the functions that it calls, and a body is checked once. So everything that these bodies can reach has to be prepared before.
+ *
+ * The names in the expression are followed through the declarations that they stand for, without a check of the types. A module that is prepared together with
+ * everything it imports is ready as a whole. In any other module, a declaration has to be prepared already, with all overloads of a function. The structs of such
+ * a module are never ready: their implicit members are decided once the whole module is prepared. So no value of such a struct can occur, and no method has to be
+ * followed.
+ */
+public type DeclarationReadiness struct {
+    BodyVisitor* visitor
+    SemaContext* sema
+    Interner* interner
+    ModuleGraph* graph
+    IModuleReadiness* modules
+    Vector<DeclId> visited // The declarations that were followed, so a recursion or a cycle ends. The evaluation reports a cycle of globals
+    Vector<ModuleId> closed // The modules that were found to be closed
+    bool operatorsChecked // Whether `areOperatorsReady` was asked already
+    public String problem // Why the expression cannot be evaluated
+}
+
+public p DeclarationReadiness.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, ModuleGraph* graph, IModuleReadiness* modules) {
+    this.visitor = visitor;
+    this.sema = sema;
+    this.interner = interner;
+    this.graph = graph;
+    this.modules = modules;
+    this.operatorsChecked = false;
+}
+
+/**
+ * @param module The module of the node
+ * @param node An expression, or any other part of a declaration
+ * @return Whether everything that the node can reach is prepared. The reason is in `problem` otherwise
+ */
+public f<bool> DeclarationReadiness.isReady(ModuleId module, NodeId node) {
+    if this.isClosed(module) {
+        return true;
+    }
+    const AstStore& store = *this.visitor.getStore(module);
+    switch store.getKind(node) {
+        case AstNodeKind::ATOMIC_EXPR: {
+            if !this.isNameReady(module, store.getAtomicExpr(node).fqIdentifier) {
+                return false;
+            }
+        }
+        case AstNodeKind::FCT_CALL: {
+            // The name of a method is found in the type of the receiver
+            const FctCallNode& call = store.getFctCall(node);
+            if !isNodeId(call.receiverExpr) && !this.isNameReady(module, call.fqFunctionName) {
+                return false;
+            }
+        }
+        case AstNodeKind::STRUCT_INSTANTIATION: {
+            if !this.isNameReady(module, store.getStructInstantiation(node).fqStructName) {
+                return false;
+            }
+        }
+        case AstNodeKind::CASE_CONSTANT: {
+            if !this.isNameReady(module, store.getCaseConstant(node).fqIdentifier) {
+                return false;
+            }
+        }
+        case AstNodeKind::CUSTOM_DATA_TYPE: {
+            if !this.isNameReady(module, store.getCustomDataType(node).fqTypeName) {
+                return false;
+            }
+        }
+        case AstNodeKind::DATA_TYPE: {
+            const DataTypeNode& dataType = store.getDataType(node);
+            for unsigned int i = 0u; i < dataType.tmQueue.size(); i++ {
+                if !this.isNameReady(module, dataType.tmQueue.get(i).sizeVarName) {
+                    return false;
+                }
+            }
+        }
+        default: {}
+    }
+    Vector<NodeId> children;
+    collectChildren(store, node, children);
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        if !this.isReady(module, children.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A name that stands for no declaration is a local variable or an error, which the check of the body reports
+f<bool> DeclarationReadiness.isNameReady(ModuleId module, Symbol name) {
+    NameEntry entry;
+    if name == noSymbol() {
+        return true;
+    }
+    if !this.sema.names.lookup(module, name, entry) {
+        return true;
+    }
+    if this.isClosed(entry.owner) {
+        return true;
+    }
+    for unsigned long i = 0ul; i < this.visited.getSize(); i++ {
+        if this.visited.get(i) == entry.decl {
+            return true;
+        }
+    }
+    this.visited.pushBack(entry.decl);
+    const string text = this.interner.get(name);
+    switch entry.kind {
+        case DeclKind::FUNCTION, DeclKind::PROCEDURE: { return this.areOverloadsReady(entry.decl, text); }
+        case DeclKind::STRUCT, DeclKind::INTERFACE, DeclKind::UNION: {
+            this.problem = "The size of an array in a declaration cannot use '" + String(text) + "', because the module of this type is not prepared completely yet";
+            return false;
+        }
+        case DeclKind::ENUM, DeclKind::ENUM_ITEM: { return this.sema.resolved.hasEnumValues(entry.decl) || this.failNotDeclared(text); }
+        case DeclKind::ALIAS, DeclKind::GLOBAL_VAR, DeclKind::EXT: {
+            return this.sema.resolved.hasDeclType(entry.decl) ? this.isReady(entry.owner, this.sema.decls.get(entry.decl).node) : this.failNotDeclared(text);
+        }
+        default: { return true; }
+    }
+}
+
+// All functions of the name in the module, because the overload is not known
+f<bool> DeclarationReadiness.areOverloadsReady(DeclId function, string text) {
+    if !this.areOperatorsReady() {
+        return false;
+    }
+    const Symbol name = this.sema.decls.get(function).name;
+    const ModuleId module = this.sema.decls.get(function).module;
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId decl = Id<DeclTag>(cast<unsigned int>(i));
+        const DeclHeader& header = this.sema.decls.get(decl);
+        if header.name != name || header.module != module || (header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE) ||
+            this.sema.decls.getFunction(decl).isMethod() {
+            continue;
+        }
+        if !this.sema.resolved.hasDeclType(decl) {
+            return this.failNotDeclared(text);
+        }
+        if !this.isReady(module, header.node) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The body of a function can use an operator function without its name. One that takes a struct of a module, that is not closed, cannot be reached
+f<bool> DeclarationReadiness.areOperatorsReady() {
+    if this.operatorsChecked {
+        return true;
+    }
+    this.operatorsChecked = true;
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId decl = Id<DeclTag>(cast<unsigned int>(i));
+        const DeclHeader& header = this.sema.decls.get(decl);
+        if (header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE) || this.sema.resolved.hasDeclType(decl) {
+            continue;
+        }
+        const string name = this.interner.get(header.name);
+        if !String(name).startsWith(OPERATOR_PREFIX) || this.isClosed(header.module) {
+            continue;
+        }
+        const Vector<ParamDecl>& params = this.sema.decls.getFunction(decl).params;
+        bool isReachable = true;
+        for unsigned long j = 0ul; j < params.getSize(); j++ {
+            isReachable = isReachable && !this.usesOpenAggregate(header.module, params.get(j).typeExpr);
+        }
+        if isReachable {
+            return this.failNotDeclared(name);
+        }
+    }
+    return true;
+}
+
+// Whether a type names a struct, interface or union of a module that is not closed
+f<bool> DeclarationReadiness.usesOpenAggregate(ModuleId module, NodeId typeNode) {
+    const AstStore& store = *this.visitor.getStore(module);
+    NameEntry entry;
+    if store.getKind(typeNode) == AstNodeKind::CUSTOM_DATA_TYPE && this.sema.names.lookup(module, store.getCustomDataType(typeNode).fqTypeName, entry) &&
+        (entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::UNION) && !this.isClosed(entry.owner) {
+        return true;
+    }
+    Vector<NodeId> children;
+    collectChildren(store, typeNode, children);
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        if this.usesOpenAggregate(module, children.get(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+f<bool> DeclarationReadiness.failNotDeclared(string text) {
+    this.problem = "The size of an array in a declaration can only use what is declared before it, but '" + String(text) + "' is not";
+    return false;
+}
+
+// Whether the module and everything that it imports, directly or not, is prepared
+f<bool> DeclarationReadiness.isClosed(ModuleId module) {
+    if !this.modules.isModuleComplete(module) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < this.closed.getSize(); i++ {
+        if this.closed.get(i) == module {
+            return true;
+        }
+    }
+    Vector<ModuleId> reached;
+    reached.pushBack(module);
+    for unsigned long i = 0ul; i < reached.getSize(); i++ {
+        const Vector<ModuleDependency> dependencies = this.graph.getDependencies(reached.get(i));
+        for unsigned long j = 0ul; j < dependencies.getSize(); j++ {
+            const ModuleId dependency = dependencies.get(j).module;
+            bool known = false;
+            for unsigned long k = 0ul; k < reached.getSize(); k++ {
+                known = known || reached.get(k) == dependency;
+            }
+            if known {
+                continue;
+            }
+            if !this.modules.isModuleComplete(dependency) {
+                return false;
+            }
+            reached.pushBack(dependency);
+        }
+    }
+    this.closed.pushBack(module);
+    return true;
+}

@@ -1,0 +1,9 @@
+f<int> divide(int divisor) {
+    return 10 / divisor;
+}
+
+type S struct {
+    int[divide(0)] values
+}
+
+f<int> main() {}

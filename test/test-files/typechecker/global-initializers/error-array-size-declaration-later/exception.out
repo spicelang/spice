@@ -1,8 +1,5 @@
-[Error|Compiler]:
-Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
-
 [Error|Semantic] ./source.spice:2:9:
-Not supported at compile time: The size of an array in a declaration can only use literals, operators and constants that are declared before it and need no function call
+Not supported at compile time: The size of an array in a declaration can only use what is declared before it, but 'LATER' is not
 
 2  int[LATER * 2] values
        ^^^^^^^^^

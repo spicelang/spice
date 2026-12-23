@@ -1,0 +1,94 @@
+import "std/data/vector";
+import "std/iterator/array-iterator";
+import "sizes" as sizes;
+
+// The size of an array in a declaration can call functions that are declared before it, also through constants
+type Mode enum { SMALL, LARGE }
+type T dyn;
+type Mapper alias f<int>(int);
+
+const int[4] TABLE = [1, 2, 3, 4];
+
+f<int> popcount(unsigned int value) {
+    int count = 0;
+    while value != 0u {
+        count += cast<int>(value & 1u);
+        value = value >> 1u;
+    }
+    return count;
+}
+
+f<int> fib(int n) {
+    return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+f<int> sumTable() {
+    int sum = 0;
+    foreach int item : TABLE {
+        sum += item;
+    }
+    return sum;
+}
+
+f<int> textLength(string text) {
+    String copy = String(text);
+    copy += "!";
+    return cast<int>(copy.getLength());
+}
+
+f<int> getModeSize(Mode mode) {
+    switch mode {
+        case Mode::SMALL: { return 2; }
+        default: { return 20; }
+    }
+}
+
+f<int> getTypeSize<T>(T _value) {
+    return cast<int>(sizeof<T>());
+}
+
+f<int> callLambda(int value) {
+    Mapper mapper = f<int>(int x) {
+        return x + 1;
+    };
+    return mapper(value);
+}
+
+f<int> getArea() {
+    Pair pair = sizes::makePair();
+    return pair.first * pair.second;
+}
+
+const int ITEMS = sizes::countItems(3);
+const int DOUBLED = popcount(0x7u) * 2;
+
+type Block<T> struct {
+    T[popcount(0xFFu)] bits
+    int[fib(7)] recursive
+    int[sumTable()] table
+    int[textLength("abc")] text
+    int[getModeSize(Mode::LARGE)] mode
+    int[getTypeSize(1l)] generic
+    int[callLambda(4)] lambda
+    int[getArea()] area
+    int[ITEMS] items
+}
+
+f<int[DOUBLED]> fill(int[popcount(3u)]& values) {
+    int[DOUBLED] filled;
+    for int i = 0; i < len(filled); i++ {
+        filled[i] = values[i % len(values)];
+    }
+    return filled;
+}
+
+f<int> main() {
+    Block<byte> block;
+    printf("%d %d %d %d %d\n", len(block.bits), len(block.recursive), len(block.table), len(block.text), len(block.mode));
+    printf("%d %d %d %d\n", len(block.generic), len(block.lambda), len(block.area), len(block.items));
+    int[2] values = [7, 8];
+    int[6] filled = fill(values);
+    printf("%d %d %d\n", len(filled), filled[4], filled[5]);
+    // The functions are the same at runtime
+    printf("%d %d %d\n", popcount(0xFFu), fib(7), textLength("abc"));
+}

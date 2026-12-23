@@ -16,6 +16,7 @@ import "@/driver/pipeline/comptime-eval";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/progress/compile-progress";
 import "@/driver/pipeline/decl-locations";
+import "@/driver/pipeline/declaration-readiness";
 import "@/driver/pipeline/export-collisions";
 import "@/driver/pipeline/field-default-service";
 import "@/driver/pipeline/global-evaluator";
@@ -98,7 +99,7 @@ public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
     return this.info.getScalarLayout(kind);
 }
 
-public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks {
+public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks, IModuleReadiness {
     public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
     public const DiagnosticEngine* engine // May be nil: the soft errors that the rounds of the bodies end with
     public CompileProgress* progress = nil<CompileProgress*> // May be nil: told when a module is prepared or checked
@@ -116,7 +117,8 @@ public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks 
     DefaultMembers members // The decisions about the implicit members of the structs, and the queue of the structs that wait for them
     Vector<ModuleId> collected // The modules in the order of their front end, which is the order of the preparation. The bodies follow `ModuleRounds`
     public ImportRoots roots // The roots of the imports, which the runtime modules are found with
-    Vector<bool> prepared // By the index of the module id: the declarations of the module are prepared
+    Vector<bool> prepared // By the index of the module id: the declarations of the module are prepared, or being prepared
+    Vector<bool> completed // By the index of the module id: the preparation of the module is done
     ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, nil outside the middle end
     RuntimeRequests* runtimeRequests
     LoaderDeclLocations declLocations // The locations that order the candidates of the calls, which the index asks for whenever it is built
@@ -305,10 +307,18 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     // The values of the global variables with a computed initializer, which the checks of the bodies ask for, and the array sizes of the declarations
     FieldDefaultService fieldDefaults = FieldDefaultService(this.loader, this.sema, this.interner, this.sourceManager, &this.ops, &this.bodies, &this.consts,
         &this.calls, this.runtimeHooks);
+    IModuleReadiness* readiness = this;
     GlobalEvaluator globals = GlobalEvaluator(&visitor, this.sema, this.interner, &this.bodies, &this.consts, &this.ops, this.getTargetLayout(), this.sink,
-        this.sourceManager, &fieldDefaults, this.options.buildMode != BuildMode::RELEASE);
+        this.sourceManager, &fieldDefaults, this.options.buildMode != BuildMode::RELEASE, &this.loader.graph, readiness);
     IGlobalEvaluation* globalsPtr = &globals;
     this.sema.globals = globalsPtr;
+    // The size of an array in a declaration can call functions, whose bodies are checked in the middle of the preparation
+    this.configureBuiltins();
+    this.calls.graph = &this.loader.graph;
+    this.declLocations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
+    this.calls.locations = &this.declLocations;
+    IAggregatePreparation* aggregatesPtr = &visitor;
+    this.sema.aggregates = aggregatesPtr;
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end. A module that a request
     // for a runtime module loads is prepared when it is loaded, and added to the list behind the ones that wait
     if this.collected.getSize() > 0ul && !this.prepareRecursive(mainModule) {
@@ -322,13 +332,9 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
         }
     }
     // The bodies of the functions of the user modules, in the rounds of the modules
-    this.configureBuiltins();
-    this.calls.graph = &this.loader.graph;
     this.refreshCandidates();
     this.candidatesReady = true;
     // The modules are visited from the root down, as often as instances wait for their check. A hard error ends the compilation here.
-    IAggregatePreparation* aggregatesPtr = &visitor;
-    this.sema.aggregates = aggregatesPtr;
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
     bool ok = rounds.run(mainModule);
@@ -480,5 +486,16 @@ f<bool> PipelineHooks.prepareModule(ModuleId module) {
     // The implicit members of the structs of the module, behind the preparation of its methods
     this.members.setModuleFile(module, syntax.file);
     this.members.sweepModule(module);
+    while this.completed.getSize() <= cast<unsigned long>(module.index) {
+        this.completed.pushBack(false);
+    }
+    this.completed[module.index] = true;
     return true;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<bool> PipelineHooks.isModuleComplete(ModuleId module) {
+    return cast<unsigned long>(module.index) < this.completed.getSize() && this.completed.get(module.index);
 }

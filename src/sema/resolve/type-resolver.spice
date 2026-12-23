@@ -426,13 +426,14 @@ f<bool> TypeResolver.evaluateArraySize(NodeId sizeExpr, unsigned int& size) {
     return this.checkArraySize(value, span, size);
 }
 
-// The bodies are checked behind the declarations, so a declaration can only evaluate what needs none of them
+// The declarations are prepared in the order of the source, so a declaration can only evaluate what needs none of the ones behind it
 f<bool> TypeResolver.canEvaluate(ModuleId module, NodeId expr, const Span& span) {
-    if this.sema.globals != nil<IGlobalEvaluation*> && (!this.preparing || this.sema.globals.isDeclarationConstant(module, expr)) {
+    String problem = String("The size of an array cannot be computed here");
+    if this.sema.globals != nil<IGlobalEvaluation*> && (!this.preparing || this.sema.globals.isDeclarationConstant(module, expr, problem)) {
         return true;
     }
-    this.softError(SemanticErrorType::COMPTIME_UNSUPPORTED, span,
-        String("The size of an array in a declaration can only use literals, operators and constants that are declared before it and need no function call"));
+    // The declarations behind this one would not be prepared, so the check of the bodies would only report errors that follow from this one
+    this.abortWithError(SemanticErrorType::COMPTIME_UNSUPPORTED, span, problem);
     return false;
 }
 

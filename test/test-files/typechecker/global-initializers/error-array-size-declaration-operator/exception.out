@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:13:9:
+Not supported at compile time: The size of an array in a declaration can only use what is declared before it, but 'op.plus' is not
+
+13  int[getSize()] values
+        ^^^^^^^^^

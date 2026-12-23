@@ -1,8 +1,5 @@
-[Error|Compiler]:
-Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+[Error|Semantic] ./source.spice:9:5:
+Not supported at compile time: The size of an array in a declaration can only use what is declared before it, but 'four' is not
 
-[Error|Semantic] ./source.spice:8:5:
-Not supported at compile time: The size of an array in a declaration can only use literals, operators and constants that are declared before it and need no function call
-
-8  int[N] a
+9  int[N] a
    ^^^^^^

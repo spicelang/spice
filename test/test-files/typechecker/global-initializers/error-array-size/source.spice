@@ -1,11 +1,16 @@
-f<int> four() {
-    return 4;
+// The function that gives the size is declared behind the struct, which uses it through a constant
+f<int> getSize() {
+    return four();
 }
 
-const int N = four();
+const int N = getSize();
 
 type S struct {
     int[N] a
+}
+
+f<int> four() {
+    return 4;
 }
 
 f<int> main() {}

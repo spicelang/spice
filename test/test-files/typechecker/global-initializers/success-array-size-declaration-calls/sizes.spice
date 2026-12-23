@@ -1,0 +1,36 @@
+import "std/data/vector";
+
+type Counter struct {
+    int count
+}
+
+public type Pair struct {
+    public int first
+    public int second
+}
+
+p Counter.ctor(int count) {
+    this.count = count;
+}
+
+f<int> Counter.get() {
+    return this.count + declaredLater();
+}
+
+// This module is prepared completely, so its structs, methods and later functions can be used
+public f<int> countItems(int count) {
+    Counter counter = Counter(count);
+    Vector<int> items;
+    for int i = 0; i < count; i++ {
+        items.pushBack(i);
+    }
+    return counter.get() + cast<int>(items.getSize());
+}
+
+public f<Pair> makePair() {
+    return Pair{2, 3};
+}
+
+f<int> declaredLater() {
+    return 1;
+}
