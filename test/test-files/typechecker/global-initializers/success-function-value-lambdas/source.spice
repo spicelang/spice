@@ -1,0 +1,140 @@
+// TEST: -g
+
+import "std/data/vector";
+
+// A computed value can refer to lambdas without captures: the global has functions of its own for them
+type Op alias f<int>(int);
+type T dyn;
+
+type Pair struct {
+    long first
+    long second
+    long third
+}
+
+type Callback union {
+    int number
+    Op apply
+    p(string) print
+}
+
+type Handler struct {
+    string name
+    Op apply
+    Callback callback
+}
+
+int CALLS = 0;
+
+f<int> helper(int x) {
+    CALLS++;
+    return x + OFFSETS[1];
+}
+
+f<T> twice<T>(T value) {
+    return value + value;
+}
+
+f<Handler> makeHandler(string name, bool negate) {
+    Handler handler;
+    handler.name = name;
+    if negate {
+        handler.apply = f<int>(int x) {
+            return -x;
+        };
+    } else {
+        // Calls functions, reads and writes globals, owns memory and holds another lambda
+        handler.apply = f<int>(int x) {
+            Vector<int> values;
+            values.pushBack(helper(x));
+            Op nested = f<int>(int y) {
+                return twice(y) + OFFSETS[0];
+            };
+            values.pushBack(nested(x));
+            return values.get(0ul) + values.get(1ul);
+        };
+    }
+    handler.callback.print = p(string text) {
+        printf("printed %s\n", text);
+    };
+    return handler;
+}
+
+f<Handler[3]> makeTable() {
+    Handler[3] table;
+    table[0] = makeHandler("first", false);
+    table[1] = makeHandler("second", true);
+    table[2] = makeHandler("third", true);
+    return table;
+}
+
+// A lambda of a generic function
+f<Op> makeGeneric<T>(T _tag) {
+    return f<int>(int x) {
+        return x + cast<int>(sizeof<T>());
+    };
+}
+
+type Generated struct {
+    Op ofInt
+    Op ofLong
+    f<Pair>(long) makePair
+}
+
+f<Generated> makeGenerated() {
+    Generated generated;
+    generated.ofInt = makeGeneric(1);
+    generated.ofLong = makeGeneric(1l);
+    generated.makePair = f<Pair>(long x) {
+        return Pair{x, x + 1l, x + 2l};
+    };
+    return generated;
+}
+
+type Registry struct {
+    Vector<Handler> handlers
+}
+
+f<Registry> makeRegistry() {
+    Registry registry;
+    registry.handlers.pushBack(makeHandler("promoted", true));
+    return registry;
+}
+
+const Handler[3] TABLE = makeTable();
+const Generated GENERATED = makeGenerated();
+const Registry REGISTRY = makeRegistry();
+// Declared behind the globals whose lambdas read it
+const int[2] OFFSETS = makeOffsets();
+
+f<int[2]> makeOffsets() {
+    return [twice(1), twice(50)];
+}
+
+f<int> callAtCompileTime() {
+    const Op apply = TABLE[2].apply;
+    const Op ofLong = GENERATED.ofLong;
+    return apply(7) * 100 + ofLong(1);
+}
+
+const int COMPUTED = callAtCompileTime();
+
+f<int> main() {
+    for int i = 0; i < 3; i++ {
+        const Op apply = TABLE[i].apply;
+        printf("%s %d\n", TABLE[i].name, apply(10));
+        const p(string) print = TABLE[i].callback.print;
+        print(TABLE[i].name);
+    }
+    const Op ofInt = GENERATED.ofInt;
+    const Op ofLong = GENERATED.ofLong;
+    const f<Pair>(long) makePair = GENERATED.makePair;
+    const Pair pair = makePair(5l);
+    printf("%d %d %d\n", ofInt(0), ofLong(0), cast<int>(pair.first + pair.second + pair.third));
+    const Op promoted = REGISTRY.handlers.get(0ul).apply;
+    printf("%d\n", promoted(3));
+    // The function that makes the lambdas also runs at runtime
+    const Handler atRuntime = makeHandler("runtime", false);
+    const Op applyAtRuntime = atRuntime.apply;
+    printf("%d %d %d\n", applyAtRuntime(10), CALLS, COMPUTED);
+}

@@ -1,0 +1,15 @@
+public type Op struct {
+    public f<int>(int) apply
+}
+
+f<int> hidden(int x) {
+    return x * 2;
+}
+
+public f<Op> makeOp() {
+    Op op;
+    op.apply = f<int>(int x) {
+        return hidden(x);
+    };
+    return op;
+}

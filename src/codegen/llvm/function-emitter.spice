@@ -21,6 +21,7 @@ import "@/codegen/llvm/lambda-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/stmt-emitter";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/model/const-pool";
 import "@/sema/model/decl-id";
 import "@/sema/model/ops-rules";
@@ -54,6 +55,7 @@ public type FunctionSpec struct {
     public bool isLambda // The function of a lambda: it takes the pointer to its captures as the last parameter and has the attributes of a lambda
     public CaptureLayout captureLayout // The captures of a lambda
     public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
+    public String lambdaOwner // The function of a computed global that holds the lambda, see `FnEmitContext`
     public Span declSpan // The span of the declaration, which the debug info attributes the function to
     public bool isPublic // The function is public, for the debug info
     public String debugName // The name of the function in the source, for the debug info
@@ -141,6 +143,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     // The entry function is `f<int> main()`
     ctx.enclosingSignature = spec.isMain ? String("f<int> main()") : spec.signature;
     ctx.manifestationIndex = spec.manifestationIndex;
+    ctx.lambdaOwner = spec.lambdaOwner;
     ctx.captureLayout = spec.captureLayout;
     if spec.isFunction && !spec.isMain {
         const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
@@ -350,6 +353,11 @@ public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId
     }
     const LineAndColumn position = parent.sources.getLineAndColumn(node.header.span);
     spec.name = this.model.mangler.mangleLambda(position.line, position.col, parent.manifestationIndex, paramTypes);
+    if !parent.lambdaOwner.isEmpty() {
+        // The function that holds the lambda has the same lambda, if it is emitted
+        spec.name += "." + parent.lambdaOwner;
+        spec.lambdaOwner = parent.lambdaOwner;
+    }
     spec.signature = parent.enclosingSignature;
     spec.manifestationIndex = parent.manifestationIndex;
     spec.declSpan = node.header.span;
@@ -364,6 +372,33 @@ public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId
     // The location goes back to the scope of the function around the lambda
     parent.setLocation(node.header.span);
     return fct;
+}
+
+/**
+ * Emit the function of a lambda that the value of a global variable refers to. The function that made the lambda ran at compile time only, so the global gets a
+ * function of its own
+ *
+ * @param bodyId The body of the lambda, which has no captures
+ * @param lambdaType The type of the lambda
+ * @param name The name of the function
+ * @return The function of the lambda
+ */
+public f<llvm::Function> FunctionEmitter.emitGlobalLambda(SirBodyId bodyId, const QualType& lambdaType, const String& name) {
+    assert this.bodies != nil<const SirBodyTable*>;
+    const SirBody& body = this.bodies.getConst(bodyId);
+    const TypeNode& lambdaNode = this.store.get(lambdaType.id);
+    FunctionSpec spec;
+    spec.isLambda = true;
+    spec.isFunction = lambdaNode.kind == TypeKind::FUNCTION;
+    if spec.isFunction {
+        spec.returnType = lambdaNode.paramTypes.get(0ul);
+    }
+    spec.name = name;
+    spec.lambdaOwner = name;
+    spec.signature = name;
+    spec.declSpan = body.store.getBlock(body.root).header.span;
+    spec.debugName = name;
+    return this.emit(spec, body);
 }
 
 /**

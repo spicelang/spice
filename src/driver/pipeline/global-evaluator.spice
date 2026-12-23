@@ -31,6 +31,7 @@ import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 import "@/sema/names/name-tables";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -62,6 +63,7 @@ public type GlobalEvaluator struct : IGlobalEvaluation {
     const SourceManager* sourceManager
     FieldDefaultService* fieldDefaults // For the constructors that are lowered for the evaluation
     bool zeroFields
+    bool imageHoldsLambdas // Whether the value of the last evaluation refers to a lambda
 }
 
 public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, SirBodyTable* bodies, ConstPool* consts, OpRuleTable* ops,
@@ -77,6 +79,7 @@ public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner*
     this.sourceManager = sourceManager;
     this.fieldDefaults = fieldDefaults;
     this.zeroFields = zeroFields;
+    this.imageHoldsLambdas = false;
 }
 
 /**
@@ -241,6 +244,7 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
     init.blobs = blobs;
     init.text = text;
     init.span = span;
+    init.holdsLambdas = this.imageHoldsLambdas;
     this.sema.resolved.setGlobalInit(global, init);
     return true;
 }
@@ -262,7 +266,9 @@ f<bool> GlobalEvaluator.run(SirBodyId bodyId, const QualType& resultType, const 
     Evaluator evaluator = Evaluator(env, EvalLimits());
     const EvalStatus status = evaluator.evaluateInitializer(body, resultType, value, image, blobs);
     if status == EvalStatus::OK {
-        return !isDeclId(global) || this.checkFunctionVisibility(global, evaluator.imageFunctions, span);
+        this.imageHoldsLambdas = !evaluator.imageLambdas.isEmpty();
+        return !isDeclId(global) ||
+            (this.checkFunctionVisibility(global, evaluator.imageFunctions, span) && this.checkLambdaModules(global, evaluator.imageLambdas, span));
     }
     // A callee that has errors, or a global without a value, has been reported
     if status != EvalStatus::ERROR || !this.visitor.hasSoftErrors() {
@@ -283,7 +289,6 @@ p GlobalEvaluator.report(SemanticErrorType code, const Span& span, const String&
     this.sink.report(span.file, diagnostic);
 }
 
-// The text of string literals is never freed, unlike every other memory that a pointer of a value points to
 // The global refers to the functions of its value by their symbols, which another module only has for public ones
 f<bool> GlobalEvaluator.checkFunctionVisibility(DeclId global, const Vector<FunctionInstanceId>& functions, const Span& span) {
     for unsigned long i = 0ul; i < functions.getSize(); i++ {
@@ -292,6 +297,21 @@ f<bool> GlobalEvaluator.checkFunctionVisibility(DeclId global, const Vector<Func
         if header.module != this.sema.decls.get(global).module && !this.sema.resolved.getDeclType(function).quals.isPublic() {
             const String name = String(this.interner.get(header.name));
             this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, "The value refers to the function '" + name + "' of another module, which is not public");
+            return false;
+        }
+    }
+    return true;
+}
+
+// The module of the global gets the function of the lambda, whose body can use everything that its own module declares
+f<bool> GlobalEvaluator.checkLambdaModules(DeclId global, const Vector<SirBodyId>& lambdas, const Span& span) {
+    for unsigned long i = 0ul; i < lambdas.getSize(); i++ {
+        const SirBody& body = this.bodies.get(lambdas.get(i));
+        if !isSirId(body.root) || body.hasErrors {
+            return false; // Reported by the check of the lambda
+        }
+        if body.store.getBlock(body.root).header.span.file != this.sema.decls.get(global).span.file {
+            this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The value refers to a lambda of another module"));
             return false;
         }
     }
@@ -315,6 +335,7 @@ f<bool> GlobalEvaluator.readText(const Vector<ConstValue>& image, const Vector<I
     return false;
 }
 
+// The text of string literals is never freed, unlike every other memory that a pointer of a value points to
 f<bool> GlobalEvaluator.holdsHeapMemory(const Vector<ImageBlob>& blobs) {
     for unsigned long i = 0ul; i < blobs.getSize(); i++ {
         if !blobs.get(i).isText {
