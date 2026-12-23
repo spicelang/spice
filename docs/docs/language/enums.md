@@ -38,3 +38,21 @@ type Vegetable enum {
 For items without an explicit value, Spice assigns the lowest non-negative integer not already taken by any other
 item in the enum. Here `CUCUMBER = 5` and `CARROT = 2` are already claimed, so the compiler assigns `TOMATO = 0`
 and `POTATO = 1`.
+
+## Computed values
+
+The value of an item can be any expression of type `int`, which is
+[evaluated at compile time](compile-time.md#enum-item-values). This is useful for flags:
+
+```spice
+type Permission enum {
+    NONE = 0,
+    READ = 1 << 0,
+    WRITE = 1 << 1,
+    ALL = Permission::READ | Permission::WRITE
+}
+
+f<int> main() {
+    printf("%d", Permission::ALL); // Prints: 3
+}
+```

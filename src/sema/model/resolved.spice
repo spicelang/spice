@@ -38,9 +38,21 @@ public p GenericTypeEntry.ctor(ModuleId module, Symbol name, const Vector<QualTy
  */
 public type EnumItemValues struct {
     public Vector<unsigned int> values
+    public Vector<bool> known // Whether the value of the item is decided. An item can only read the ones that are, while the values of its enum are evaluated
+    public bool isComplete // All items have their value
 }
 
-public p EnumItemValues.ctor() {}
+public p EnumItemValues.ctor() {
+    this.isComplete = false;
+}
+
+/**
+ * Add the value of the next item
+ */
+public p EnumItemValues.add(unsigned int value, bool isKnown) {
+    this.values.pushBack(value);
+    this.known.pushBack(isKnown);
+}
 
 /**
  * Memory that the value of a global points to: the heap memory of its evaluation, or the text of a string literal. It becomes a constant of its own
@@ -142,9 +154,10 @@ public type IGlobalEvaluation interface {
      *
      * @param module The module of the expression
      * @param node The expression
+     * @param subject What the expression is, as the start of the reason
      * @param problem Receives the reason, if it cannot
      */
-    public f<bool> isDeclarationConstant(ModuleId module, NodeId node, String& problem);
+    public f<bool> isDeclarationConstant(ModuleId module, NodeId node, string subject, String& problem);
 }
 
 public type ResolvedTables struct {
@@ -218,8 +231,30 @@ public p ResolvedTables.setEnumValues(DeclId decl, const EnumItemValues& values)
     this.enumValues.upsert(decl, values);
 }
 
+/**
+ * @return Whether the values of all items are decided
+ */
 public f<bool> ResolvedTables.hasEnumValues(DeclId decl) {
-    return this.enumValues.contains(decl);
+    return this.enumValues.contains(decl) && this.enumValues.get(decl).isComplete;
+}
+
+/**
+ * @return Whether the values of the items are being decided
+ */
+public f<bool> ResolvedTables.isEnumInProgress(DeclId decl) {
+    return this.enumValues.contains(decl) && !this.enumValues.get(decl).isComplete;
+}
+
+/**
+ * @param position The index among the item nodes of the enum
+ * @return Whether the value of the item is decided, which can be the case before the ones of the other items are
+ */
+public f<bool> ResolvedTables.hasEnumItemValue(DeclId decl, unsigned int position) {
+    if !this.enumValues.contains(decl) {
+        return false;
+    }
+    const EnumItemValues& values = this.enumValues.get(decl);
+    return cast<unsigned long>(position) < values.known.getSize() && values.known.get(position);
 }
 
 public f<EnumItemValues&> ResolvedTables.getEnumValues(DeclId decl) {

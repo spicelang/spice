@@ -1,0 +1,5 @@
+type E enum {
+    A = (f<int>() { return 3; })()
+}
+
+f<int> main() {}

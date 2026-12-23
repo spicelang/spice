@@ -51,6 +51,7 @@ import "@/sema/resolve/template-binding";
 // - The result of a node is recorded in the `ResolvedTables` (`setEvaluatedSymbolType`).
 
 const string UNKNOWN_DATATYPE_PREFIX = "Unknown datatype '";
+const string ARRAY_SIZE_SUBJECT = "The size of an array in a declaration";
 
 /**
  * Receiver of the request for a runtime module that a type or function name needs: `String`, `Result` and `Error`, and functions like `ok`, live in runtime modules that load on demand
@@ -387,7 +388,7 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
     this.sema.analysis.markDeclUsed(entry.decl);
     if isNodeId(this.sema.decls.getGlobal(entry.decl).computedValue) {
         const DeclId global = entry.decl;
-        if !this.canEvaluate(this.sema.decls.get(global).module, this.sema.decls.getGlobal(global).computedValue, span) {
+        if !this.canEvaluate(this.sema.decls.get(global).module, this.sema.decls.getGlobal(global).computedValue, ARRAY_SIZE_SUBJECT, span) {
             return false;
         }
         this.sema.globals.requireGlobal(entry.decl, span);
@@ -409,27 +410,40 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
  * @return Whether there is a size. If not, an error was reported
  */
 f<bool> TypeResolver.evaluateArraySize(NodeId sizeExpr, unsigned int& size) {
-    const Span span = this.getSpan(sizeExpr);
-    if !this.canEvaluate(this.module, sizeExpr, span) {
+    ConstValue value;
+    return this.evaluateInt(sizeExpr, ARRAY_SIZE_SUBJECT, "Expected a size of type int", value) && this.checkArraySize(value, this.getSpan(sizeExpr), size);
+}
+
+/**
+ * Evaluate an expression of a declaration, that has to be of type int
+ *
+ * @param expr The expression
+ * @param subject What the expression is, as the start of the error message if it needs a declaration that is not prepared
+ * @param typeMessage The error message for a value of another type
+ * @param value Receives the value
+ * @return Whether there is a value. If not, an error was reported, which is fatal if the expression needs a declaration that is not prepared
+ */
+public f<bool> TypeResolver.evaluateInt(NodeId expr, string subject, string typeMessage, ConstValue& value) {
+    const Span span = this.getSpan(expr);
+    if !this.canEvaluate(this.module, expr, subject, span) {
         return false;
     }
     QualType valueType;
-    ConstValue value;
-    if !this.sema.globals.evaluateConstant(this.module, sizeExpr, valueType, value) {
+    if !this.sema.globals.evaluateConstant(this.module, expr, valueType, value) {
         this.errorReported = true;
         return false;
     }
     if !is(this.sema.types, valueType, TypeKind::INT) {
-        this.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span, String("Expected a size of type int"));
+        this.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span, String(typeMessage));
         return false;
     }
-    return this.checkArraySize(value, span, size);
+    return true;
 }
 
 // The declarations are prepared in the order of the source, so a declaration can only evaluate what needs none of the ones behind it
-f<bool> TypeResolver.canEvaluate(ModuleId module, NodeId expr, const Span& span) {
-    String problem = String("The size of an array cannot be computed here");
-    if this.sema.globals != nil<IGlobalEvaluation*> && (!this.preparing || this.sema.globals.isDeclarationConstant(module, expr, problem)) {
+f<bool> TypeResolver.canEvaluate(ModuleId module, NodeId expr, string subject, const Span& span) {
+    String problem = String(subject) + " cannot be computed here";
+    if this.sema.globals != nil<IGlobalEvaluation*> && (!this.preparing || this.sema.globals.isDeclarationConstant(module, expr, subject, problem)) {
         return true;
     }
     // The declarations behind this one would not be prepared, so the check of the bodies would only report errors that follow from this one

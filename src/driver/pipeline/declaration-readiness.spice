@@ -50,16 +50,19 @@ public type DeclarationReadiness struct {
     IModuleReadiness* modules
     Vector<DeclId> visited // The declarations that were followed, so a recursion or a cycle ends. The evaluation reports a cycle of globals
     Vector<ModuleId> closed // The modules that were found to be closed
+    string subject // What the expression is, as the start of the problem
     bool operatorsChecked // Whether `areOperatorsReady` was asked already
     public String problem // Why the expression cannot be evaluated
 }
 
-public p DeclarationReadiness.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, ModuleGraph* graph, IModuleReadiness* modules) {
+public p DeclarationReadiness.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, ModuleGraph* graph, IModuleReadiness* modules,
+    string subject) {
     this.visitor = visitor;
     this.sema = sema;
     this.interner = interner;
     this.graph = graph;
     this.modules = modules;
+    this.subject = subject;
     this.operatorsChecked = false;
 }
 
@@ -143,15 +146,36 @@ f<bool> DeclarationReadiness.isNameReady(ModuleId module, Symbol name) {
     switch entry.kind {
         case DeclKind::FUNCTION, DeclKind::PROCEDURE: { return this.areOverloadsReady(entry.decl, text); }
         case DeclKind::STRUCT, DeclKind::INTERFACE, DeclKind::UNION: {
-            this.problem = "The size of an array in a declaration cannot use '" + String(text) + "', because the module of this type is not prepared completely yet";
+            this.problem = String(this.subject) + " cannot use '" + String(text) + "', because the module of this type is not prepared completely yet";
             return false;
         }
-        case DeclKind::ENUM, DeclKind::ENUM_ITEM: { return this.sema.resolved.hasEnumValues(entry.decl) || this.failNotDeclared(text); }
+        case DeclKind::ENUM: { return this.sema.resolved.hasEnumValues(entry.decl) || this.failNotDeclared(text); }
+        case DeclKind::ENUM_ITEM: { return this.isEnumItemReady(entry.decl, text); }
         case DeclKind::ALIAS, DeclKind::GLOBAL_VAR, DeclKind::EXT: {
             return this.sema.resolved.hasDeclType(entry.decl) ? this.isReady(entry.owner, this.sema.decls.get(entry.decl).node) : this.failNotDeclared(text);
         }
         default: { return true; }
     }
+}
+
+// An item can be read before the values of the whole enum are decided, by the items behind it
+f<bool> DeclarationReadiness.isEnumItemReady(DeclId enumDecl, string text) {
+    const Vector<EnumItemDecl>& items = this.sema.decls.getEnum(enumDecl).items;
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        const EnumItemDecl& item = items.get(i);
+        const String suffix = String("::") + this.interner.get(item.name);
+        if String(text).endsWith(suffix.getRaw()) {
+            if this.sema.resolved.hasEnumItemValue(enumDecl, item.position) {
+                return true;
+            }
+            break;
+        }
+    }
+    if !this.sema.resolved.isEnumInProgress(enumDecl) {
+        return this.failNotDeclared(text);
+    }
+    this.problem = String(this.subject) + " can only use the items of the same enum that come before it and have an explicit value, but not '" + String(text) + "'";
+    return false;
 }
 
 // All functions of the name in the module, because the overload is not known
@@ -225,7 +249,7 @@ f<bool> DeclarationReadiness.usesOpenAggregate(ModuleId module, NodeId typeNode)
 }
 
 f<bool> DeclarationReadiness.failNotDeclared(string text) {
-    this.problem = "The size of an array in a declaration can only use what is declared before it, but '" + String(text) + "' is not";
+    this.problem = String(this.subject) + " can only use what is declared before it, but '" + String(text) + "' is not";
     return false;
 }
 

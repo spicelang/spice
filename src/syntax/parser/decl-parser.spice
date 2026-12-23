@@ -628,7 +628,7 @@ f<NodeId> DeclParser.parseEnumItemLst() {
 }
 
 /**
- * enumItem: TYPE_IDENTIFIER (ASSIGN INT_LIT)? The value itself is decoded by sema.
+ * enumItem: TYPE_IDENTIFIER (ASSIGN (INT_LIT | ternaryExpr))? A literal is decoded by sema, any other value is evaluated at compile time.
  *
  * @return ENUM_ITEM
  */
@@ -640,9 +640,14 @@ f<NodeId> DeclParser.parseEnumItem() {
     node.itemName = this.state.intern(this.state.getIdentifier(false));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.consumeIf(TokenType::ASSIGN) {
-        node.valueSpan = this.state.stream.getSpan();
-        const long _ = this.literals.parseNumeric(this.state.stream.getToken(), false, 32u);
-        this.state.expect(TokenType::INT_LIT);
+        const TokenType nextType = this.state.tokenAt(1l);
+        if this.state.currentTokenIs(TokenType::INT_LIT) && (nextType == TokenType::COMMA || nextType == TokenType::RBRACE) {
+            node.valueSpan = this.state.stream.getSpan();
+            const long _ = this.literals.parseNumeric(this.state.stream.getToken(), false, 32u);
+            this.state.expect(TokenType::INT_LIT);
+        } else {
+            node.value = this.exprs.parseTernaryExpr();
+        }
     }
     return this.state.store.addEnumItem(node, this.state.finishSpan(start));
 }

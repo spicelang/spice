@@ -266,12 +266,14 @@ public p ImportDefNode.ctor() {
  */
 public type EnumItemNode struct {
     public AstHeader header
+    public NodeId value // EXPR (optional)
     public Symbol itemName
     public Span valueSpan
 }
 
 public p EnumItemNode.ctor() {
     this.header = AstHeader(AstNodeKind::ENUM_ITEM);
+    this.value = noNodeId();
     this.itemName = noSymbol();
     this.valueSpan = Span();
 }

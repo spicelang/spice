@@ -1,0 +1,5 @@
+type E enum {
+    A = E::A + 1
+}
+
+f<int> main() {}

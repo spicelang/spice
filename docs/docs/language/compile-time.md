@@ -149,6 +149,32 @@ f<int> main() {
 
 Such a label cannot read the variables of the function around it, and it cannot use its generic types.
 
+## Enum item values
+
+The value of an enum item can be any expression of type `int`, which is evaluated at compile time.
+
+```spice
+const int SHIFT = 4;
+
+f<int> square(int x) {
+    return x * x;
+}
+
+type Flags enum {
+    SMALL = 1 << 0,
+    LARGE = 1 << SHIFT,
+    BOTH = Flags::SMALL | Flags::LARGE,
+    SQUARE = square(5)
+}
+
+f<int> main() {
+    printf("%d %d", Flags::BOTH, Flags::SQUARE);
+}
+```
+
+Like an [array size in a declaration](#array-sizes), such a value can only use what is declared before the enum. It can also
+use the items of the same enum that come before it, if they have an explicit value.
+
 ## Array sizes
 
 The size of an array can be any expression of type `int`, which is evaluated at compile time.

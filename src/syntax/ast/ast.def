@@ -242,6 +242,7 @@ node ARG_LST misc
   list args: EXPR
 
 node ENUM_ITEM decl
+  child value?: EXPR
   field itemName: Symbol
   field valueSpan: Span
 

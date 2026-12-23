@@ -36,6 +36,7 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/source/span";
+import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
 
 /**
@@ -115,6 +116,11 @@ public p GlobalEvaluator.requireGlobal(DeclId global, const Span& span) {
 public f<bool> GlobalEvaluator.evaluateConstant(ModuleId module, NodeId node, QualType& valueType, ConstValue& value) {
     const SirBodyId bodyId = this.visitor.checkConstantExpression(module, node, valueType);
     if bodyId == noSirBodyId() {
+        // Without an error, the check gave up, which must not go unnoticed
+        if !this.visitor.hasSoftErrors() {
+            this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, getHeader(*this.visitor.getStore(module), node).span,
+                String("The expression cannot be evaluated at compile time"));
+        }
         return false;
     }
     const Span span = this.bodies.get(bodyId).store.getBlock(this.bodies.get(bodyId).root).header.span;
@@ -126,8 +132,8 @@ public f<bool> GlobalEvaluator.evaluateConstant(ModuleId module, NodeId node, Qu
 /**
  * @inheritDoc
  */
-public f<bool> GlobalEvaluator.isDeclarationConstant(ModuleId module, NodeId node, String& problem) {
-    DeclarationReadiness readiness = DeclarationReadiness(this.visitor, this.sema, this.interner, this.graph, this.modules);
+public f<bool> GlobalEvaluator.isDeclarationConstant(ModuleId module, NodeId node, string subject, String& problem) {
+    DeclarationReadiness readiness = DeclarationReadiness(this.visitor, this.sema, this.interner, this.graph, this.modules, subject);
     if readiness.isReady(module, node) {
         return true;
     }
