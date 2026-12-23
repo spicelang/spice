@@ -20,8 +20,13 @@ f<int> compareMixed(long wide, unsigned short narrow) {
     return (wide >= narrow ? 1 : 0) + (wide / narrow < 0l ? 2 : 0);
 }
 
-// The compound shift of two shorts is a logical one
+// A compound shift to the right keeps the sign of a signed type
 f<short> shiftShort(short value, short amount) {
+    value >>= amount;
+    return value;
+}
+
+f<unsigned short> shiftUnsignedShort(unsigned short value, unsigned short amount) {
     value >>= amount;
     return value;
 }
@@ -61,6 +66,7 @@ const int C2 = remainderByLong(-1000, 7ul);
 const short C3 = divideShort(-1000s, 7u);
 const int C4 = compareMixed(-4l, 1us);
 const short C5 = shiftShort(-1s, 1s);
+const unsigned short C11 = shiftUnsignedShort(65535us, 1us);
 const int C6 = shiftInt(-16, 2s);
 const int C7 = pickSides(true, 7);
 const int C8 = pickSides(false, 7);
@@ -74,6 +80,7 @@ f<int> main() {
     printf("%d %d\n", C3, divideShort(-1000s, 7u));
     printf("%d %d\n", C4, compareMixed(-4l, 1us));
     printf("%d %d\n", C5, shiftShort(-1s, 1s));
+    printf("%d %d\n", C11, shiftUnsignedShort(65535us, 1us));
     printf("%d %d\n", C6, shiftInt(-16, 2s));
     printf("%d %d\n", C7, pickSides(true, 7));
     printf("%d %d\n", C8, pickSides(false, 7));

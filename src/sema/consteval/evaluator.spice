@@ -1015,15 +1015,12 @@ f<bool> Evaluator.evalBinary(Frame& frame, SirId id, ConstValue& out) {
         default: {}
     }
     const OpRule& rule = this.env.rules.get(node.opRule);
-    FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
+    const FoldType lhsType = getFoldType(*this.env.types, this.typeOf(frame, node.lhs));
     FoldType rhsType = getFoldType(*this.env.types, this.typeOf(frame, node.rhs));
     // The right side is converted to the type of the left one, whose signedness decides then. The type can be the narrower one in a compound assignment
     if rule.prep == OperandPrep::RHS_TO_LHS && lhsType.kind != rhsType.kind {
         rhs = foldCast(rhs, rhsType, lhsType).value;
         rhsType = lhsType;
-    }
-    if lowering == LoweringKind::LSHR { // A logical shift, whatever the signedness of the type is
-        lhsType.isSigned = false;
     }
     const FoldOp op = getFoldOp(rule.op);
     if (op == FoldOp::DIV || op == FoldOp::REM) && lhsType.kind != ConstKind::DOUBLE && rhsType.kind != ConstKind::DOUBLE && isZero(rhs, rhsType) {
