@@ -165,3 +165,47 @@ f<bool> testMemoryAllocateWithHoldsTheBytes() {
     assert memory.writeInt(pointer, 1ul, 1ul) == MemResult::READ_ONLY;
     return true;
 }
+
+#[test]
+f<bool> testMemoryWordsOfAnyPointerSize() {
+    for unsigned long wordSize = 4ul; wordSize <= 8ul; wordSize += 4ul {
+        ConstMemory memory = ConstMemory(1000ul, wordSize);
+        assert memory.getWordSize() == wordSize;
+        ConstPointer slots;
+        assert memory.allocate(AllocKind::STACK, 3ul * wordSize, slots) == MemResult::OK;
+        const ConstPointer second = slots.advance(wordSize);
+        const ConstPointer third = slots.advance(2ul * wordSize);
+        unsigned long word = 0ul;
+        assert memory.readWord(slots, word) == MemResult::UNINITIALIZED;
+        // All 64 bits are kept, and the neighbors are not touched
+        assert memory.writeWord(slots, 0x0000000700000010ul) == MemResult::OK;
+        assert memory.writeWord(second, 0xFFFFFFFFFFFFFFFFul) == MemResult::OK;
+        assert memory.readWord(slots, word) == MemResult::OK && word == 0x0000000700000010ul;
+        assert memory.readWord(second, word) == MemResult::OK && word == 0xFFFFFFFFFFFFFFFFul;
+        // A copy of the bytes is the same word, and equal words have equal bytes
+        assert memory.copy(third, slots, wordSize) == MemResult::OK;
+        assert memory.readWord(third, word) == MemResult::OK && word == 0x0000000700000010ul;
+        assert memory.writeWord(second, 0x0000000700000010ul) == MemResult::OK;
+        unsigned long firstBytes = 0ul;
+        unsigned long secondBytes = 0ul;
+        assert memory.readInt(slots, wordSize, firstBytes) == MemResult::OK && memory.readInt(second, wordSize, secondBytes) == MemResult::OK;
+        assert firstBytes == secondBytes;
+        // Zeroed memory holds the word 0, and the other way around
+        assert memory.fill(slots, cast<byte>(0), wordSize) == MemResult::OK;
+        assert memory.readWord(slots, word) == MemResult::OK && word == 0ul;
+        assert memory.writeWord(second, 0ul) == MemResult::OK;
+        assert memory.readInt(second, wordSize, secondBytes) == MemResult::OK && secondBytes == 0ul;
+    }
+    return true;
+}
+
+#[test]
+f<bool> testMemoryRejectsAnUnknownHandle() {
+    ConstMemory memory = ConstMemory(1000ul, 4ul);
+    ConstPointer slot;
+    unsigned long word = 0ul;
+    assert memory.allocate(AllocKind::STACK, 4ul, slot) == MemResult::OK;
+    assert memory.writeInt(slot, 4ul, 1000ul) == MemResult::OK;
+    assert memory.readWord(slot, word) == MemResult::INVALID_WORD;
+    return true;
+}

@@ -212,7 +212,7 @@ public type Evaluator struct {
 public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
     this.env = env;
     this.limits = limits;
-    this.memory = ConstMemory(limits.memory);
+    this.memory = ConstMemory(limits.memory, env.layout.getScalarLayout(TypeKind::PTR).size);
     this.status = EvalStatus::OK;
     this.steps = 0ul;
     this.depth = 0u;
@@ -302,7 +302,7 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType
             const Span span = body.store.getBlock(body.root).header.span;
             ConstPointer slot;
             ImageBuilder builder;
-            ok = this.allocateTemp(8ul, span, slot);
+            ok = this.allocateTemp(this.memory.getWordSize(), span, slot);
             if ok {
                 this.evaluationStorage.pushBack(slot);
             }
@@ -392,6 +392,7 @@ f<bool> Evaluator.failMemory(MemResult outcome, const Span& span) {
         case MemResult::INVALID_FREE: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A free of memory that is not owned"), span); }
         case MemResult::OVERLAP: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A memcpy between overlapping ranges"), span); }
         case MemResult::ZERO_REALLOC: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A realloc to the size 0"), span); }
+        case MemResult::INVALID_WORD: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("A read of a pointer from memory that holds none"), span); }
         default: { return this.fail(EvalStatus::UNDEFINED_BEHAVIOR, String("An access outside of an allocation"), span); }
     }
 }
@@ -441,17 +442,11 @@ f<bool> Evaluator.isReferenceType(const QualType& valueType) {
     return getKind(*this.env.types, valueType.id) == TypeKind::REF;
 }
 
-// A pointer is stored as an allocation and an offset in 8 bytes. A target with narrower pointers is not supported
-f<bool> Evaluator.checkPointerSize(const Span& span) {
-    if this.env.layout.getScalarLayout(TypeKind::PTR).size != 8ul {
-        return this.fail(EvalStatus::UNSUPPORTED, String("The interpreter supports targets with 8 byte pointers only"), span);
-    }
-    return true;
+// The size of a function value, which has the layout of the fat pointer of the target. The first word names the code (`getFnCode`). The second one is the pointer to
+// the captures of a lambda, 0 if there are none. The long behind them is the size of the captures at runtime, which the interpreter does not need: it is always 0
+f<unsigned long> Evaluator.getFnValueSize() {
+    return 2ul * this.memory.getWordSize() + 8ul;
 }
-
-// The three words of a function value, which has the layout of the fat pointer of the target. The first one names the code (`getFnCode`). The second one is the
-// pointer to the captures of a lambda, 0 if there are none. The third one is the size of the captures at runtime, which the interpreter does not need: it is always 0
-const unsigned long FN_VALUE_SIZE = 24ul;
 
 // The bytes that a pointer moves by are an offset that has to stay in the 32 bits that the encoding holds
 f<bool> Evaluator.movePointer(const ConstPointer& pointer, long bytes, const Span& span, ConstPointer& moved) {
@@ -468,10 +463,7 @@ f<bool> Evaluator.movePointer(const ConstPointer& pointer, long bytes, const Spa
 
 f<bool> Evaluator.loadPointer(const ConstPointer& slot, const Span& span, ConstPointer& out) {
     unsigned long bits = 0ul;
-    if !this.checkPointerSize(span) {
-        return false;
-    }
-    const MemResult read = this.memory.readInt(slot, 8ul, bits);
+    const MemResult read = this.memory.readWord(slot, bits);
     if read != MemResult::OK {
         return this.failMemory(read, span);
     }
@@ -480,11 +472,7 @@ f<bool> Evaluator.loadPointer(const ConstPointer& slot, const Span& span, ConstP
 }
 
 f<bool> Evaluator.storePointer(const ConstPointer& slot, const ConstPointer& pointer, const Span& span) {
-    if !this.checkPointerSize(span) {
-        return false;
-    }
-    const MemResult written = this.memory.writeInt(slot, 8ul, cast<unsigned long>(encodePointer(pointer)));
-    this.memory.markPointer(slot);
+    const MemResult written = this.memory.writeWord(slot, cast<unsigned long>(encodePointer(pointer)));
     return written == MemResult::OK || this.failMemory(written, span);
 }
 
@@ -511,7 +499,7 @@ f<bool> Evaluator.isAggregateType(const QualType& valueType) {
     return node.kind == TypeKind::STRUCT || node.kind == TypeKind::UNION || node.kind == TypeKind::INTERFACE || (node.kind == TypeKind::ARRAY && node.arraySize != ARRAY_SIZE_UNKNOWN) || this.isFunctionType(valueType);
 }
 
-// A function or a procedure as a value takes FN_VALUE_SIZE bytes: the code, the captures of a lambda and their size
+// A function or a procedure as a value takes `getFnValueSize` bytes: the code, the captures of a lambda and their size
 f<bool> Evaluator.isFunctionType(const QualType& valueType) {
     const TypeKind kind = getKind(*this.env.types, valueType.id);
     return kind == TypeKind::FUNCTION || kind == TypeKind::PROCEDURE;
@@ -530,7 +518,7 @@ f<bool> Evaluator.getSize(const QualType& valueType, const Span& span, unsigned 
         return this.getScalarSize(valueType, span, size);
     }
     if this.isFunctionType(valueType) {
-        size = FN_VALUE_SIZE;
+        size = this.getFnValueSize();
         return true;
     }
     ScalarLayout layout;
@@ -546,13 +534,20 @@ f<bool> Evaluator.allocateTemp(unsigned long size, const Span& span, ConstPointe
     const MemResult allocated = this.memory.allocate(AllocKind::STACK, size, slot);
     return allocated == MemResult::OK || this.failMemory(allocated, span);
 }
+
+// A scalar that memory holds as a word: a pointer, a string or an array of an unknown size, or a reference to one
+f<bool> Evaluator.isPointerScalar(const QualType& valueType) {
+    const TypeNode& node = this.env.types.get(this.valueTypeOf(valueType).id);
+    return node.kind == TypeKind::PTR || node.kind == TypeKind::STRING || node.kind == TypeKind::ARRAY;
+}
+
 f<bool> Evaluator.readScalar(const ConstPointer& place, const QualType& valueType, const Span& span, ConstValue& out) {
     unsigned long size = 0ul;
     if !this.getScalarSize(valueType, span, size) {
         return false;
     }
     unsigned long bits = 0ul;
-    const MemResult read = this.memory.readInt(place, size, bits);
+    const MemResult read = this.isPointerScalar(valueType) ? this.memory.readWord(place, bits) : this.memory.readInt(place, size, bits);
     if read != MemResult::OK {
         return this.failMemory(read, span);
     }
@@ -565,6 +560,9 @@ f<bool> Evaluator.writeScalar(const ConstPointer& place, const QualType& valueTy
     unsigned long size = 0ul;
     if !this.getScalarSize(valueType, span, size) {
         return false;
+    }
+    if this.isPointerScalar(valueType) {
+        return this.storePointer(place, decodePointer(value.bits), span);
     }
     const MemResult written = this.memory.writeInt(place, size, cast<unsigned long>(value.bits));
     if written != MemResult::OK {
@@ -729,7 +727,7 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
                 return this.getGlobalPlace(store.getGlobalRef(id).global, header.valueType, header.span, out);
             }
             // A function is no place in memory: its value is built in a temporary of the frame, which a reference (a ternary of two functions) can point to
-            if !this.allocateTemp(FN_VALUE_SIZE, header.span, out) {
+            if !this.allocateTemp(this.getFnValueSize(), header.span, out) {
                 return false;
             }
             frame.temps.pushBack(out);
@@ -746,7 +744,7 @@ f<bool> Evaluator.evalPlace(Frame& frame, SirId id, ConstPointer& out) {
         case SirKind::CAPTURE_REF: {
             // The slot of the capture holds the address of the variable
             ConstPointer slot;
-            return !frame.captures.isNull() && this.movePointer(frame.captures, cast<long>(store.getCaptureRef(id).index) * 8l, header.span, slot) &&
+            return !frame.captures.isNull() && this.movePointer(frame.captures, cast<long>(store.getCaptureRef(id).index) * cast<long>(this.memory.getWordSize()), header.span, slot) &&
                 this.loadPointer(slot, header.span, out);
         }
         case SirKind::FIELD_ACCESS: { return this.evalFieldPlace(frame, id, out); }
@@ -819,7 +817,7 @@ f<bool> Evaluator.evalRefTarget(Frame& frame, SirId id, ConstPointer& out) {
     // An address is a value and no place, like a branch of a ternary of two addresses: a temporary holds it
     if frame.body.store.getKind(id) == SirKind::ADDR_OF {
         ConstValue pointer;
-        if !this.evalExpr(frame, id, pointer) || !this.allocateTemp(8ul, getSirHeader(frame.body.store, id).span, out) {
+        if !this.evalExpr(frame, id, pointer) || !this.allocateTemp(this.memory.getWordSize(), getSirHeader(frame.body.store, id).span, out) {
             return false;
         }
         frame.temps.pushBack(out);
@@ -1138,7 +1136,7 @@ f<bool> Evaluator.evalRefAssign(Frame& frame, SirId id, ConstValue& out) {
     }
     out = ConstValue();
     unsigned long bits = 0ul;
-    const MemResult read = this.memory.readInt(slot, 8ul, bits);
+    const MemResult read = this.memory.readWord(slot, bits);
     // A reference is never null, so a zero-initialized one is not bound yet either
     if read == MemResult::UNINITIALIZED || (read == MemResult::OK && bits == 0ul) {
         return this.storePointer(slot, referent, node.header.span);
@@ -1464,12 +1462,13 @@ f<bool> Evaluator.evalCall(Frame& frame, SirId id, ConstValue& out) {
  * Store a function value: the two words of the code and the captures
  */
 f<bool> Evaluator.writeFunctionValue(const ConstPointer& dest, unsigned long code, unsigned long captures, const Span& span) {
-    MemResult written = this.memory.writeInt(dest, 8ul, code);
+    const unsigned long wordSize = this.memory.getWordSize();
+    MemResult written = this.memory.writeWord(dest, code);
     if written == MemResult::OK {
-        written = this.memory.writeInt(dest.advance(8ul), 8ul, captures);
+        written = this.memory.writeWord(dest.advance(wordSize), captures);
     }
     if written == MemResult::OK {
-        written = this.memory.writeInt(dest.advance(16ul), 8ul, 0ul);
+        written = this.memory.writeInt(dest.advance(2ul * wordSize), 8ul, 0ul);
     }
     return written == MemResult::OK || this.failMemory(written, span);
 }
@@ -1497,7 +1496,7 @@ f<bool> Evaluator.evalLambda(Frame& frame, SirId id, const ConstPointer& dest) {
     const LambdaNode& node = frame.body.store.getLambda(id);
     ConstPointer captures;
     if node.captures.count > 0u {
-        if !this.allocateTemp(cast<unsigned long>(node.captures.count) * 8ul, node.header.span, captures) {
+        if !this.allocateTemp(cast<unsigned long>(node.captures.count) * this.memory.getWordSize(), node.header.span, captures) {
             return false;
         }
         this.evaluationStorage.pushBack(captures);
@@ -1505,7 +1504,7 @@ f<bool> Evaluator.evalLambda(Frame& frame, SirId id, const ConstPointer& dest) {
             const CaptureInitNode& capture = frame.body.store.getCaptureInit(frame.body.store.getChild(node.captures, i));
             ConstPointer target;
             ConstPointer slot;
-            if !this.evalRefTarget(frame, capture.source, target) || !this.movePointer(captures, cast<long>(i) * 8l, node.header.span, slot) {
+            if !this.evalRefTarget(frame, capture.source, target) || !this.movePointer(captures, cast<long>(i) * cast<long>(this.memory.getWordSize()), node.header.span, slot) {
                 return false;
             }
             if capture.mode == CaptureMode::BY_VALUE {
@@ -1558,7 +1557,7 @@ f<bool> Evaluator.evalFnPtrCallWith(Frame& frame, SirId id, const ConstPointer& 
     const TypeNode& functionNode = this.env.types.get(calleeType.id);
     const QualType returnType = functionNode.kind == TypeKind::FUNCTION ? functionNode.paramTypes.get(0ul) : QualType();
     ConstPointer callee;
-    if !this.allocateTemp(FN_VALUE_SIZE, node.header.span, callee) {
+    if !this.allocateTemp(this.getFnValueSize(), node.header.span, callee) {
         return false;
     }
     Vector<ConstPointer> args;
@@ -1582,12 +1581,12 @@ f<bool> Evaluator.callValue(const ConstPointer& value, const QualType& returnTyp
     ConstPointer second;
     unsigned long code = 0ul;
     unsigned long captures = 0ul;
-    if !this.movePointer(value, 8l, span, second) {
+    if !this.movePointer(value, cast<long>(this.memory.getWordSize()), span, second) {
         return false;
     }
-    MemResult read = this.memory.readInt(value, 8ul, code);
+    MemResult read = this.memory.readWord(value, code);
     if read == MemResult::OK {
-        read = this.memory.readInt(second, 8ul, captures);
+        read = this.memory.readWord(second, captures);
     }
     if read != MemResult::OK {
         return this.failMemory(read, span);
@@ -1627,8 +1626,8 @@ f<bool> Evaluator.readImage(const ConstPointer& place, const QualType& valueType
         // A vtable pointer keeps the token of the interpreter, which the code generation turns into the address of the vtable
         for unsigned long i = 0ul; i < vtableSlots.getSize(); i++ {
             unsigned long token = 0ul;
-            if this.memory.isWritten(vtableSlots.get(i), 8ul) {
-                const MemResult read = this.memory.readInt(vtableSlots.get(i), 8ul, token);
+            if this.memory.isWritten(vtableSlots.get(i), this.memory.getWordSize()) {
+                const MemResult read = this.memory.readWord(vtableSlots.get(i), token);
                 if read != MemResult::OK {
                     return this.failMemory(read, span);
                 }
@@ -1727,12 +1726,12 @@ f<bool> Evaluator.getActiveField(const ConstPointer& place, const QualType& unio
 
 // A function of an image is its code (`getFnCode`). The captures of a lambda have no place in an image: their memory has no type
 f<bool> Evaluator.readImageFunction(const ConstPointer& place, const Span& span, bool inBlob, Vector<ConstValue>& image) {
-    if inBlob && !this.memory.isWritten(place, FN_VALUE_SIZE) {
+    if inBlob && !this.memory.isWritten(place, this.getFnValueSize()) {
         image.pushBack(ConstValue(ConstKind::LONG, 0l));
         return true;
     }
     unsigned long code = 0ul;
-    const MemResult read = this.memory.readInt(place, 8ul, code);
+    const MemResult read = this.memory.readWord(place, code);
     if read != MemResult::OK {
         return this.failMemory(read, span);
     }
@@ -1740,7 +1739,7 @@ f<bool> Evaluator.readImageFunction(const ConstPointer& place, const Span& span,
         this.imageFunctions.pushBack(Id<FunctionInstance>(getFnIndex(code)));
     } else if code != 0ul {
         ConstPointer captures;
-        if !this.loadPointer(place.advance(8ul), span, captures) {
+        if !this.loadPointer(place.advance(this.memory.getWordSize()), span, captures) {
             return false;
         }
         if !captures.isNull() {
@@ -1788,7 +1787,8 @@ f<bool> Evaluator.readImagePointer(const ConstPointer& slot, const QualType& poi
     const TypeKind itemKind = this.env.types.get(itemType).kind;
     // Raw memory that pointers were stored in would keep addresses of the interpreter
     if itemSize == 0ul || size % itemSize != 0ul || (holdsPointers && itemKind != TypeKind::PTR && itemKind != TypeKind::STRING &&
-        itemKind != TypeKind::STRUCT && itemKind != TypeKind::UNION && itemKind != TypeKind::ARRAY) {
+        itemKind != TypeKind::STRUCT && itemKind != TypeKind::UNION && itemKind != TypeKind::ARRAY && itemKind != TypeKind::FUNCTION &&
+        itemKind != TypeKind::PROCEDURE) {
         return this.failImageType(span);
     }
     builder.bytes += size;
@@ -1831,7 +1831,7 @@ f<bool> Evaluator.writeImage(const ConstPointer& place, const QualType& valueTyp
     }
     if isAggregate {
         for unsigned long i = 0ul; i < vtableSlots.getSize(); i++ {
-            const MemResult written = this.memory.writeInt(vtableSlots.get(i), 8ul, cast<unsigned long>(image.get(next++).bits));
+            const MemResult written = this.memory.writeWord(vtableSlots.get(i), cast<unsigned long>(image.get(next++).bits));
             if written != MemResult::OK {
                 return this.failMemory(written, span);
             }
@@ -2031,9 +2031,6 @@ f<bool> Evaluator.evalExtCall(Frame& frame, const CallNode& node, ConstValue& ou
     if intrinsic == IntrinsicKind::NONE || node.args.count != getIntrinsicArity(intrinsic) {
         return this.fail(EvalStatus::UNSUPPORTED, String("The external function '") + symbol + String("' cannot be called at compile time"), node.header.span);
     }
-    if !this.checkPointerSize(node.header.span) {
-        return false;
-    }
     Vector<unsigned long> args;
     for unsigned int i = 0u; i < node.args.count; i++ {
         const ArgNode& arg = frame.body.store.getArg(frame.body.store.getChild(node.args, i));
@@ -2077,7 +2074,7 @@ f<bool> Evaluator.evalBuiltin(Frame& frame, SirId id, ConstValue& out) {
         return this.unsupported(SirKind::BUILTIN, node.header.span);
     }
     ConstValue text;
-    if !this.checkPointerSize(node.header.span) || !this.evalExpr(frame, frame.body.store.getChild(node.args, 0u), text) {
+    if !this.evalExpr(frame, frame.body.store.getChild(node.args, 0u), text) {
         return false;
     }
     // A null string has the length 0, like in `getRawLength` of the runtime
@@ -2380,7 +2377,7 @@ f<bool> Evaluator.freeHeapPlace(Frame& frame, SirId heapPlace, const Span& span)
         return false;
     }
     unsigned long bits = 0ul;
-    const MemResult read = this.memory.readInt(slot, 8ul, bits);
+    const MemResult read = this.memory.readWord(slot, bits);
     if read == MemResult::UNINITIALIZED {
         return true;
     }
@@ -2694,11 +2691,11 @@ f<bool> Evaluator.execVtableStore(Frame& frame, SirId id) {
         if !this.evalVtableSlot(frame, node.source, node.header.span, source) {
             return false;
         }
-        const MemResult copied = this.memory.transfer(place, source, 8ul);
+        const MemResult copied = this.memory.transfer(place, source, this.memory.getWordSize());
         return copied == MemResult::OK || this.failMemory(copied, node.header.span);
     }
     const unsigned long token = (cast<unsigned long>(node.structInstance.index + 1u) << 32ul) | cast<unsigned long>(node.segment);
-    const MemResult written = this.memory.writeInt(place, 8ul, token);
+    const MemResult written = this.memory.writeWord(place, token);
     return written == MemResult::OK || this.failMemory(written, node.header.span);
 }
 
@@ -2752,7 +2749,7 @@ f<bool> Evaluator.resolveMethod(FunctionInstanceId instance, const ConstPointer&
     // A virtual call: the object says which struct it is and which part of it the pointer is at
     if isVirtualCall {
         unsigned long token = 0ul;
-        const MemResult read = this.memory.readInt(receiver, 8ul, token);
+        const MemResult read = this.memory.readWord(receiver, token);
         if read != MemResult::OK {
             return this.failMemory(read, span);
         }

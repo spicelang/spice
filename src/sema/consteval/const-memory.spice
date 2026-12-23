@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 
 /**
@@ -11,6 +12,9 @@ import "std/data/vector";
  * - an access outside of the allocation, to a freed allocation or to bytes that were never written is an error;
  * - an allocation of the kind `STATIC` is read-only;
  * - scalars are stored in little-endian byte order (the targets of the compiler are little-endian);
+ * - a word (an encoded pointer, the code of a function or the token of a vtable) has 64 bits, but takes the size of a pointer of the target. If that is less than
+ *   8 bytes, the memory holds a handle: the position of the word in a table. Equal words have equal handles and the word 0 has the handle 0, so the bytes of a
+ *   word can be copied, compared and zeroed like at runtime;
  * - the total size of the live allocations is limited.
  */
 
@@ -31,6 +35,7 @@ public type MemResult enum {
     INVALID_FREE, // The free of a pointer that is no start of a `HEAP` allocation, or the second free of one
     OVERLAP, // The ranges of a `memcpy` overlap
     ZERO_REALLOC, // A `realloc` to the size 0
+    INVALID_WORD, // The bytes that are read as a pointer were not stored as one
     LIMIT // The allocation exceeds the limit of the total size
 }
 
@@ -73,7 +78,7 @@ public type ConstAllocation struct {
     public Vector<byte> bytes
     public Vector<byte> written // One entry per byte of `bytes`: 1 if the byte was written
     public bool live
-    public bool holdsPointers // A pointer was stored into it, directly or by a copy
+    public bool holdsPointers // A word other than 0 was stored into it, directly or by a copy
 }
 
 public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
@@ -95,16 +100,24 @@ public type ConstMemory struct {
     Vector<ConstAllocation> allocations // The entry 0 is a placeholder for the null pointer
     unsigned long liveBytes
     unsigned long limit
+    unsigned long wordSize
+    Vector<long> words // By handle, only for words of less than 8 bytes. The entry 0 is the word 0
+    UnorderedMap<long, unsigned long> wordHandles
 }
 
 /**
  * @param limit The most bytes that the live allocations may have in total
+ * @param wordSize The size of a pointer of the target in bytes, which is 4 or 8
  */
-public p ConstMemory.ctor(unsigned long limit = 268435456ul) {
+public p ConstMemory.ctor(unsigned long limit = 268435456ul, unsigned long wordSize = 8ul) {
+    assert wordSize == 4ul || wordSize == 8ul;
     this.allocations = Vector<ConstAllocation>();
     this.allocations.pushBack(ConstAllocation(AllocKind::STATIC, 0ul));
     this.liveBytes = 0ul;
     this.limit = limit;
+    this.wordSize = wordSize;
+    this.words.pushBack(0l);
+    this.wordHandles.upsert(0l, 0ul);
 }
 
 public const f<unsigned long> ConstMemory.getLiveBytes() {
@@ -274,6 +287,58 @@ public f<MemResult> ConstMemory.readInt(const ConstPointer& pointer, unsigned lo
 }
 
 /**
+ * @return The size of a pointer of the target in bytes, which is also the size that a word takes
+ */
+public const f<unsigned long> ConstMemory.getWordSize() {
+    return this.wordSize;
+}
+
+/**
+ * Write a word in the size of a pointer. The allocation holds pointers from then on, because the bytes of the word have no meaning outside of the evaluation
+ */
+public f<MemResult> ConstMemory.writeWord(const ConstPointer& pointer, unsigned long word) {
+    const MemResult written = this.writeInt(pointer, this.wordSize, this.getStoredWord(word));
+    if written == MemResult::OK && word != 0ul {
+        ConstAllocation& allocation = this.allocations.get(pointer.allocation);
+        allocation.holdsPointers = true;
+    }
+    return written;
+}
+
+// The bytes that stand for a word in memory: the word itself or its handle
+f<unsigned long> ConstMemory.getStoredWord(unsigned long word) {
+    if this.wordSize == 8ul {
+        return word;
+    }
+    const long key = cast<long>(word);
+    if !this.wordHandles.contains(key) {
+        this.wordHandles.upsert(key, this.words.getSize());
+        this.words.pushBack(key);
+    }
+    return this.wordHandles.get(key);
+}
+
+/**
+ * Read a word that `writeWord` wrote, or zeroed memory
+ */
+public f<MemResult> ConstMemory.readWord(const ConstPointer& pointer, unsigned long& word) {
+    unsigned long stored = 0ul;
+    const MemResult status = this.readInt(pointer, this.wordSize, stored);
+    if status != MemResult::OK {
+        return status;
+    }
+    if this.wordSize == 8ul {
+        word = stored;
+        return MemResult::OK;
+    }
+    if stored >= this.words.getSize() {
+        return MemResult::INVALID_WORD;
+    }
+    word = cast<unsigned long>(this.words.get(stored));
+    return MemResult::OK;
+}
+
+/**
  * Fill bytes with a value, like `memset`
  */
 public f<MemResult> ConstMemory.fill(const ConstPointer& pointer, byte value, unsigned long size) {
@@ -376,13 +441,6 @@ public f<bool> ConstMemory.isWritten(const ConstPointer& pointer, unsigned long 
         }
     }
     return true;
-}
-
-public p ConstMemory.markPointer(const ConstPointer& slot) {
-    if !slot.isNull() && cast<unsigned long>(slot.allocation) < this.allocations.getSize() {
-        ConstAllocation& allocation = this.allocations.get(slot.allocation);
-        allocation.holdsPointers = true;
-    }
 }
 
 /**
