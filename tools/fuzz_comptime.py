@@ -10,8 +10,10 @@ prints both results, and they have to be the same. The findings are:
 - ``crash`` and ``hang``: the compiler or the program crashes or does not end.
 
 Many functions share a program. A program with a finding is split until the function that causes it is alone. Then the expression is reduced as
-long as it shows the same kind of finding, and the program is saved to the output directory (default ``build/fuzz-comptime``). All runs are
-reproducible: program ``i`` of a run only depends on ``--seed`` and ``i``.
+long as it shows the same kind of finding, and the program is saved to the output directory (default ``build/fuzz-comptime``). Only the first
+20 findings are reduced and saved. A finding that needs several functions in one program is saved as it is.
+
+All runs are reproducible: program ``i`` of a run only depends on ``--seed`` and ``i``.
 
 The exit code is 1 if there are findings, otherwise 0.
 
@@ -292,7 +294,10 @@ def compare_output(output: str, count: int) -> Outcome:
     if len(lines) != count:
         return Outcome("crash", f"the program printed {len(lines)} of {count} results")
     for line in lines:
-        index, comptime, runtime = line.split()
+        fields = line.split()
+        if len(fields) != 3:
+            return Outcome("crash", f"the program printed the malformed line '{line}'")
+        index, comptime, runtime = fields
         if normalize_value(comptime) != normalize_value(runtime):
             return Outcome("mismatch", f"case {index}: {comptime} at compile time, {runtime} at runtime")
     return Outcome("")
@@ -327,16 +332,20 @@ class Runner:
         return subprocess.run(command, cwd=directory, capture_output=True, text=True, errors="replace", timeout=self.timeout, check=False)
 
 
-def find_cases(runner: Runner, cases: list[Case], outcome: Outcome) -> Iterator[tuple[Case, Outcome]]:
-    """Split the program until each case with a finding is alone"""
+def find_cases(runner: Runner, cases: list[Case], outcome: Outcome) -> Iterator[tuple[list[Case], Outcome]]:
+    """Split the program until each case with a finding is alone. The cases stay together if no half of them shows a finding"""
     if len(cases) == 1:
-        yield cases[0], outcome
+        yield cases, outcome
         return
     middle = len(cases) // 2
+    found = False
     for half in (cases[:middle], cases[middle:]):
         half_outcome = runner.run(half)
         if half_outcome.kind:
+            found = True
             yield from find_cases(runner, half, half_outcome)
+    if not found:
+        yield cases, outcome
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -400,10 +409,10 @@ def reduce_finding(runner: Runner, case: Case, outcome: Outcome) -> tuple[Case, 
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def save_finding(out_dir: Path, name: str, case: Case, outcome: Outcome) -> Path:
+def save_finding(out_dir: Path, name: str, cases: list[Case], outcome: Outcome) -> Path:
     directory = out_dir / name
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "source.spice").write_text(render_program([case]), encoding="utf-8")
+    (directory / "source.spice").write_text(render_program(cases), encoding="utf-8")
     (directory / "info.txt").write_text(f"{outcome.kind}: {outcome.detail}\n", encoding="utf-8")
     return directory
 
@@ -412,19 +421,27 @@ def fuzz(args: argparse.Namespace) -> int:
     runner = Runner(args.compiler, args.opt_level, args.timeout)
     sizes = [min(args.batch, args.count - start) for start in range(0, args.count, args.batch)]
 
-    def run_program(index: int) -> list[tuple[Case, Outcome]]:
+    def run_program(index: int) -> list[tuple[list[Case], Outcome]]:
         rng = random.Random(f"{args.seed}:{index}")
         cases = [make_case(rng) for _ in range(sizes[index])]
         outcome = runner.run(cases)
         return list(find_cases(runner, cases, outcome)) if outcome.kind else []
 
+    def reduce(finding: tuple[int, list[Case], Outcome]) -> tuple[list[Case], Outcome]:
+        _, cases, outcome = finding
+        if len(cases) > 1:
+            return cases, outcome
+        case, outcome = reduce_finding(runner, cases[0], outcome)
+        return [case], outcome
+
     with ThreadPoolExecutor(args.jobs) as pool:
         findings = [(index, *finding) for index, found in enumerate(pool.map(run_program, range(len(sizes)))) for finding in found]
         saved = findings[:MAX_SAVED]
-        reduced = list(pool.map(lambda finding: reduce_finding(runner, finding[1], finding[2]), saved))
-    for number, ((index, _, _), (case, outcome)) in enumerate(zip(saved, reduced)):
-        directory = save_finding(args.out, f"{outcome.kind}-{args.seed}-{index}-{number}", case, outcome)
-        print(f"{outcome.kind}: {outcome.detail.strip()}\n{case.render(0)}  saved to {directory}\n")
+        reduced = list(pool.map(reduce, saved))
+    for number, ((index, _, _), (cases, outcome)) in enumerate(zip(saved, reduced)):
+        directory = save_finding(args.out, f"{outcome.kind}-{args.seed}-{index}-{number}", cases, outcome)
+        text = cases[0].render(0) if len(cases) == 1 else f"only {len(cases)} functions together show it\n"
+        print(f"{outcome.kind}: {outcome.detail.strip()}\n{text}  saved to {directory}\n")
     print(f"{args.count} functions in {len(sizes)} programs, {len(findings)} findings")
     return 1 if findings else 0
 

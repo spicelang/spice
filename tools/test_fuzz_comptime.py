@@ -65,6 +65,9 @@ class CompareTest(unittest.TestCase):
     def test_missing_lines(self):
         self.assertEqual(fc.compare_output("0 1 1\n", 2).kind, "crash")
 
+    def test_malformed_line(self):
+        self.assertEqual(fc.compare_output("0 1\n", 1).kind, "crash")
+
 
 class ReductionTest(unittest.TestCase):
     def test_finds_every_case(self):
@@ -72,7 +75,14 @@ class ReductionTest(unittest.TestCase):
         cases[3] = cases[17] = fc.Case(fc.INT, fc.Expr(fc.INT, "MARK"), (), (), ())
         runner = StubRunner("MARK")
         found = list(fc.find_cases(runner, cases, runner.run(cases)))
-        self.assertEqual([case for case, _ in found], [cases[3], cases[17]])
+        self.assertEqual([found_cases for found_cases, _ in found], [[cases[3]], [cases[17]]])
+
+    def test_keeps_cases_that_only_fail_together(self):
+        cases = make_cases(20)
+        runner = unittest.mock.Mock()
+        runner.run.side_effect = lambda part: fc.Outcome("hang" if len(part) >= 10 else "")
+        found = list(fc.find_cases(runner, cases, fc.Outcome("hang")))
+        self.assertEqual([found_cases for found_cases, _ in found], [cases[:10], cases[10:]])
 
     def test_reduces_to_the_cause(self):
         mark = fc.Expr(fc.INT, "MARK")
@@ -88,23 +98,30 @@ class ReductionTest(unittest.TestCase):
 
 
 class FuzzTest(unittest.TestCase):
-    def run_fuzz(self, text: str) -> tuple:
+    def run_fuzz(self, runner) -> tuple:
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output, \
-                unittest.mock.patch.object(fc, "Runner", lambda *_: StubRunner(text)):
+                unittest.mock.patch.object(fc, "Runner", lambda *_: runner):
             args = argparse.Namespace(compiler=Path("spice"), opt_level="O0", timeout=1, count=30, batch=20, jobs=2, seed=0, out=Path(directory))
             code = fc.fuzz(args)
             return code, output.getvalue(), sorted(path.name for path in Path(directory).glob("*/*"))
 
     def test_no_findings(self):
-        code, output, files = self.run_fuzz("NOT THERE")
+        code, output, files = self.run_fuzz(StubRunner("NOT THERE"))
         self.assertEqual((code, files), (0, []))
         self.assertIn("30 functions in 2 programs, 0 findings", output)
 
     def test_saves_findings(self):
-        code, output, files = self.run_fuzz("f<int> case0")
+        code, output, files = self.run_fuzz(StubRunner("f<int> case0"))
         self.assertEqual(code, 1)
         self.assertEqual(set(files), {"info.txt", "source.spice"})
         self.assertIn("mismatch", output)
+
+    def test_saves_a_finding_of_a_whole_program(self):
+        runner = unittest.mock.Mock()
+        runner.run.side_effect = lambda cases: fc.Outcome("crash" if len(cases) == 20 else "", "stub")
+        code, output, files = self.run_fuzz(runner)
+        self.assertEqual((code, files), (1, ["info.txt", "source.spice"]))
+        self.assertIn("only 20 functions together", output)
 
 
 if __name__ == "__main__":
