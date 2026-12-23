@@ -1,0 +1,30 @@
+f<String> makeAppended() {
+    String s = String("0123456789");
+    s += s; // Fits into the capacity
+    s += s; // Has to grow the buffer
+    return s;
+}
+
+f<String> makeInserted() {
+    String s = String("0123456789");
+    s.insert(5u, s); // Fits into the capacity
+    s.insert(5u, s); // Has to grow the buffer
+    return s;
+}
+
+f<String> makeReplaced() {
+    String s = String("0123456789");
+    s.replace("5", s.getRaw()); // Fits into the capacity
+    s.replace("5", s.getRaw()); // Has to grow the buffer
+    return s;
+}
+
+const String APPENDED = makeAppended();
+const String INSERTED = makeInserted();
+const String REPLACED = makeReplaced();
+
+f<int> main() {
+    printf("%s\n", APPENDED.getRaw());
+    printf("%s\n", INSERTED.getRaw());
+    printf("%s\n", REPLACED.getRaw());
+}

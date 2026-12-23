@@ -1,0 +1,86 @@
+// TEST: --sanitizer=address
+
+f<int> main() {
+    // Append without a re-allocation, followed by appends that have to grow the buffer
+    String s1 = String("0123456789");
+    for int i = 0; i < 4; i++ {
+        s1 += s1;
+        printf("%d %s\n", s1.getLength(), s1);
+    }
+
+    // Append with a re-allocation
+    String s2 = String("0123456789");
+    s2 += "abcdefghij";
+    assert s2.isFull();
+    s2.append(s2);
+    printf("%d %s\n", s2.getLength(), s2);
+
+    // Append a raw string, that points into the middle of the own buffer
+    String s3 = String("0123456789");
+    unsafe {
+        s3.append(cast<string>(cast<char*>(s3.getRaw()) + 7));
+    }
+    printf("%d %s\n", s3.getLength(), s3);
+
+    // Append a number of own bytes, with and without a re-allocation
+    String s4 = String("0123456789");
+    s4.append(s4.getRaw(), 10l);
+    assert s4.isFull();
+    s4.append(s4.getRaw(), 5l);
+    printf("%d %s\n", s4.getLength(), s4);
+
+    // Append the own bytes including the null terminator, without a re-allocation
+    String s5 = String("0123456789");
+    s5.reserve(30l);
+    s5.append(s5.getRaw(), 11l);
+    assert s5.getLength() == 21l;
+    assert s5[10] == '0';
+    assert s5[19] == '9';
+    assert s5[20] == '\0';
+
+    // Append an unallocated string to itself
+    String s6;
+    s6 += s6;
+    assert s6.isEmpty();
+    assert s6.getCapacity() == 0l;
+
+    // Insert without a re-allocation
+    String s7 = String("0123456789");
+    s7.insert(5u, s7);
+    printf("%d %s\n", s7.getLength(), s7);
+
+    // Insert with a re-allocation
+    assert s7.isFull();
+    s7.insert(5u, s7);
+    printf("%d %s\n", s7.getLength(), s7);
+
+    // Insert at the front and at the end
+    String s8 = String("abc");
+    s8.insert(0u, s8.getRaw());
+    s8.insert(6u, s8);
+    printf("%d %s\n", s8.getLength(), s8);
+
+    // Replace without a re-allocation
+    String s9 = String("0123456789");
+    assert s9.replace("5", s9.getRaw());
+    printf("%d %s\n", s9.getLength(), s9);
+
+    // Replace with a re-allocation
+    String s10 = String("0123456789");
+    s10 += "abcdefghij";
+    assert s10.isFull();
+    assert s10.replace("5", s10.getRaw());
+    printf("%d %s\n", s10.getLength(), s10);
+
+    // Replace all occurrences, where needle and replacement both point into the own buffer
+    String s11 = String("abab");
+    unsafe {
+        const char* s11Raw = cast<const char*>(s11.getRaw());
+        assert s11.replaceAll(cast<string>(s11Raw + 2), cast<string>(s11Raw + 3)) == 2l;
+    }
+    printf("%d %s\n", s11.getLength(), s11);
+
+    // A nil needle or replacement replaces nothing
+    assert s11.replaceAll(nil<string>, "x") == 0l;
+    assert s11.replaceAll("b", nil<string>) == 0l;
+}

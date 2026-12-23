@@ -176,16 +176,7 @@ public p String.dtor() {
  * @param appendix String to be appended
  */
 public p String.append(const string appendix) {
-    const unsigned long appendixLength = getRawLength(appendix);
-    if appendixLength == 0l { return; }
-    // Check if we need to re-allocate memory
-    this.ensureCapacity(this.length + appendixLength);
-
-    // Save data
-    unsafe {
-        memcpy(this.contents + this.length, cast<char*>(appendix), appendixLength + 1l); // +1 because of null terminator
-    }
-    this.length += appendixLength;
+    this.append(appendix, getRawLength(appendix));
 }
 
 /**
@@ -204,22 +195,35 @@ public p String.append(const String& appendix) {
  * and may contain embedded null bytes. This makes the overload the right choice for raw payloads
  * that were read from a file, a socket or any other byte source.
  *
+ * The appendix may point into the buffer of this string.
+ *
  * @param appendix Buffer to be appended
  * @param appendixLength Number of bytes to append from the buffer
  */
 public p String.append(const string appendix, unsigned long appendixLength) {
     if appendixLength == 0l { return; }
-    // Check if we need to re-allocate memory
-    this.ensureCapacity(this.length + appendixLength);
+    const unsigned long newLength = this.length + appendixLength;
+    // An appendix cannot point into a buffer that does not exist yet, so the first allocation needs no copy of it
+    if this.capacity == 0l { this.ensureCapacity(newLength); }
 
-    // Save data. The terminator is written separately, since the appendix does not need to carry one.
     unsafe {
-        memcpy(this.contents + this.length, cast<char*>(appendix), appendixLength);
+        if newLength > this.capacity {
+            // The appendix may point into the own buffer, which the re-allocation frees, so copy it first. Checking whether it
+            // does, would compare the order of pointers into different allocations, which is not possible at compile time.
+            heap char* appendixCopy = malloc(appendixLength);
+            if appendixCopy == nil<heap char*> { panic(Error("Could not allocate enough memory for dynamic string object")); }
+            memcpy(appendixCopy, cast<char*>(appendix), appendixLength);
+            this.ensureCapacity(newLength);
+            memcpy(this.contents + this.length, appendixCopy, appendixLength);
+            free(appendixCopy);
+        } else {
+            // An appendix, that includes our own null terminator, overlaps with the target, so this needs memmove
+            memmove(this.contents + this.length, cast<char*>(appendix), appendixLength);
+        }
+        // The terminator is written separately, since the appendix does not need to carry one
+        this.contents[newLength] = '\0';
     }
-    this.length += appendixLength;
-    unsafe {
-        this.contents[this.length] = '\0';
-    }
+    this.length = newLength;
 }
 
 /**
@@ -262,9 +266,11 @@ p String.prepareInsert<IntLong>(unsigned IntLong position, unsigned long strLeng
 public p String.insert<IntLong>(unsigned IntLong position, string str) {
     const unsigned long strLength = len(str);
     if strLength == 0l { return; }
+    // The string to insert may point into the own buffer, which prepareInsert shifts and re-allocates, so copy it first
+    const String strCopy = String(str);
     this.prepareInsert(position, strLength);
     unsafe {
-        memcpy(this.contents + position, cast<char*>(str), strLength);
+        memcpy(this.contents + position, strCopy.contents, strLength);
     }
 }
 
@@ -768,6 +774,9 @@ public f<bool> String.replace(
     const unsigned long suffixLength = this.length - startIdx - needleLength;
     const unsigned long finalLength = this.length - needleLength + replacementLength;
 
+    // The replacement may point into the own buffer, which is re-allocated and shifted below, so copy it first
+    const String replacementCopy = String(replacement);
+
     // Resize the string if required
     this.ensureCapacity(finalLength);
 
@@ -782,7 +791,7 @@ public f<bool> String.replace(
         }
 
         // Replace needle with replacement
-        memcpy(startAddr, cast<char*>(replacement), replacementLength);
+        memcpy(startAddr, cast<char*>(replacementCopy.getRaw()), replacementLength);
     }
 
     // Update length
@@ -799,13 +808,22 @@ public f<bool> String.replace(
  */
 #[ignoreUnusedReturnValue]
 public f<unsigned long> String.replaceAll(string needle, string replacement) {
+    // Abort, if needle or replacement are nullptr
+    if cast<char*>(needle) == nil<char*> || cast<char*>(replacement) == nil<char*> {
+        return 0l;
+    }
+
+    // Both may point into the own buffer, which every replacement modifies, so copy them first
+    const String needleCopy = String(needle);
+    const String replacementCopy = String(replacement);
+
     unsigned long startIdx = 0l;
     unsigned long foundOccurrences = 0l;
     const unsigned long needleLength = getRawLength(needle);
     const unsigned long replacementLength = getRawLength(replacement);
 
     while startIdx <= this.length - needleLength {
-        if !this.replace(needle, replacement, startIdx) {
+        if !this.replace(needleCopy.getRaw(), replacementCopy.getRaw(), startIdx) {
             break;
         }
         startIdx += replacementLength;
