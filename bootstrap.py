@@ -115,30 +115,6 @@ def find_spice_shaker() -> Path | None:
     return candidate
 
 
-def export_windows_ca_certificates(env: dict[str, str]) -> None:
-    """
-    The OpenSSL DLLs of the Windows release of Spice Shaker look for the CA certificates relative to their own dir, where there
-    are none. So SSL_CERT_FILE points to the certificates, that Windows trusts for server authentication, unless SSL_CERT_FILE
-    or SSL_CERT_DIR is set already. They are exported like Python's ssl module loads them on Windows (CA and ROOT stores)
-    """
-    if env.get("SSL_CERT_FILE") or env.get("SSL_CERT_DIR"):
-        return
-    import ssl
-    pems = []
-    for store in ("CA", "ROOT"):
-        for cert, encoding, trust in ssl.enum_certificates(store):  # type: ignore[attr-defined]
-            if encoding == "x509_asn" and (trust is True or ssl.Purpose.SERVER_AUTH.oid in trust):
-                pem = ssl.DER_cert_to_PEM_cert(cert)
-                if pem not in pems:
-                    pems.append(pem)
-    if not pems:
-        fail("Windows trusts no certificates for server authentication, so Spice Shaker cannot reach the registry")
-    bundle = ROOT_DIR / "build" / "stage0" / "windows-ca-certificates.pem"
-    bundle.parent.mkdir(parents=True, exist_ok=True)
-    bundle.write_text("".join(pems), encoding="ascii")
-    env["SSL_CERT_FILE"] = str(bundle)
-
-
 def packages_sync_state(shaker: Path, source_dir: Path) -> str | None:
     """
     State of the inputs of 'spice-shaker sync': the manifest, the lock file and the Spice Shaker executable. None if a package
@@ -176,12 +152,9 @@ def install_packages(shaker: Path | None = None, source_dir: Path = ROOT_DIR / "
     state = packages_sync_state(shaker, source_dir)
     if state is not None and stamp.is_file() and stamp.read_text().strip() == state:
         return
-    env = dict(os.environ)
-    if sys.platform == "win32":
-        export_windows_ca_certificates(env)
     stamp.unlink(missing_ok=True)
     try:
-        result = subprocess.run([str(shaker), "sync"], cwd=source_dir, env=env)
+        result = subprocess.run([str(shaker), "sync"], cwd=source_dir)
     except OSError as error:
         fail(f"Could not run Spice Shaker ({shaker}): {error}")
     if result.returncode != 0:
