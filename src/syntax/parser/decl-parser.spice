@@ -87,7 +87,11 @@ public f<NodeId> DeclParser.parseEntry() {
     Vector<NodeId> importDefs;
     Vector<NodeId> topLevelDefs;
     while !this.state.currentTokenIs(TokenType::EOF) && !this.state.failed {
+        const unsigned long defStart = this.state.stream.getTokenIndex();
         this.parseTopLevelDef(modAttrs, importDefs, topLevelDefs);
+        if this.state.failed && !this.state.recover(defStart, ItemKind::DEFINITION) {
+            break;
+        }
     }
     node.modAttrs = this.state.store.addChildren(modAttrs);
     node.importDefs = this.state.store.addChildren(importDefs);
@@ -375,7 +379,12 @@ f<NodeId> DeclParser.parseStructDef() {
     this.state.expect(TokenType::LBRACE);
     Vector<NodeId> fields;
     while !this.state.currentTokenIs(TokenType::RBRACE) && !this.state.failed {
+        const unsigned long fieldStart = this.state.stream.getTokenIndex();
         fields.pushBack(this.parseField());
+        // The loop has no end-of-file check of its own, see above
+        if this.state.failed && (!this.state.recover(fieldStart, ItemKind::FIELD) || this.state.currentTokenIs(TokenType::EOF)) {
+            break;
+        }
     }
     node.fields = this.state.store.addChildren(fields);
     this.state.expect(TokenType::RBRACE);
@@ -410,7 +419,11 @@ f<NodeId> DeclParser.parseInterfaceDef() {
     this.state.expect(TokenType::LBRACE);
     Vector<NodeId> signatures;
     while !this.state.currentTokenIs(TokenType::RBRACE) && !this.state.currentTokenIs(TokenType::EOF) && !this.state.failed {
+        const unsigned long signatureStart = this.state.stream.getTokenIndex();
         signatures.pushBack(this.parseSignature());
+        if this.state.failed && !this.state.recover(signatureStart, ItemKind::SIGNATURE) {
+            break;
+        }
     }
     node.signatures = this.state.store.addChildren(signatures);
     this.state.expect(TokenType::RBRACE);
@@ -445,7 +458,12 @@ f<NodeId> DeclParser.parseUnionDef() {
     this.state.expect(TokenType::LBRACE);
     Vector<NodeId> fields;
     while !this.state.currentTokenIs(TokenType::RBRACE) && !this.state.failed {
+        const unsigned long fieldStart = this.state.stream.getTokenIndex();
         fields.pushBack(this.parseField());
+        // The loop has no end-of-file check of its own, see above
+        if this.state.failed && (!this.state.recover(fieldStart, ItemKind::FIELD) || this.state.currentTokenIs(TokenType::EOF)) {
+            break;
+        }
     }
     node.fields = this.state.store.addChildren(fields);
     this.state.expect(TokenType::RBRACE);

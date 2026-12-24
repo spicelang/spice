@@ -99,9 +99,24 @@ public p TokenStream.advance() {
 /**
  * @return Index of the current token within the stream
  */
-#[testOnly]
 public const f<unsigned long> TokenStream.getTokenIndex() {
     return this.curIdx;
+}
+
+/**
+ * Move the cursor, e.g. back to a token that was passed already
+ *
+ * @param index Index of a token within the stream
+ */
+public p TokenStream.seek(unsigned long index) {
+    this.curIdx = index;
+}
+
+/**
+ * Move the cursor to the terminating EOF token
+ */
+public p TokenStream.seekEnd() {
+    this.curIdx = this.tokens.getSize() - 1ul;
 }
 
 /**

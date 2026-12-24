@@ -30,7 +30,8 @@ public p ModuleDiagnostic.ctor(FileId module, const Diagnostic& diagnostic) {
  * exits. The driver asks it where the pipeline has to stop and prints the text it renders.
  *
  * Policies:
- * - Lexer, parser, CLI, compiler and linker errors are fatal.
+ * - Lexer, parser, CLI, compiler and linker errors are fatal. All lexer and parser errors are kept, because the front end of a
+ *   file goes on behind them.
  * - A semantic error with `immediate` set is fatal like the errors above.
  * - A hard semantic error is kept if it is the first one.
  * - A soft semantic error is collected for the whole compilation, like the one `ErrorManager`, and dropped if there is
@@ -47,6 +48,7 @@ public p ModuleDiagnostic.ctor(FileId module, const Diagnostic& diagnostic) {
 public type DiagnosticEngine struct : IDiagnosticSink {
     bool fatalReported = false
     Diagnostic fatal
+    Vector<Diagnostic> syntaxErrors // All lexer and parser errors, ordered by their position
     bool hardErrorReported = false
     Diagnostic hardError
     Vector<ModuleDiagnostic> softErrors
@@ -80,7 +82,23 @@ public p DiagnosticEngine.report(FileId module, const Diagnostic& diagnostic) {
         default: {
             // Lexer, parser, compiler, linker and CLI errors
             this.reportFatal(diagnostic);
+            if isSyntaxError(diagnostic) {
+                this.addSyntaxError(diagnostic);
+            }
         }
+    }
+}
+
+// The lexer reports all of its errors before the parser does, so they are sorted in
+p DiagnosticEngine.addSyntaxError(const Diagnostic& diagnostic) {
+    this.syntaxErrors.pushBack(diagnostic);
+    for unsigned long i = this.syntaxErrors.getSize() - 1ul; i > 0ul; i-- {
+        const Diagnostic previous = this.syntaxErrors.get(i - 1ul);
+        if previous.span.file != diagnostic.span.file || previous.span.start <= diagnostic.span.start {
+            break;
+        }
+        this.syntaxErrors[i] = previous;
+        this.syntaxErrors[i - 1ul] = diagnostic;
     }
 }
 
@@ -135,7 +153,8 @@ public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
 }
 
 /**
- * The errors as data, for a caller that does not print them, e.g. the language server: the fatal and the hard error, if there are any, and all soft errors. The
+ * The errors as data, for a caller that does not print them, e.g. the language server: the fatal and the hard error, if there are any, all syntax errors
+ * and all soft errors. The
  * combined `UNRESOLVED_SOFT_ERRORS` error is left out, because it only repeats the soft ones
  *
  * @param errors Receives the errors
@@ -143,7 +162,11 @@ public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
 public const p DiagnosticEngine.collectErrors(Vector<Diagnostic>& errors) {
     const bool isCombined = this.fatal.family == DiagnosticFamily::COMPILER &&
         this.fatal.code == cast<unsigned int>(CompilerErrorType::UNRESOLVED_SOFT_ERRORS);
-    if this.fatalReported && !isCombined {
+    if this.fatalReported && isSyntaxError(this.fatal) {
+        foreach const Diagnostic& syntaxError : this.syntaxErrors {
+            errors.pushBack(syntaxError);
+        }
+    } else if this.fatalReported && !isCombined {
         errors.pushBack(this.fatal);
     }
     if this.hardErrorReported {
@@ -162,12 +185,20 @@ public const f<bool> DiagnosticEngine.hasSoftErrors() {
 }
 
 /**
- * The text of the error that stopped the pipeline, without a final line break. A fatal error wins over a hard error.
+ * The text of the error that stopped the pipeline, without a final line break. A fatal error wins over a hard error. Syntax
+ * errors are all rendered, with an empty line in between.
  *
  * @param sourceManager Manager of the files
  * @return Rendered text, empty if `mustStop()` is false
  */
 public const f<String> DiagnosticEngine.renderStop(const SourceManager& sourceManager) {
+    if this.fatalReported && isSyntaxError(this.fatal) {
+        StringStream text;
+        for unsigned long i = 0ul; i < this.syntaxErrors.getSize(); i++ {
+            text << (i == 0ul ? "" : "\n\n") << renderDiagnostic(sourceManager, this.syntaxErrors.get(i));
+        }
+        return text.str();
+    }
     if this.fatalReported {
         return renderDiagnostic(sourceManager, this.fatal);
     }
@@ -238,4 +269,8 @@ public const f<unsigned int> DiagnosticEngine.getLintErrorCount() {
         }
     }
     return count;
+}
+
+f<bool> isSyntaxError(const Diagnostic& diagnostic) {
+    return diagnostic.family == DiagnosticFamily::LEXER || diagnostic.family == DiagnosticFamily::PARSER;
 }

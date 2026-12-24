@@ -56,29 +56,36 @@ f<NodeId> StmtParser.parseStmtLstAtThisLevel() {
     this.state.expect(TokenType::LBRACE);
     Vector<NodeId> statements;
     while !this.state.currentTokenIs(TokenType::RBRACE) && !this.state.currentTokenIs(TokenType::EOF) && !this.state.failed {
+        const unsigned long stmtStart = this.state.stream.getTokenIndex();
+        NodeId stmt = noNodeId();
         const TokenType t = this.state.stream.getToken().tokenType;
         if t == TokenType::FOR {
-            statements.pushBack(this.parseForLoop());
+            stmt = this.parseForLoop();
         } else if t == TokenType::FOREACH {
-            statements.pushBack(this.parseForeachLoop());
+            stmt = this.parseForeachLoop();
         } else if t == TokenType::WHILE {
-            statements.pushBack(this.parseWhileLoop());
+            stmt = this.parseWhileLoop();
         } else if t == TokenType::DO {
-            statements.pushBack(this.parseDoWhileLoop());
+            stmt = this.parseDoWhileLoop();
         } else if t == TokenType::IF {
-            statements.pushBack(this.parseIfStmt());
+            stmt = this.parseIfStmt();
         } else if t == TokenType::SWITCH {
-            statements.pushBack(this.parseSwitchStmt());
+            stmt = this.parseSwitchStmt();
         } else if t == TokenType::STATIC_ASSERT {
-            statements.pushBack(this.parseStaticAssertStmt());
+            stmt = this.parseStaticAssertStmt();
         } else if t == TokenType::ASSERT {
-            statements.pushBack(this.parseAssertStmt());
+            stmt = this.parseAssertStmt();
         } else if t == TokenType::UNSAFE {
-            statements.pushBack(this.parseUnsafeBlock());
+            stmt = this.parseUnsafeBlock();
         } else if t == TokenType::LBRACE {
-            statements.pushBack(this.parseAnonymousBlockStmt());
+            stmt = this.parseAnonymousBlockStmt();
         } else {
-            statements.pushBack(this.parseStmt());
+            stmt = this.parseStmt();
+        }
+        if !this.state.failed {
+            statements.pushBack(stmt);
+        } else if !this.state.recover(stmtStart, ItemKind::STATEMENT) {
+            break;
         }
     }
     node.statements = this.state.store.addChildren(statements);
