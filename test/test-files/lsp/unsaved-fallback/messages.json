@@ -1,0 +1,64 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/helper.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> helper() { return 1; }\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/helper.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "public f<int> helper() { return \"no\"; }\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/other.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> other() { return 1; }\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didClose",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/helper.spice"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 2
+  },
+  {
+    "method": "exit"
+  }
+]

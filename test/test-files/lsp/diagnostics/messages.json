@@ -26,6 +26,20 @@
     "text": "f<int> main() {\n    int a = ;\n}\n"
   },
   {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "f<int> main() {\n    int a = ;\n}\n"
+        }
+      ]
+    }
+  },
+  {
     "method": "textDocument/didSave",
     "params": {
       "textDocument": {
@@ -36,6 +50,20 @@
   {
     "write": "main.spice",
     "text": "f<int> main() {\n    int unused = 1;\n}\n"
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "f<int> main() {\n    int unused = 1;\n}\n"
+        }
+      ]
+    }
   },
   {
     "method": "textDocument/didSave",

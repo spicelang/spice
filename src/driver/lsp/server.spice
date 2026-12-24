@@ -2,19 +2,23 @@
 
 // Std imports
 import "std/data/vector";
+import "std/io/filepath";
 import "std/text/json/json-parser";
 import "std/text/json/json-value";
 import "std/type/type-conversion";
 
 // Own imports
+import "@/driver/host/real-file-system";
 import "@/driver/lsp/analysis";
 import "@/driver/lsp/channel";
 import "@/driver/lsp/format-document";
 import "@/driver/lsp/json-util";
+import "@/driver/lsp/overlay-file-system";
 import "@/driver/lsp/positions";
 import "@/driver/lsp/project";
 import "@/driver/lsp/transport";
 import "@/driver/lsp/uri";
+import "@/modules/fs/file-system";
 
 // Error codes of JSON-RPC and of the protocol
 const int PARSE_ERROR = -32700;
@@ -35,6 +39,7 @@ public type LspDocument struct {
     public String path // Canonical path
     public String text
     public String root // Root of the last analysis of the document
+    public bool unsaved // The text may differ from the file
 }
 
 /**
@@ -51,6 +56,7 @@ public type PublishedFile struct {
 public type RootDiagnostics struct {
     public String root
     public Vector<LspDiagnostic> diagnostics
+    public Vector<String> files // All files that the analysis loaded
 }
 
 /**
@@ -153,6 +159,8 @@ p LspServer.handleNotification(const String& method, JsonValue* params) {
     } else if method == "textDocument/didSave" {
         const long index = this.findDocument(params);
         if index >= 0l {
+            LspDocument& document = this.documents.get(cast<unsigned long>(index));
+            document.unsaved = false;
             // Other documents may depend on the saved one, but they are analyzed again when they are saved themselves
             this.analyzeAndPublish(cast<unsigned long>(index));
         }
@@ -202,6 +210,10 @@ p LspServer.openDocument(JsonValue* params) {
         return;
     }
     document.path = getCanonicalPath(path);
+    // Editors also open documents with unsaved changes, e.g. when they restore a session
+    RealFileSystem realFileSystem;
+    const Result<String> saved = realFileSystem.readFile(FilePath(document.path));
+    document.unsaved = !saved.isOk() || saved.unwrap() != document.text;
     const long existing = this.findDocument(params);
     if existing >= 0l {
         this.documents.removeAt(cast<unsigned long>(existing));
@@ -221,6 +233,7 @@ p LspServer.changeDocument(JsonValue* params) {
     if getStringMember(changes.getArrayItem(changes.getArraySize() - 1ul), "text", text) {
         LspDocument& document = this.documents.get(cast<unsigned long>(index));
         document.text = text;
+        document.unsaved = true;
     }
 }
 
@@ -229,17 +242,42 @@ p LspServer.closeDocument(JsonValue* params) {
     if index < 0l {
         return;
     }
-    const String root = this.documents.get(cast<unsigned long>(index)).root;
+    const LspDocument& closed = this.documents.get(cast<unsigned long>(index));
+    const String path = closed.path;
+    const String root = closed.root;
+    const bool unsaved = closed.unsaved;
     this.documents.removeAt(cast<unsigned long>(index));
-    foreach const LspDocument& document : this.documents {
-        if document.root == root {
-            return;
+    if !this.isRootInUse(root) {
+        // No document of this program is open anymore
+        Vector<String> affected;
+        this.removeRoot(root, affected);
+        this.publishFiles(affected);
+    }
+    if unsaved {
+        this.analyzeDependents(path);
+    }
+}
+
+// Analyze the programs again that loaded a file, whose unsaved text is gone now
+p LspServer.analyzeDependents(const String& path) {
+    Vector<String> roots;
+    foreach const RootDiagnostics& entry : this.results {
+        if containsPath(entry.files, path) {
+            roots.pushBack(entry.root);
         }
     }
-    // No document of this program is open anymore
-    Vector<String> affected;
-    this.removeRoot(root, affected);
-    this.publishFiles(affected);
+    foreach const String& root : roots {
+        for unsigned long i = 0ul; i < this.documents.getSize(); i++ {
+            if this.documents.get(i).root != root {
+                continue;
+            }
+            this.analyzeAndPublish(i);
+            // The document may have moved to another root, then another one has to check this one
+            if this.documents.get(i).root == root {
+                break;
+            }
+        }
+    }
 }
 
 p LspServer.analyzeAndPublish(unsigned long documentIndex) {
@@ -247,8 +285,17 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
     if isStdFile(path) {
         return;
     }
+    RealFileSystem realFileSystem;
+    IFileSystem* base = &realFileSystem;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    foreach const LspDocument& openDocument : this.documents {
+        overlay.addDocument(openDocument.path, openDocument.text);
+    }
+    // Several URIs can name the same file, so the analyzed document goes last
+    overlay.addDocument(path, this.documents.get(documentIndex).text);
+    IFileSystem* fileSystem = &overlay;
     AnalysisResult analysis;
-    const String root = analyzeDocument(path, this.utf8, analysis);
+    const String root = analyzeDocument(path, this.utf8, fileSystem, analysis);
     LspDocument& document = this.documents.get(documentIndex);
     const String previousRoot = document.root;
     document.root = root;
@@ -261,7 +308,7 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
     }
     this.removeRoot(root, affected);
     this.dropOutdated(analysis, affected);
-    this.results.pushBack(RootDiagnostics{root, analysis.diagnostics});
+    this.results.pushBack(RootDiagnostics{root, analysis.diagnostics, analysis.files});
     foreach const LspDiagnostic& diagnostic : analysis.diagnostics {
         if diagnostic.path.isEmpty() {
             this.showError(diagnostic.message);

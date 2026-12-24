@@ -1,0 +1,7 @@
+import "@/first";
+import "@/second";
+import "@/helper";
+
+f<int> main() {
+    printf("%d", first() + second() + helper());
+}

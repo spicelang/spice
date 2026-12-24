@@ -191,15 +191,15 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
 
 ## Implementation steps:
 
-- [ ] Phase 1: diagnostics on save and formatting
+- [x] Phase 1: diagnostics on save and formatting
     - [x] Protocol layer and server lifecycle, `spice lsp`
     - [x] Analysis entry point, that stops after the middle end
     - [x] Root file resolution
     - [x] Position conversion
     - [x] Tests and docs
-    - [ ] VS Code extension (`spicelang/vscode-spice`)
+    - [x] VS Code extension (`spicelang/vscode-spice`)
 - [ ] Phase 2: diagnostics while typing
-    - [ ] Overlay file system
+    - [x] Overlay file system
     - [ ] Lexer and parser recovery
     - [ ] Error type and recovery in the middle end
     - [ ] Fuzzing of recovery

@@ -1,0 +1,53 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/driver/lsp/overlay-file-system";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+
+#[test]
+f<bool> testOverlayPrefersDocuments() {
+    FakeFileSystem fake;
+    fake.addFile("/work/saved.spice", "disk");
+    fake.addFile("/work/other.spice", "other");
+    fake.addLink("/work/link.spice", "/work/saved.spice");
+    IFileSystem* base = &fake;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    overlay.addDocument(String("/work/saved.spice"), String("unsaved"));
+    // Every spelling of the path gets the document
+    assert overlay.readFile(FilePath("/work/saved.spice")).unwrap() == "unsaved";
+    assert overlay.readFile(FilePath("/work/./link.spice")).unwrap() == "unsaved";
+    assert overlay.readFile(FilePath("/work/other.spice")).unwrap() == "other";
+    return true;
+}
+
+#[test]
+f<bool> testOverlayKnowsNewDocuments() {
+    FakeFileSystem fake;
+    IFileSystem* base = &fake;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    assert !overlay.exists(FilePath("/work/new.spice"));
+    assert overlay.canonical(FilePath("/work/new.spice")).isEmpty();
+    overlay.addDocument(String("/work/new.spice"), String("text"));
+    assert overlay.exists(FilePath("/work/new.spice"));
+    assert String(overlay.canonical(FilePath("/work/./new.spice")).toGenericString()) == "/work/new.spice";
+    assert overlay.readFile(FilePath("/work/new.spice")).unwrap() == "text";
+    return true;
+}
+
+#[test]
+f<bool> testOverlayResolvesDirectoriesOfNewDocuments() {
+    FakeFileSystem fake;
+    fake.addFile("/work/saved.spice");
+    fake.addLink("/alias", "/work");
+    IFileSystem* base = &fake;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    overlay.addDocument(String("/work/new.spice"), String("text"));
+    assert overlay.exists(FilePath("/alias/new.spice"));
+    assert String(overlay.canonical(FilePath("/alias/new.spice")).toGenericString()) == "/work/new.spice";
+    assert overlay.readFile(FilePath("/alias/new.spice")).unwrap() == "text";
+    return true;
+}

@@ -7,6 +7,7 @@ import "std/io/filepath";
 // Own imports
 import "@/base/system";
 import "@/driver/lsp/analysis";
+import "@/modules/fs/file-system";
 import "@/spice_packages/manifest/manifest";
 import "@/spice_packages/manifest/manifest-file";
 
@@ -29,10 +30,11 @@ public f<bool> isStdFile(const String& path) {
 
 /**
  * @param documentPath Canonical path of a document
+ * @param fileSystem File system that knows whether the entry exists
  * @param request Receives the request for the entry of the project of the document
  * @return Whether the document belongs to a project with an entry
  */
-public f<bool> findProjectEntry(const String& documentPath, AnalysisRequest& request) {
+public f<bool> findProjectEntry(const String& documentPath, IFileSystem* fileSystem, AnalysisRequest& request) {
     const FilePath manifestPath = findManifest(FilePath(documentPath));
     if manifestPath.isEmpty() {
         return false;
@@ -43,7 +45,7 @@ public f<bool> findProjectEntry(const String& documentPath, AnalysisRequest& req
         return false;
     }
     const FilePath entry = FilePath(manifestPath.getParentDir()) / FilePath(manifest.getEntry());
-    if !entry.exists() {
+    if !fileSystem.exists(entry) {
         return false;
     }
     request.rootPath = getCanonicalPath(String(entry.toString()));
@@ -57,15 +59,16 @@ public f<bool> findProjectEntry(const String& documentPath, AnalysisRequest& req
  *
  * @param documentPath Canonical path of the document
  * @param utf8 Position encoding
+ * @param fileSystem File system to load the sources from
  * @param analysis Receives the result
  * @return The root that the result belongs to
  */
-public f<String> analyzeDocument(const String& documentPath, bool utf8, AnalysisResult& analysis) {
+public f<String> analyzeDocument(const String& documentPath, bool utf8, IFileSystem* fileSystem, AnalysisResult& analysis) {
     AnalysisRequest project;
-    const bool hasProject = findProjectEntry(documentPath, project);
+    const bool hasProject = findProjectEntry(documentPath, fileSystem, project);
     AnalysisResult projectAnalysis;
     if hasProject {
-        analyze(project, utf8, projectAnalysis);
+        analyze(project, utf8, fileSystem, projectAnalysis);
         if containsPath(projectAnalysis.files, documentPath) {
             analysis.diagnostics = projectAnalysis.diagnostics;
             analysis.files = projectAnalysis.files;
@@ -81,11 +84,17 @@ public f<String> analyzeDocument(const String& documentPath, bool utf8, Analysis
         single.importDir = String(FilePath(documentPath).getParentDir());
     }
     single.requireMain = false;
-    analyze(single, utf8, analysis);
+    analyze(single, utf8, fileSystem, analysis);
     // An error may have kept the entry from loading the document, so it must not get lost
     if hasProject && projectAnalysis.hasErrors {
         foreach const LspDiagnostic& diagnostic : projectAnalysis.diagnostics {
             analysis.diagnostics.pushBack(diagnostic);
+        }
+        // Their files, too: the diagnostics are outdated, once one of them changes
+        foreach const String& file : projectAnalysis.files {
+            if !containsPath(analysis.files, file) {
+                analysis.files.pushBack(file);
+            }
         }
         analysis.hasErrors = true;
     }

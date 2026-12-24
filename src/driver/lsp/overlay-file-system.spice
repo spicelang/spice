@@ -1,0 +1,70 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/io/filepath";
+
+// Own imports
+import "@/modules/fs/file-system";
+
+/**
+ * A file system, that answers for the open documents with their text, which may not be saved yet, and forwards everything
+ * else to another file system
+ */
+public type OverlayFileSystem struct : IFileSystem {
+    IFileSystem* base
+    Map<String, String> documents // Canonical path of a document to its text
+}
+
+public p OverlayFileSystem.ctor(IFileSystem* base) {
+    this.base = base;
+}
+
+/**
+ * Add a document, or replace the text of one
+ *
+ * @param path Canonical path with '/' as separator. The file does not have to exist
+ * @param text Text of the document
+ */
+public p OverlayFileSystem.addDocument(const String& path, const String& text) {
+    this.documents.upsert(path, text);
+}
+
+public f<bool> OverlayFileSystem.exists(const FilePath& path) {
+    return this.base.exists(path) || this.documents.contains(this.getKey(path));
+}
+
+public f<FilePath> OverlayFileSystem.canonical(const FilePath& path) {
+    const FilePath canonical = this.base.canonical(path);
+    if !canonical.isEmpty() {
+        return canonical;
+    }
+    // A document, that was never saved
+    const String key = this.getKey(path);
+    if this.documents.contains(key) {
+        return FilePath(key);
+    }
+    return FilePath();
+}
+
+public f<Result<String>> OverlayFileSystem.readFile(const FilePath& path) {
+    const String key = this.getKey(path);
+    if this.documents.contains(key) {
+        return ok(this.documents.get(key));
+    }
+    return this.base.readFile(path);
+}
+
+// The path that a document with this path is stored under
+f<String> OverlayFileSystem.getKey(const FilePath& path) {
+    const FilePath canonical = this.base.canonical(path);
+    if !canonical.isEmpty() {
+        return String(canonical.toGenericString());
+    }
+    // The file does not exist, but symlinks in the path of its directory have to be resolved all the same
+    const FilePath parent = this.base.canonical(FilePath(path.getParentDir()));
+    if !parent.isEmpty() {
+        return String((parent / path.getFileName()).toGenericString());
+    }
+    return String(path.lexicallyNormal().toGenericString());
+}
