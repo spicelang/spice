@@ -8,7 +8,6 @@ import "std/io/filepath";
 import "@/diag/diagnostic";
 import "@/driver/context/compile-context";
 import "@/driver/host/real-environment";
-import "@/driver/host/real-file-system";
 import "@/driver/lsp/positions";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
@@ -81,9 +80,10 @@ public f<String> getCanonicalPath(const String& path) {
  *
  * @param request What to analyze
  * @param utf8 Whether the columns count bytes, otherwise UTF-16 code units
+ * @param fileSystem File system to load the sources from
  * @param analysis Receives the result
  */
-public p analyze(const AnalysisRequest& request, bool utf8, AnalysisResult& analysis) {
+public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSystem, AnalysisResult& analysis) {
     RealEnvironment environment;
     ITargetQueries* target = &environment;
     IHostEnvironment* host = &environment;
@@ -111,8 +111,6 @@ public p analyze(const AnalysisRequest& request, bool utf8, AnalysisResult& anal
     SystemClock clock;
     IMicroClock* clockPtr = &clock;
     CompileContext context = CompileContext(&options, clockPtr);
-    RealFileSystem realFileSystem;
-    IFileSystem* fileSystem = &realFileSystem;
     Scheduler scheduler = Scheduler(&context, fileSystem, false);
     Vector<Diagnostic> diagnostics;
     Vector<String> modulePaths;

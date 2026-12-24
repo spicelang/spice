@@ -1,0 +1,6 @@
+import "helper";
+import "fresh";
+
+f<int> main() {
+    printf("%d", renamed() + fresh());
+}
