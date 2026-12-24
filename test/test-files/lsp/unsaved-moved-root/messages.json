@@ -1,0 +1,87 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/first.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> first() { return 1; }\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/second.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> second() { return 2; }\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/helper.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> helper() { return 1; }\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/helper.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "public f<int> helper() { return \"no\"; }\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/didSave",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/second.spice"
+      }
+    }
+  },
+  {
+    "write": "main.spice",
+    "text": "import \"@/second\";\nimport \"@/helper\";\n\nf<int> main() {\n    printf(\"%d\", second() + helper());\n}\n"
+  },
+  {
+    "method": "textDocument/didClose",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/helper.spice"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 2
+  },
+  {
+    "method": "exit"
+  }
+]

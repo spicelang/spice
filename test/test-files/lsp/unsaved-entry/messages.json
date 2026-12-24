@@ -1,0 +1,42 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"@/lib/helper\";\n\nf<int> main() {\n    printf(\"%d\", helper());\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/lib/helper.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"@/util\";\n\npublic f<int> helper() { return util(); }\n"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 2
+  },
+  {
+    "method": "exit"
+  }
+]

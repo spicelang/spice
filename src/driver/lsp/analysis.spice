@@ -64,13 +64,18 @@ public f<bool> containsPath(const Vector<String>& paths, const String& path) {
 
 /**
  * @param path Path of a file
- * @return The canonical path with '/' as separator, or the normalized absolute path if the file does not exist
+ * @return The canonical path with '/' as separator. For a file that does not exist, it is below the canonical path of its
+ * directory, or the normalized absolute path if that does not exist either
  */
 public f<String> getCanonicalPath(const String& path) {
     const FilePath filePath = FilePath(path);
     const FilePath canonical = filePath.canonical();
     if !canonical.isEmpty() {
         return String(canonical.toGenericString());
+    }
+    const FilePath parent = FilePath(filePath.getParentDir()).canonical();
+    if !parent.isEmpty() {
+        return String((parent / filePath.getFileName()).toGenericString());
     }
     return String(filePath.lexicallyNormal().toGenericString());
 }

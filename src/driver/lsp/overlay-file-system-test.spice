@@ -37,3 +37,17 @@ f<bool> testOverlayKnowsNewDocuments() {
     assert overlay.readFile(FilePath("/work/new.spice")).unwrap() == "text";
     return true;
 }
+
+#[test]
+f<bool> testOverlayResolvesDirectoriesOfNewDocuments() {
+    FakeFileSystem fake;
+    fake.addFile("/work/saved.spice");
+    fake.addLink("/alias", "/work");
+    IFileSystem* base = &fake;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    overlay.addDocument(String("/work/new.spice"), String("text"));
+    assert overlay.exists(FilePath("/alias/new.spice"));
+    assert String(overlay.canonical(FilePath("/alias/new.spice")).toGenericString()) == "/work/new.spice";
+    assert overlay.readFile(FilePath("/alias/new.spice")).unwrap() == "text";
+    return true;
+}

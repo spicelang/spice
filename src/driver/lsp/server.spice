@@ -268,8 +268,12 @@ p LspServer.analyzeDependents(const String& path) {
     }
     foreach const String& root : roots {
         for unsigned long i = 0ul; i < this.documents.getSize(); i++ {
+            if this.documents.get(i).root != root {
+                continue;
+            }
+            this.analyzeAndPublish(i);
+            // The document may have moved to another root, then another one has to check this one
             if this.documents.get(i).root == root {
-                this.analyzeAndPublish(i);
                 break;
             }
         }

@@ -1,0 +1,1 @@
+public f<int> first() { return 1; }

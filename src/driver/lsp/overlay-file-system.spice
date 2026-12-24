@@ -40,8 +40,9 @@ public f<FilePath> OverlayFileSystem.canonical(const FilePath& path) {
         return canonical;
     }
     // A document, that was never saved
-    if this.documents.contains(this.getKey(path)) {
-        return path.lexicallyNormal();
+    const String key = this.getKey(path);
+    if this.documents.contains(key) {
+        return FilePath(key);
     }
     return FilePath();
 }
@@ -59,6 +60,11 @@ f<String> OverlayFileSystem.getKey(const FilePath& path) {
     const FilePath canonical = this.base.canonical(path);
     if !canonical.isEmpty() {
         return String(canonical.toGenericString());
+    }
+    // The file does not exist, but symlinks in the path of its directory have to be resolved all the same
+    const FilePath parent = this.base.canonical(FilePath(path.getParentDir()));
+    if !parent.isEmpty() {
+        return String((parent / path.getFileName()).toGenericString());
     }
     return String(path.lexicallyNormal().toGenericString());
 }
