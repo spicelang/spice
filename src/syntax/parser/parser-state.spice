@@ -23,14 +23,26 @@ import "@/syntax/lexer/token-stream";
  */
 public const unsigned int MAX_NESTING_DEPTH = 256u;
 
+// After this many errors, the parser gives up, as a file with that many is usually not a source file at all
+public const unsigned int MAX_SYNTAX_ERRORS = 100u;
+
+// The kinds of list items that the parser can skip after an error
+public type ItemKind enum {
+    DEFINITION,
+    STATEMENT,
+    SIGNATURE,
+    FIELD
+}
+
 /**
  * The state that all parser structs share: the token cursor with the splitting of `>>` and `<<`, the AstStore that receives the
  * nodes, the diagnostic sink and the helpers of the rules (expect, consumeIf, identifiers, spans). The grammar rules live in the
  * parser structs (decl, stmt, expr, type, attr), one struct per file, and each of them holds a pointer to this state.
  *
- * Every parser error is fatal. Without exceptions, the first error is reported to the sink and sets `failed`, and the
- * cursor moves to the EOF token, so that every loop of the rules ends. All later errors are swallowed. The nodes of a
- * failed parse are not meaningful.
+ * Without exceptions, an error is reported to the sink, sets `failed` and moves the cursor to the EOF token, so that every
+ * loop of the rules ends and the rules unwind. The rules that parse a list of items (definitions, statements, fields,
+ * signatures) call `recover`, which skips the failed item and clears `failed`, so that the following items are checked, too.
+ * The nodes of a parse with errors are not meaningful.
  *
  * Rule for the parsers: after a rule has called a function that can fail, `failed` may be set and the returned node id may be
  * no node. A rule that reads a node by that id (`store.getDataType(id)` and the like) has to check `!state.failed` first, and a
@@ -44,6 +56,11 @@ public type ParserState struct {
     public IDiagnosticSink* sink = nil<IDiagnosticSink*>
     public bool checkReservedTypeNames = true // false for std files and the formatter
     public bool failed = false
+    public unsigned int errorCount = 0u // Number of reported errors, also of the ones that were recovered from
+    bool unrecoverable = false // The error cannot be recovered from
+    bool silent = false // No errors are reported until a token was consumed, as they would only follow from the last one
+    bool missingSemicolon = false // The error is a missing ';'
+    unsigned long errorIndex = 0ul // Index of the token that the error is at
     public bool pendingLess = false // A `<<` was split by the operator name parsing, the second `<` is still to be consumed
     public unsigned int pendingGreaters = 0u // A `>>` was split by consumeGenericClose, the second `>` is still to be consumed
     public bool isParsingFieldType = false // Data types are parsed for a struct or union field
@@ -75,6 +92,7 @@ p ParserState.skipIgnoredTokens() {
 }
 
 public p ParserState.advance() {
+    this.silent = false;
     this.stream.advance();
     this.skipIgnoredTokens();
 }
@@ -104,6 +122,9 @@ public f<bool> ParserState.consumeIf(TokenType tokenType) {
 
 public p ParserState.expect(TokenType tokenType) {
     if !this.currentTokenIs(tokenType) {
+        if !this.failed {
+            this.missingSemicolon = tokenType == TokenType::SEMICOLON;
+        }
         this.failUnexpectedToken();
         return;
     }
@@ -124,6 +145,7 @@ public f<bool> ParserState.enterNesting() {
     if this.nestingDepth >= MAX_NESTING_DEPTH {
         this.fail(ParserErrorType::NESTING_TOO_DEEP, this.stream.getToken().span,
             String("Expressions, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + String(" levels deep"));
+        this.unrecoverable = true;
         return false;
     }
     this.nestingDepth++;
@@ -146,7 +168,7 @@ public p ParserState.failUnexpectedToken() {
 }
 
 /**
- * Report a parser error and stop the parse. Only the first error is reported.
+ * Report a parser error and let the rules unwind. Only the first error is reported until `recover` was called.
  *
  * @param code Code of the error
  * @param span Location of the error
@@ -157,18 +179,141 @@ public p ParserState.fail(ParserErrorType code, const Span& span, const String& 
         return;
     }
     this.failed = true;
-    String text = message;
-    for unsigned long i = 0l; i < message.getLength(); i++ {
-        if message[i] == '\0' {
-            text = message.getSubstring(0ul, cast<long>(i));
-            break;
+    this.errorIndex = this.stream.getTokenIndex();
+    // An invalid token was reported by the lexer already
+    if !this.silent && !this.currentTokenIs(TokenType::INVALID) {
+        String text = message;
+        for unsigned long i = 0l; i < message.getLength(); i++ {
+            if message[i] == '\0' {
+                text = message.getSubstring(0ul, cast<long>(i));
+                break;
+            }
+        }
+        this.errorCount++;
+        this.sink.report(this.stream.file, makeDiagnostic(DiagnosticFamily::PARSER, cast<unsigned int>(code), span, text));
+    }
+    // End all loops of the rules
+    this.stream.seekEnd();
+}
+
+/**
+ * Continue behind an item of a list, that failed to parse: clear `failed` and skip the item. Brackets stay balanced.
+ *
+ * @param itemStart Index of the first token of the item
+ * @param kind Kind of the items of the list, which decides where the next one starts
+ * @return Whether the list can go on. If not, `failed` stays set
+ */
+public f<bool> ParserState.recover(unsigned long itemStart, ItemKind kind) {
+    if this.unrecoverable || this.errorCount >= MAX_SYNTAX_ERRORS {
+        return false;
+    }
+    const bool isBehindStart = this.errorIndex > itemStart;
+    this.stream.seek(this.errorIndex);
+    const bool errorStartsLine = isBehindStart && this.isAtLineStart();
+    this.stream.seek(itemStart);
+    if kind == ItemKind::FIELD {
+        this.skipField(errorStartsLine);
+    } else if errorStartsLine && this.missingSemicolon {
+        // The next item starts where the ';' was expected
+        this.stream.seek(this.errorIndex);
+    } else {
+        this.skipItem(kind);
+    }
+    this.failed = false;
+    this.silent = true;
+    this.missingSemicolon = false;
+    this.pendingLess = false;
+    this.pendingGreaters = 0u;
+    this.isParsingFieldType = false;
+    return true;
+}
+
+// Skip a definition, a statement or a signature: up to its ';' or behind its block. At least one token is consumed
+p ParserState.skipItem(ItemKind kind) {
+    const TokenType first = this.stream.getToken().tokenType;
+    // The head of these statements may contain ';', they end with their block
+    const bool endsWithBlock = first == TokenType::FOR || first == TokenType::FOREACH || first == TokenType::WHILE || first == TokenType::IF ||
+        first == TokenType::SWITCH || first == TokenType::UNSAFE || first == TokenType::LBRACE;
+    unsigned int depth = 0u;
+    bool consumed = false;
+    while !this.currentTokenIs(TokenType::EOF) {
+        const TokenType tokenType = this.stream.getToken().tokenType;
+        if depth == 0u && tokenType == TokenType::RBRACE {
+            // The end of the enclosing block, which does not exist on the top level
+            if !consumed && kind == ItemKind::DEFINITION {
+                this.skipToken();
+            }
+            return;
+        }
+        // A keyword of a definition at the start of a line ends the broken one in front of it
+        if depth == 0u && consumed && kind == ItemKind::DEFINITION && this.stream.getTokenIndex() >= this.errorIndex && isDefinitionStart(tokenType) && this.isAtLineStart() {
+            return;
+        }
+        this.skipToken();
+        consumed = true;
+        if tokenType == TokenType::LBRACE {
+            depth++;
+        } else if tokenType == TokenType::RBRACE {
+            depth--;
+            if depth == 0u && (kind == ItemKind::DEFINITION || endsWithBlock) && !this.currentTokenIs(TokenType::ELSE) {
+                this.skipIf(TokenType::SEMICOLON);
+                return;
+            }
+        } else if tokenType == TokenType::SEMICOLON && depth == 0u && !endsWithBlock {
+            return;
         }
     }
-    this.sink.report(this.stream.file, makeDiagnostic(DiagnosticFamily::PARSER, cast<unsigned int>(code), span, text));
-    // End all loops of the rules
-    while this.stream.getToken().tokenType != TokenType::EOF {
-        this.stream.advance();
+}
+
+// Fields are not terminated by a token, so the next one starts on the next line
+p ParserState.skipField(bool errorStartsLine) {
+    if errorStartsLine {
+        this.stream.seek(this.errorIndex);
+        return;
     }
+    unsigned int depth = 0u;
+    while !this.currentTokenIs(TokenType::EOF) {
+        const TokenType tokenType = this.stream.getToken().tokenType;
+        if depth == 0u && tokenType == TokenType::RBRACE {
+            return;
+        }
+        if tokenType == TokenType::LBRACE {
+            depth++;
+        } else if tokenType == TokenType::RBRACE {
+            depth--;
+        }
+        this.skipToken();
+        if depth == 0u && this.isAtLineStart() {
+            return;
+        }
+    }
+}
+
+// Like `advance`, but skipped tokens do not count as consumed
+p ParserState.skipToken() {
+    this.stream.advance();
+    this.skipIgnoredTokens();
+}
+
+p ParserState.skipIf(TokenType tokenType) {
+    if this.currentTokenIs(tokenType) {
+        this.skipToken();
+    }
+}
+
+// Whether there is a line break between the previous token and the current one
+f<bool> ParserState.isAtLineStart() {
+    const Token previous = this.stream.getPreviousRelevantToken();
+    const unsigned int stop = this.stream.getToken().span.start;
+    if previous.span.stop >= stop {
+        return false;
+    }
+    return this.sourceManager.getText(Span(this.stream.file, previous.span.stop, stop)).find("\n") != -1l;
+}
+
+f<bool> isDefinitionStart(TokenType tokenType) {
+    return tokenType == TokenType::PUBLIC || tokenType == TokenType::F || tokenType == TokenType::P || tokenType == TokenType::TYPE ||
+        tokenType == TokenType::EXT || tokenType == TokenType::IMPORT;
 }
 
 /**

@@ -7,6 +7,7 @@ import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
+import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/source/source-file";
 import "@/source/source-manager";
@@ -714,13 +715,66 @@ f<bool> testParserErrors() {
     // Literals
     assert parseError("f<int> main() { string s = \"a\\q\"; }") == "[Error|Parser] ./source.spice:1:28: Invalid string literal: Invalid escape sequence '\\q'";
     assert parseError("f<int> main() { int x = 1; long y = 9223372036854775808; }") == "[Error|Parser] ./source.spice:1:37: Number is out of range: The provided number is out of range";
-    // Only the first error is reported
-    ParseRun twice = ParseRun("f<int> main() { x = ; y = ; }");
-    assert !twice.ok() && twice.engine.renderStop(twice.sourceManager) == "[Error|Parser] ./source.spice:1:21: Parsing failed: Unexpected token ';'";
-    // A file that the lexer could not finish is not parsed
+    // A file with a lexer error has no tree
     ParseRun lexError = ParseRun("f<int> main() { \"abc");
     assert !lexError.ok() && lexError.stream.failed;
     assert lexError.error().startsWith("[Error|Lexer]");
+    return true;
+}
+
+// The positions of all errors of a source, as 'line:column' with a space in between
+f<String> errorPositions(const string source) {
+    ParseRun run = ParseRun(source);
+    Vector<Diagnostic> errors;
+    run.engine.collectErrors(errors);
+    String positions;
+    foreach const Diagnostic& error : errors {
+        const LineAndColumn position = run.sourceManager.getLineAndColumn(error.span.file, error.span.start);
+        if !positions.isEmpty() {
+            positions += " ";
+        }
+        positions += toString(position.line) + ":" + toString(position.col);
+    }
+    return positions;
+}
+
+#[test]
+f<bool> testParserRecoversInStatements() {
+    assert errorPositions("f<int> main() { x = ; y = ; }") == "1:21 1:27";
+    // A missing ';' does not swallow the next statement
+    assert errorPositions("f<int> main() {\n    int a = 1\n    int b = ;\n}") == "3:5 3:13";
+    // Statements with a block are skipped as a whole, also if their head contains ';'
+    assert errorPositions("f<int> main() {\n    for int i = 0; i < ; i++ { i = 1; }\n    if a b { } else { }\n    x = ;\n}") == "2:24 3:10 4:9";
+    assert errorPositions("f<int> main() {\n    if true {\n        x = ;\n    }\n    y = ;\n}") == "3:13 5:9";
+    // Nothing follows from a missing closing brace at the end
+    assert errorPositions("f<int> main() {\n    x = 1;\n") == "3:1";
+    return true;
+}
+
+#[test]
+f<bool> testParserRecoversInDefinitions() {
+    assert errorPositions("garbage\nf<int> a(int) {}\np b() { x = ; }") == "1:1 2:13 3:13";
+    // The second stray brace follows from the broken definition, so it is not reported
+    assert errorPositions("}\nf<int> a( { return 1; }\n}\np b() { x = ; }") == "1:1 2:11 4:13";
+    assert errorPositions("type S struct {\n    int a;\n    long\n    bool c\n    int 5\n}\np b() { x = ; }") == "2:10 4:5 5:9 7:13";
+    assert errorPositions("type I interface {\n    5;\n    f<int> g(;\n}\np b() { x = ; }") == "2:5 3:14 5:13";
+    return true;
+}
+
+#[test]
+f<bool> testParserLimitsTheErrors() {
+    const String source = String("f<int> main() {\n") + repeatText("x = ;\n", 200000u) + "}";
+    ParseRun run = ParseRun(source, true);
+    Vector<Diagnostic> errors;
+    run.engine.collectErrors(errors);
+    assert errors.getSize() == cast<unsigned long>(MAX_SYNTAX_ERRORS);
+    return true;
+}
+
+#[test]
+f<bool> testParserRecoversBehindLexerErrors() {
+    // The parser does not report the invalid token again
+    assert errorPositions("f<int> main() {\n    int a = `;\n    int b = ;\n    char c = 'ab';\n    \"open\n}") == "2:13 3:13 4:14 5:5";
     return true;
 }
 

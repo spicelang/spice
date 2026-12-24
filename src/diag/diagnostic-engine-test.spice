@@ -33,7 +33,8 @@ f<bool> testFatalErrorsKeepTheFirst() {
     // A fatal error that comes later beats the hard error.
     engine.report(file, makeDiagnostic(DiagnosticFamily::PARSER, 0u, Span(file, 4u, 5u), String("one")));
     engine.report(file, makeDiagnostic(DiagnosticFamily::LEXER, 0u, Span(file, 0u, 1u), String("two")));
-    assert engine.renderStop(sourceManager) == "[Error|Parser] source.spice:2:1: Parsing failed: one";
+    // All syntax errors are rendered, ordered by their position
+    assert engine.renderStop(sourceManager) == "[Error|Lexer] source.spice:1:1: Tokenizing failed: two\n\n[Error|Parser] source.spice:2:1: Parsing failed: one";
     return true;
 }
 

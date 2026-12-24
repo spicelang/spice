@@ -14,6 +14,9 @@ import "@/source/span";
 import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 
+// After this many errors, the rest of the file is not tokenized
+const unsigned int MAX_LEXER_ERRORS = 100u;
+
 /**
  * The scanner. It works on the bytes of the source file by offset. The ported functions keep the order of their checks.
  * Differences that are no behavior:
@@ -124,6 +127,27 @@ p Lexer.failWithMessage(unsigned int start, const String& message) {
     this.errorStart = start;
     this.errorStop = this.pos;
     this.errorMessage = message;
+}
+
+// Consume the rest of the text that an error is in, so that it does not cause further errors, and clear the error
+p Lexer.skipErroneousText() {
+    this.failed = false;
+    // The rest of a multibyte char
+    while !this.isEOF() && isUtf8ContinuationByte(this.getChar()) {
+        this.advance();
+    }
+    // The rest of a char literal, if it is closed on this line
+    if this.data[this.errorStart] == '\'' {
+        unsigned int end = this.pos;
+        while end < this.length && this.data[end] != '\'' && this.data[end] != '\n' {
+            end++;
+        }
+        if end < this.length && this.data[end] == '\'' {
+            while this.pos <= end {
+                this.advance();
+            }
+        }
+    }
 }
 
 /**
@@ -647,31 +671,43 @@ f<Token> Lexer.consumeBlockOrDocComment(unsigned int start) {
 // ----------------------------------------------------- Entry -----------------------------------------------------
 
 /**
- * Tokenize a whole source file up front, so that lookahead is an O(1) index operation. The first error is reported to the sink
- * and ends the tokenizing, which aborted at the first lexer error. The stream then ends with an EOF token at the
- * location of the error, and `failed` is set. The caller must not parse it.
+ * Tokenize a whole source file up front, so that lookahead is an O(1) index operation. An error is reported to the sink, the
+ * erroneous text becomes an INVALID token and the tokenizing goes on. `failed` is set on the stream then.
  *
  * @param sourceManager Manager that holds the file
  * @param file File to tokenize
- * @param sink Receiver of the lexer error
+ * @param sink Receiver of the lexer errors
  * @return Token stream, terminated by one EOF token
  */
 public f<TokenStream> lex(const SourceManager& sourceManager, FileId file, IDiagnosticSink& sink) {
     const SourceFile& source = sourceManager.getFile(file);
     Lexer lexer = Lexer(file, source.text.getRaw(), cast<unsigned int>(source.text.getLength()));
     Vector<Token> tokens;
+    unsigned int errorCount = 0u;
     while true {
-        const Token token = lexer.readRawToken();
+        Token token = lexer.readRawToken();
         if lexer.failed {
             const Span errorSpan = Span(file, lexer.errorStart, lexer.errorStop);
-            sink.report(file, makeDiagnostic(DiagnosticFamily::LEXER, cast<unsigned int>(LexerErrorType::TOKENIZING_FAILED), errorSpan, lexer.errorMessage));
-            tokens.pushBack(Token(TokenType::EOF, Span(file, lexer.errorStart, lexer.errorStart), lexer.errorStart, lexer.errorStart));
-            return TokenStream(file, tokens, true);
+            // An error directly behind another one most likely follows from it
+            if tokens.isEmpty() || tokens.back().tokenType != TokenType::INVALID {
+                sink.report(file, makeDiagnostic(DiagnosticFamily::LEXER, cast<unsigned int>(LexerErrorType::TOKENIZING_FAILED), errorSpan, lexer.errorMessage));
+                errorCount++;
+            }
+            lexer.skipErroneousText();
+            token = lexer.makeToken(TokenType::INVALID, lexer.errorStart);
+            // Too many errors end the file
+            if errorCount == MAX_LEXER_ERRORS {
+                tokens.pushBack(token);
+                tokens.pushBack(Token(TokenType::EOF, Span(file, lexer.pos, lexer.pos), lexer.pos, lexer.pos));
+                break;
+            }
+            tokens.pushBack(token);
+            continue;
         }
         tokens.pushBack(token);
         if token.tokenType == TokenType::EOF {
             break;
         }
     }
-    return TokenStream(file, tokens, false);
+    return TokenStream(file, tokens, errorCount > 0u);
 }

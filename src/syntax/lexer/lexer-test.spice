@@ -6,6 +6,7 @@ import "std/io/file";
 import "std/type/type-conversion";
 
 // Own imports
+import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/source/source-file";
 import "@/source/source-manager";
@@ -467,13 +468,27 @@ f<bool> testLexerUnknownMultibyteCharacterShowsOneByte() {
 }
 
 #[test]
-f<bool> testLexerErrorEndsTheTokensAtTheFirstError() {
+f<bool> testLexerContinuesBehindErrors() {
     LexResult lexed = LexResult("a b @ c $");
-    assert lexed.count() == 3l;
-    assert lexed.typeAt(0l) == TokenType::IDENTIFIER && lexed.typeAt(1l) == TokenType::IDENTIFIER && lexed.typeAt(2l) == TokenType::EOF;
+    assert lexed.count() == 6l;
+    assert lexed.typeAt(2l) == TokenType::INVALID && lexed.typeAt(3l) == TokenType::IDENTIFIER && lexed.typeAt(4l) == TokenType::INVALID;
+    assert lexed.typeAt(5l) == TokenType::EOF;
     assert lexed.stream.getTokens().get(2l).span.start == 4u;
-    // Only the first error is kept
-    assert lexed.engine.fatal.span.start == 4u;
+    assert lexed.stream.failed;
+    Vector<Diagnostic> errors;
+    lexed.engine.collectErrors(errors);
+    assert errors.getSize() == 2ul && errors.get(1ul).span.start == 8u;
+    return true;
+}
+
+#[test]
+f<bool> testLexerSkipsTheErroneousText() {
+    // A multibyte char and a char literal are skipped as a whole, and errors in a row are reported once
+    Vector<Diagnostic> errors;
+    LexResult lexed = LexResult("ä a 'bc' d @@@ e");
+    lexed.engine.collectErrors(errors);
+    assert errors.getSize() == 3ul;
+    assert lexed.typeAt(2l) == TokenType::INVALID && lexed.typeAt(3l) == TokenType::IDENTIFIER;
     return true;
 }
 
@@ -523,7 +538,8 @@ f<bool> testLexerNumberExponentErrors() {
 f<bool> testLexerCharLiteralErrors() {
     // The message shows the literal up to and including the offending character
     assert lexError("''") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: ''''";
-    assert lexError("'\nx'") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '''";
+    // The quote on the next line starts a literal of its own
+    assert lexError("'\nx'") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '''\n\n[Error|Lexer] source.spice:2:2: Tokenizing failed: token recognition error at: '''";
     assert lexError("'\r") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '''";
     assert lexError("'ab'") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: ''ab'";
     assert lexError("'x") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: ''x'";
@@ -536,7 +552,7 @@ f<bool> testLexerCharLiteralErrors() {
 #[test]
 f<bool> testLexerStringLiteralErrors() {
     assert lexError("\"test") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '\"test'";
-    assert lexError("a = \"line\nbreak\"") == "[Error|Lexer] source.spice:1:5: Tokenizing failed: token recognition error at: '\"line'";
+    assert lexError("a = \"line\nbreak\"") == "[Error|Lexer] source.spice:1:5: Tokenizing failed: token recognition error at: '\"line'\n\n[Error|Lexer] source.spice:2:6: Tokenizing failed: token recognition error at: '\"'";
     assert lexError("\"esc\\\"") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '\"esc\\\"'";
     return true;
 }

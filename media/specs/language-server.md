@@ -101,22 +101,22 @@ are sent as `window/showMessage`.
 
 This is the largest part of the work. Today the pipeline is made to stop at errors:
 
-- `ParserState.fail` reports the first error and skips to the end of the file.
 - The loader ends the visit of a module, whose front end failed.
-- `DiagnosticEngine` keeps only the first fatal and the first hard error.
+- `DiagnosticEngine` keeps only the first fatal error, apart from the lexer and parser errors, and the first hard error.
 
 Recovery is also useful for `spice build` and should be the same for both.
 
 ### Lexer
 
-A lexer error ends the token stream. The lexer emits an error token instead and continues.
+The lexer emits an error token for the erroneous text and continues. An error directly behind another one is not reported.
 
 ### Parser
 
-- After an error, skip to a synchronization point: `;`, the closing `}` of the current block or a keyword that starts a
-  declaration. Skipping respects nested brackets.
-- Insert error nodes (`ErrorDecl`, `ErrorStmt`, `ErrorExpr` in `ast.def`), so that the tree stays well-formed.
+- After an error, skip to a synchronization point: `;`, the closing `}` of the current block, a keyword that starts a
+  declaration at the start of a line, or the next line for struct fields. Skipping respects nested braces.
 - Report no further error until a token was consumed successfully.
+- A file with syntax errors has no tree. Once the middle end accepts errors, insert error nodes (`ErrorDecl`, `ErrorStmt`,
+  `ErrorExpr` in `ast.def`), so that the tree stays well-formed.
 
 The formatter keeps rejecting files with syntax errors.
 
@@ -200,8 +200,8 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] VS Code extension (`spicelang/vscode-spice`)
 - [ ] Phase 2: diagnostics while typing
     - [x] Overlay file system
-    - [ ] Lexer and parser recovery
-    - [ ] Error type and recovery in the middle end
+    - [x] Lexer and parser recovery: all syntax errors of a file are reported
+    - [ ] Error nodes, error type and recovery in the middle end
     - [ ] Fuzzing of recovery
 - [ ] Phase 3: navigation
     - [ ] Symbol index

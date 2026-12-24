@@ -1,1 +1,3 @@
 [Error|Parser] ./source.spice:2:9: Usage of reserved keyword: 'new' is a reserved keyword. Please use another name instead
+
+[Error|Parser] ./source.spice:3:26: Usage of reserved keyword: 'new' is a reserved keyword. Please use another name instead
