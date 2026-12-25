@@ -28,11 +28,63 @@ public f<bool> getStringMember(JsonValue* value, string key, String& text) {
     return true;
 }
 
+// The length of the UTF-8 sequence that starts at the offset, or 0 if there is no valid one
+f<unsigned long> getUtf8SequenceLength(const String& text, unsigned long offset) {
+    const unsigned int lead = cast<unsigned int>(cast<byte>(text[offset]));
+    if lead < 0x80u {
+        return 1ul;
+    }
+    if lead < 0xC2u || lead > 0xF4u {
+        return 0ul;
+    }
+    const unsigned long length = lead < 0xE0u ? 2ul : (lead < 0xF0u ? 3ul : 4ul);
+    if offset + length > text.getLength() {
+        return 0ul;
+    }
+    for unsigned long i = 1ul; i < length; i++ {
+        const unsigned int next = cast<unsigned int>(cast<byte>(text[offset + i]));
+        // The first continuation byte has a smaller range for overlong forms, surrogates and code points above U+10FFFF
+        unsigned int low = 0x80u;
+        unsigned int high = 0xBFu;
+        if i == 1ul {
+            low = lead == 0xE0u ? 0xA0u : (lead == 0xF0u ? 0x90u : 0x80u);
+            high = lead == 0xEDu ? 0x9Fu : (lead == 0xF4u ? 0x8Fu : 0xBFu);
+        }
+        if next < low || next > high {
+            return 0ul;
+        }
+    }
+    return length;
+}
+
 /**
+ * @return The text, with every byte that is no part of valid UTF-8 replaced by U+FFFD
+ */
+public f<String> toValidUtf8(const String& text) {
+    result = String();
+    unsigned long validStart = 0ul;
+    unsigned long i = 0ul;
+    while i < text.getLength() {
+        const unsigned long length = getUtf8SequenceLength(text, i);
+        if length > 0ul {
+            i += length;
+            continue;
+        }
+        result += text.getSubstring(validStart, cast<long>(i - validStart));
+        result += "\xef\xbf\xbd";
+        i++;
+        validStart = i;
+    }
+    result += text.getSubstring(validStart, cast<long>(i - validStart));
+}
+
+/**
+ * A diagnostic can quote any bytes of a source file, but a message of the protocol has to be valid UTF-8
+ *
  * @return The text as JSON string with quotes
  */
 public f<String> quoteJson(const String& text) {
-    JsonValue value = JsonValue(text);
+    JsonValue value = JsonValue(toValidUtf8(text));
     JsonSerializer serializer = JsonSerializer();
     return serializer.serialize(value);
 }

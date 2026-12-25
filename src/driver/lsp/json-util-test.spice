@@ -1,0 +1,22 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/driver/lsp/json-util";
+
+#[test]
+f<bool> testValidUtf8IsKept() {
+    const String text = String("a \xc3\xa4 \xe2\x82\xac \xf0\x9f\x98\x80");
+    assert toValidUtf8(text) == text;
+    assert toValidUtf8(String()).isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testInvalidUtf8IsReplaced() {
+    // A cut sequence, a lone continuation byte, a surrogate and an overlong form
+    assert toValidUtf8(String("'\xc3'")) == String("'\xef\xbf\xbd'");
+    assert toValidUtf8(String("\xa4b")) == String("\xef\xbf\xbdb");
+    assert toValidUtf8(String("\xed\xa0\x80")) == String("\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd");
+    assert toValidUtf8(String("x\xc0\xaf")) == String("x\xef\xbf\xbd\xef\xbf\xbd");
+    return true;
+}

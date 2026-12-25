@@ -90,11 +90,12 @@ The helper scripts are Python-based and cross-platform.
     - `python test/run-tests.py --compiler build/spice --filter '...' --update-refs`
 - Build the compiler under test with AddressSanitizer, failing every test case that produces a sanitizer report:
     - `python test/run-tests.py --instrument asan`
-- Fuzz the lexer, the parser, the semantic analysis and the formatter of a built compiler with mutants of the test files and std (reports crashes,
-  hangs, sanitizer reports and formatter bugs, saves them to `build/fuzz/`; `--target check` runs the semantic analysis, `--target
-  format` fuzzes the formatter):
+- Fuzz the lexer, the parser, the semantic analysis, the language server and the formatter of a built compiler with mutants of the test
+  files and std (reports crashes, hangs, sanitizer reports and formatter bugs, saves them to `build/fuzz/`; `--target check` runs the
+  semantic analysis, `--target lsp` a language server session per mutant, `--target format` fuzzes the formatter):
     - `python tools/fuzz_frontend.py --compiler build/spice --count 10000 --minimize`
     - `python tools/fuzz_frontend.py --compiler build/spice --target check --count 10000 --minimize`
+    - `python tools/fuzz_frontend.py --compiler build/spice --target lsp --count 10000 --minimize`
 - Stress the lexer, the parser and the formatter with generated programs of growing size (deep nesting, long chains and lists,
   long tokens): reports crashes (smallest size) and a runtime that grows faster than linear. Run it on an idle machine:
     - `python tools/fuzz_frontend.py --compiler build/spice --mode stress`

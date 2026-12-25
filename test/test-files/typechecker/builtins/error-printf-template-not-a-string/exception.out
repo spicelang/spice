@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:12:
+Builtin function argument type mismatch: The template of printf must be a string
+
+2  printf(1);
+          ^

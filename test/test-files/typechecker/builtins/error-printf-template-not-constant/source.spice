@@ -1,0 +1,4 @@
+f<int> main() {
+    string format = "%d";
+    printf(format, 1);
+}

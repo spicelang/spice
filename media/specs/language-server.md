@@ -192,7 +192,8 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
 - Unit tests (`#[test]`) for framing, JSON-RPC, position conversion, overlay and parser recovery.
 - A test suite `test/test-files/lsp/`: each case has the project files, a list of client messages and the expected server
   messages. `test/run-tests.py` replaces absolute paths before it compares them.
-- `tools/fuzz_frontend.py` checks, that parser recovery and the analysis neither crash nor hang on mutated files.
+- `tools/fuzz_frontend.py` checks, that parser recovery and the analysis neither crash nor hang on mutated files. Its
+  `lsp` target also checks, that the server gives the same diagnostics for the same text, after it analyzed other texts.
 
 ## Implementation steps:
 
@@ -209,7 +210,7 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Errors of all bodies and modules: a hard error no longer stops the check
     - [x] Failed declarations: the preparation goes on behind them, and their uses are silent
     - [x] Partial trees, so that files with syntax errors are checked
-    - [ ] Fuzzing of recovery
+    - [x] Fuzzing of recovery
 - [ ] Phase 3: navigation
     - [ ] Symbol index
     - [ ] Document symbols, go to definition, hover

@@ -79,7 +79,15 @@ public f<TypedExpr> checkPrintf(BuiltinEnv& env, const BuiltinCall& call) {
     }
     // The template string.
     const TypedExpr first = call.args.get(0ul);
-    assert is(store, first.valueType, TypeKind::STRING) && first.isConstant;
+    if isUnresolvedType(store, first.valueType) {
+        return env.unresolved();
+    }
+    if !is(store, first.valueType, TypeKind::STRING) {
+        return env.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(0ul), String("The template of printf must be a string"));
+    }
+    if !first.isConstant {
+        return env.softError(SemanticErrorType::EXPECTED_COMPILE_TIME_VALUE, call.argNodes.get(0ul), String("The template of printf must be known at compile time"));
+    }
     const String templated = String(env.ctx.consts.getString(env.ctx.consts.get(first.constant).asStringId()));
     const long templatedSize = cast<long>(templated.getLength());
     const unsigned long argCount = call.args.getSize();
