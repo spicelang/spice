@@ -88,6 +88,13 @@ f<bool> isStageTimed(const ResolvedOptions& options, FrontEndStage stage) {
     return stage != FrontEndStage::AST_VISUALIZER || options.dump.dumpAST || options.testMode;
 }
 
+/**
+ * Reads what an analysis loaded, before it is gone
+ */
+public type IAnalysisObserver interface {
+    public p analyzed(ModuleLoader* loader);
+}
+
 public type Scheduler struct : IFrontEndObserver {
     CompileContext* context
     IFileSystem* fileSystem
@@ -190,7 +197,8 @@ f<bool> Scheduler.resolveLoaderOptions(LoaderOptions& loaderOptions) {
  * @param diagnostics Receives the errors, or the warnings if there is no error, like a build prints them
  * @param modulePaths Receives the paths of all loaded files
  */
-public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagnostics, Vector<String>& modulePaths) {
+public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagnostics, Vector<String>& modulePaths,
+    IAnalysisObserver* analysisObserver = nil<IAnalysisObserver*>) {
     const ResolvedOptions& options = *this.context.options;
     LoaderOptions loaderOptions;
     if !this.resolveLoaderOptions(loaderOptions) {
@@ -219,6 +227,9 @@ public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagno
     }
     for unsigned long i = 0l; i < loader.graph.size(); i++ {
         modulePaths.pushBack(loader.graph.get(makeModuleId(cast<unsigned int>(i))).path);
+    }
+    if analysisObserver != nil<IAnalysisObserver*> {
+        analysisObserver.analyzed(&loader);
     }
 }
 

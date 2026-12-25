@@ -136,17 +136,25 @@ The formatter keeps rejecting files with syntax errors.
 
 ## Symbol index
 
-The index maps source spans to declarations:
+The index (`src/driver/lsp/symbol-index.spice`) maps source ranges to declarations:
 
-- **Definitions:** declaration, kind, name span, full span, signature, doc comment
-- **Uses:** span of a name and the declaration it resolves to
+- **Definitions:** name, kind, file, name range, full range, signature, doc comment
+- **Uses:** range of a name and the definition it stands for
 
-SIR nodes have spans, value types and, for some node kinds, a `DeclId` (`global`, `calleeDecl`). This does not cover all
-names, e.g. type names and imports. So name resolution records the uses into an optional sink, which is only set by the
-language server. Before phase 3, check which names each pass resolves.
+The definitions are all nodes of the loaded syntax trees that declare a name, including locals and parameters. An
+imported file is a definition as well. Signature and doc comment are read from the source text.
 
-A generic body is checked per instantiation. Uses in it are taken from the first instantiation. A generic function or
-struct that is never instantiated gets no semantic information in its body. This limitation is accepted for now.
+SIR nodes have spans, value types and, for some node kinds, a `DeclId` (`global`, `calleeDecl`), which does not cover all
+names, e.g. type names and fields. So name resolution records the uses into an optional sink (`UseRecorder`), which is
+only set by the language server. The qualifiers in front of `::` have no resolution step of their own, so the index reads
+them from the source text in front of a use. The recording functions are `cold`, so that they are not inlined into the
+checker, which would grow the stack frames of its recursion.
+
+Limitations:
+
+- A generic body is checked per instantiation. Uses in it are taken from the first instantiation. A generic function or
+  struct that is never instantiated gets no semantic information in its body.
+- Uses of the names of generic types (`T`) are not recorded.
 
 ## Features
 
@@ -212,7 +220,7 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Partial trees, so that files with syntax errors are checked
     - [x] Fuzzing of recovery
 - [ ] Phase 3: navigation
-    - [ ] Symbol index
+    - [x] Symbol index
     - [ ] Document symbols, go to definition, hover
 - [ ] Phase 4: completion
     - [ ] Scope query at a position

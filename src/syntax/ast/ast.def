@@ -66,6 +66,7 @@ node CUSTOM_DATA_TYPE type
   child templateTypeLst?: TYPE_LST
   field fqTypeName: Symbol
   field nameFragments: SmallVec<Symbol>
+  field nameSpan: Span
 
 node BASE_DATA_TYPE type
   child customDataType?: CUSTOM_DATA_TYPE
@@ -92,12 +93,15 @@ node MAIN_FCT_DEF decl
   child attrs?: TOP_LEVEL_DEF_ATTR
   child paramLst?: PARAM_LST
   child body: STMT_LST
+  field nameSpan: Span
 
 node FCT_NAME decl
   field name: Symbol
   field structName: Symbol
   field fqName: Symbol
   field nameFragments: SmallVec<Symbol>
+  field structNameSpan: Span
+  field nameSpan: Span
 
 node FCT_DEF decl
   child attrs?: TOP_LEVEL_DEF_ATTR
@@ -125,6 +129,7 @@ node STRUCT_DEF decl
   child interfaceTypeLst?: TYPE_LST
   list fields: FIELD
   field structName: Symbol
+  field nameSpan: Span
 
 node INTERFACE_DEF decl
   child attrs?: TOP_LEVEL_DEF_ATTR
@@ -132,6 +137,7 @@ node INTERFACE_DEF decl
   child templateTypeLst?: TYPE_LST
   list signatures: SIGNATURE
   field interfaceName: Symbol
+  field nameSpan: Span
 
 node UNION_DEF decl
   child attrs?: TOP_LEVEL_DEF_ATTR
@@ -139,36 +145,43 @@ node UNION_DEF decl
   child templateTypeLst?: TYPE_LST
   list fields: FIELD
   field unionName: Symbol
+  field nameSpan: Span
 
 node ENUM_DEF decl
   child qualifierLst?: QUALIFIER_LST
   child itemLst: ENUM_ITEM_LST
   field enumName: Symbol
+  field nameSpan: Span
 
 node GENERIC_TYPE_DEF decl
   child typeAltsLst: TYPE_ALTS_LST
   field typeName: Symbol
+  field nameSpan: Span
 
 node ALIAS_DEF decl
   child qualifierLst?: QUALIFIER_LST
   child dataType: DATA_TYPE
   field aliasName: Symbol
+  field nameSpan: Span
 
 node GLOBAL_VAR_DEF decl
   child dataType: DATA_TYPE
   child constant?: CONSTANT
   child value?: EXPR
   field varName: Symbol
+  field nameSpan: Span
 
 node EXT_DECL decl
   child attrs?: TOP_LEVEL_DEF_ATTR
   child returnType?: DATA_TYPE
   child argTypeLst?: TYPE_LST_WITH_ELLIPSIS
   field extFunctionName: Symbol
+  field nameSpan: Span
 
 node IMPORT_DEF decl
   field importPath: Symbol
   field importName: Symbol
+  field nameSpan: Span
 
 node UNSAFE_BLOCK stmt
   child body: STMT_LST
@@ -235,6 +248,7 @@ node DECL_STMT stmt
   field varName: Symbol
   field isFctParam: bool
   field isForEachItem: bool
+  field nameSpan: Span
 
 node PARAM_LST misc
   list params: DECL_STMT
@@ -246,6 +260,7 @@ node ENUM_ITEM decl
   child value?: EXPR
   field itemName: Symbol
   field valueSpan: Span
+  field nameSpan: Span
 
 node ENUM_ITEM_LST decl
   list items: ENUM_ITEM
@@ -255,6 +270,7 @@ node FIELD decl
   child dataType: DATA_TYPE
   child defaultValue?: EXPR
   field fieldName: Symbol
+  field nameSpan: Span
 
 node SIGNATURE decl
   child qualifierLst?: QUALIFIER_LST
@@ -263,6 +279,7 @@ node SIGNATURE decl
   child paramTypeLst?: TYPE_LST
   field methodName: Symbol
   field signatureType: SignatureType
+  field nameSpan: Span
 
 node EXPR_STMT stmt
   child expr: EXPR
@@ -281,6 +298,7 @@ node CASE_CONSTANT misc
   child value?: EXPR
   field fqIdentifier: Symbol
   field nameFragments: SmallVec<Symbol>
+  field nameSpan: Span
 
 node RETURN_STMT stmt
   child assignExpr?: EXPR
@@ -358,6 +376,7 @@ node POSTFIX_UNARY_EXPR expr
   child subscriptIndexExpr?: EXPR
   field op: PostfixUnaryOp
   field identifier: Symbol
+  field nameSpan: Span
 
 node ATOMIC_EXPR expr
   child constant?: CONSTANT
@@ -365,6 +384,7 @@ node ATOMIC_EXPR expr
   child value?: VALUE
   field fqIdentifier: Symbol
   field nameFragments: SmallVec<Symbol>
+  field nameSpan: Span
 
 node VALUE expr
   child fctCall?: FCT_CALL
@@ -382,6 +402,8 @@ node FCT_CALL expr
   child argLst?: ARG_LST
   field fqFunctionName: Symbol
   field nameFragments: SmallVec<Symbol>
+  field fragmentSpans: Vector<Span>
+  field nameSpan: Span
 
 node ARRAY_INITIALIZATION expr
   child itemLst?: ARG_LST
@@ -391,6 +413,7 @@ node STRUCT_INSTANTIATION expr
   child fieldLst?: ARG_LST
   field fqStructName: Symbol
   field nameFragments: SmallVec<Symbol>
+  field nameSpan: Span
 
 node LAMBDA_FUNC expr
   child returnType: DATA_TYPE

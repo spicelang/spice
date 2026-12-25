@@ -259,6 +259,9 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     }
     CallTarget target;
     const CallKind kind = getCallKind(this.ctx, this.sema, this.fields, this.interner, this.module, call, node, target);
+    if kind == CallKind::METHOD || kind == CallKind::FCT_PTR {
+        this.sema.recordLocalUse(node.fragmentSpans.get(0u), this.module, this.ctx.getDeclNodeOf(node.nameFragments.get(0u)));
+    }
     if kind == CallKind::UNRESOLVED {
         return this.unresolved();
     }
@@ -439,6 +442,7 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
             return false;
         }
         this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
+        this.sema.recordFieldUse(node.fragmentSpans.get(i), field.ownerType, identifier);
         Vector<unsigned int> path;
         for unsigned long j = 0ul; j < field.path.getSize(); j++ {
             path.pushBack(cast<unsigned int>(field.path.get(j)));
@@ -502,6 +506,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     }
     this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
+    this.sema.recordUse(node.nameSpan, match.decl);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }
@@ -534,6 +539,7 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
+    this.sema.recordUse(this.ctx.ast.getFctCall(call).nameSpan, answer.matches.get(0ul).decl);
     this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if this.hasVarargInstance(match) {
@@ -713,6 +719,7 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
         return this.unresolved();
     }
     if entry.kind == DeclKind::STRUCT {
+        this.sema.recordUse(node.nameSpan, entry.decl);
         return this.checkCtorCall(call, entry, args, argNodes, hints);
     }
     // 5e: an interface as target is a constructor call, which fails an assertion
@@ -1091,6 +1098,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     }
     this.markUsed(call, answer);
     const OverloadMatch match = answer.matches.get(0ul);
+    this.sema.recordUse(this.ctx.ast.getFctCall(call).nameSpan, match.decl);
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }

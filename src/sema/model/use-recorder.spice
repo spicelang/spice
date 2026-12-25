@@ -1,0 +1,58 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
+
+/**
+ * A name of the source, and the declaration that it stands for
+ */
+public type NameUse struct {
+    public Span span // The name
+    public ModuleId module // The module of the declaration
+    public NodeId declNode // The node of the declaration, or the module entry for an import
+    public Symbol member // The field or enum item of the declaration that the name stands for, `noSymbol()` for the declaration itself
+}
+
+public p NameUse.ctor() {
+    this.module = noModuleId();
+    this.declNode = noNodeId();
+    this.member = noSymbol();
+}
+
+/**
+ * Collects the uses of the names while they are resolved, for the symbol index of the language server. A build does not have one
+ */
+public type UseRecorder struct {
+    public Vector<NameUse> uses
+    UnorderedMap<unsigned long, bool> seen // Keyed by file and start of the name
+}
+
+public p UseRecorder.ctor() {}
+
+/**
+ * Record a use. The first use of a name wins: the body of a generic is checked once per instance
+ */
+#[core.compiler.cold]
+public p UseRecorder.record(const Span& span, ModuleId module, NodeId declNode, Symbol member = noSymbol()) {
+    if !span.isValid() || !isNodeId(declNode) {
+        return;
+    }
+    const unsigned long key = (cast<unsigned long>(span.file.index) << 32ul) | cast<unsigned long>(span.start);
+    if this.seen.contains(key) {
+        return;
+    }
+    this.seen.upsert(key, true);
+    NameUse use;
+    use.span = span;
+    use.module = module;
+    use.declNode = declNode;
+    use.member = member;
+    this.uses.pushBack(use);
+}

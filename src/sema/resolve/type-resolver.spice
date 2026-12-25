@@ -616,6 +616,7 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
     }
 
     this.sema.analysis.markDeclUsed(entry.decl);
+    this.sema.recordUse(node.nameSpan, entry.decl);
 
     // An enum is an int.
     if entry.kind == DeclKind::ENUM {

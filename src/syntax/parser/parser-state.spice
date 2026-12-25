@@ -418,6 +418,13 @@ public f<Span> ParserState.finishSpan(unsigned int start) {
 }
 
 /**
+ * @return Span of the current token, which the nodes keep for the name that they consume
+ */
+public f<Span> ParserState.tokenSpan() {
+    return this.stream.getToken().span;
+}
+
+/**
  * Check a name that is about to be consumed. It does not consume the token. The reserved keyword check comes first, then the
  * check of the reserved type names, which is skipped for std files.
  *
@@ -454,9 +461,14 @@ public f<bool> isReservedTypeName(const String& identifier) {
  * @param separator Text of the separator in the joined name
  * @param fragments Receives the fragments
  * @param fqName Receives the joined name, with the separator behind each fragment
+ * @param spans Receives the span of each fragment, if not nil
  */
-public p ParserState.parseNamePrefix(TokenType separatorType, string separator, SmallVec<Symbol>& fragments, String& fqName) {
+public p ParserState.parseNamePrefix(TokenType separatorType, string separator, SmallVec<Symbol>& fragments, String& fqName,
+    Vector<Span>* spans = nil<Vector<Span>*>) {
     while this.currentTokenIs(TokenType::IDENTIFIER) && this.tokenAt(1l) == separatorType && !this.failed {
+        if spans != nil<Vector<Span>*> {
+            spans.pushBack(this.tokenSpan());
+        }
         const String fragment = this.getIdentifier(false);
         fragments.pushBack(this.intern(fragment));
         fqName += fragment;

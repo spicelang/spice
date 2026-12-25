@@ -3,6 +3,7 @@
 
 import "@/base/small-vec";
 import "@/base/interner";
+import "@/source/span";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 
@@ -151,6 +152,7 @@ public type CaseConstantNode struct {
     public NodeId value // EXPR (optional)
     public Symbol fqIdentifier
     public SmallVec<Symbol> nameFragments
+    public Span nameSpan
 }
 
 public p CaseConstantNode.ctor() {
@@ -158,4 +160,5 @@ public p CaseConstantNode.ctor() {
     this.constant = noNodeId();
     this.value = noNodeId();
     this.fqIdentifier = noSymbol();
+    this.nameSpan = Span();
 }

@@ -181,6 +181,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
         return this.unresolved();
     }
     this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
+    this.sema.recordFieldUse(node.nameSpan, field.ownerType, node.identifier);
     QualType memberType = field.fieldType;
     // A field of a const struct cannot be modified either. This does not apply to pointer and reference fields: their const belongs to the pointee or the referent
     if isConst(store, lhsBase) && !isPtr(store, memberType) && !isRef(store, memberType) {
@@ -231,6 +232,7 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
             String("Field '") + this.text(node.identifier) + "' not found in union " + this.text(this.fields.getDeclName(lhsBase)));
         return this.unresolved();
     }
+    this.sema.recordFieldUse(node.nameSpan, field.ownerType, node.identifier);
     if this.isImportedBy(lhsBase) && !this.isFieldPublic(field.fieldType) {
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
         return this.unresolved();

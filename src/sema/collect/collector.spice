@@ -527,6 +527,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
     if isMethod && !this.findMethodOwner(name.structName, def, decl.owner) {
         return;
     }
+    this.sema.recordUse(name.structNameSpan, decl.owner);
     decl.templateParams = collectTemplateParamDecls(*this.store, templateTypeLst);
     decl.params = collectParamDecls(*this.store, paramLst);
     decl.returnTypeExpr = returnType;

@@ -190,6 +190,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         }
     }
     if found {
+        this.sema.recordLocalUse(node.nameSpan, this.module, this.ctx.getDeclNodeOf(node.fqIdentifier));
         if isUnresolvedType(store, localType) {
             return makeUnresolvedExpr(store);
         }
@@ -231,7 +232,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         }
     }
     assert node.nameFragments.size() > 0u;
-    return this.checkGlobal(id, node.fqIdentifier, node.nameFragments.get(node.nameFragments.size() - 1u));
+    return this.checkGlobal(id, node.nameSpan, node.fqIdentifier, node.nameFragments.get(node.nameFragments.size() - 1u));
 }
 
 /**
@@ -320,7 +321,7 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
  * @param name The full name, as the registry knows it: `alias::GLOBAL`, `Enum::ITEM` or `GLOBAL`
  * @param entryName The last fragment: the name of the declaration, which some of the messages print
  */
-f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName) {
+f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, const Span& nameSpan, Symbol name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     NameEntry entry;
     if !this.sema.names.lookup(this.module, name, entry) {
@@ -340,6 +341,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         }
         return makeUnresolvedExpr(store);
     }
+    this.sema.recordUse(nameSpan, entry.decl, entry.kind == DeclKind::ENUM_ITEM ? entryName : noSymbol());
     this.sema.analysis.markDeclUsed(entry.decl);
     if entry.kind == DeclKind::ENUM_ITEM {
         return this.checkEnumItem(id, entry, entryName);
@@ -536,6 +538,7 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     LocalId local;
     if node.nameFragments.size() == 1u && this.ctx.lookupLocal(node.fqIdentifier, local) {
         this.ctx.markLocalUsed(local);
+        this.sema.recordLocalUse(node.nameSpan, this.module, this.ctx.getDeclNodeOf(node.fqIdentifier));
         const QualType localType = this.ctx.getLocal(local).valueType;
         if !isSwitchType(store, localType) {
             return this.invalidCaseConstant(id);
@@ -562,6 +565,8 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
         return makeUnresolvedExpr(store);
     }
     this.sema.analysis.markDeclUsed(entry.decl);
+    this.sema.recordUse(node.nameSpan, entry.decl,
+        entry.kind == DeclKind::ENUM_ITEM ? node.nameFragments.get(node.nameFragments.size() - 1u) : noSymbol());
     if entry.kind == DeclKind::ENUM_ITEM {
         return this.checkEnumItem(id, entry, node.nameFragments.get(node.nameFragments.size() - 1u));
     }

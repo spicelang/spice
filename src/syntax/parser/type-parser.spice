@@ -224,6 +224,7 @@ f<NodeId> TypeParser.parseCustomDataType() {
     // Parse the type name: (IDENTIFIER SCOPE_ACCESS)* TYPE_IDENTIFIER. The type name itself is no subject of the keyword checks
     String fqTypeName;
     this.state.parseNamePrefix(TokenType::SCOPE_ACCESS, "::", node.nameFragments, fqTypeName);
+    node.nameSpan = this.state.tokenSpan();
     const String typeName = this.state.currentText();
     node.nameFragments.pushBack(this.state.intern(typeName));
     fqTypeName += typeName;

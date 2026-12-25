@@ -16,12 +16,14 @@ public type CustomDataTypeNode struct {
     public NodeId templateTypeLst // TYPE_LST (optional)
     public Symbol fqTypeName
     public SmallVec<Symbol> nameFragments
+    public Span nameSpan
 }
 
 public p CustomDataTypeNode.ctor() {
     this.header = AstHeader(AstNodeKind::CUSTOM_DATA_TYPE);
     this.templateTypeLst = noNodeId();
     this.fqTypeName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**

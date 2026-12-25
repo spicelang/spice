@@ -15,6 +15,7 @@ public type MainFctDefNode struct {
     public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
     public NodeId paramLst // PARAM_LST (optional)
     public NodeId body // STMT_LST
+    public Span nameSpan
 }
 
 public p MainFctDefNode.ctor() {
@@ -22,6 +23,7 @@ public p MainFctDefNode.ctor() {
     this.attrs = noNodeId();
     this.paramLst = noNodeId();
     this.body = noNodeId();
+    this.nameSpan = Span();
 }
 
 /**
@@ -33,6 +35,8 @@ public type FctNameNode struct {
     public Symbol structName
     public Symbol fqName
     public SmallVec<Symbol> nameFragments
+    public Span structNameSpan
+    public Span nameSpan
 }
 
 public p FctNameNode.ctor() {
@@ -40,6 +44,8 @@ public p FctNameNode.ctor() {
     this.name = noSymbol();
     this.structName = noSymbol();
     this.fqName = noSymbol();
+    this.structNameSpan = Span();
+    this.nameSpan = Span();
 }
 
 /**
@@ -105,6 +111,7 @@ public type StructDefNode struct {
     public NodeId interfaceTypeLst // TYPE_LST (optional)
     public ChildRange fields // FIELD
     public Symbol structName
+    public Span nameSpan
 }
 
 public p StructDefNode.ctor() {
@@ -115,6 +122,7 @@ public p StructDefNode.ctor() {
     this.interfaceTypeLst = noNodeId();
     this.fields = ChildRange();
     this.structName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -127,6 +135,7 @@ public type InterfaceDefNode struct {
     public NodeId templateTypeLst // TYPE_LST (optional)
     public ChildRange signatures // SIGNATURE
     public Symbol interfaceName
+    public Span nameSpan
 }
 
 public p InterfaceDefNode.ctor() {
@@ -136,6 +145,7 @@ public p InterfaceDefNode.ctor() {
     this.templateTypeLst = noNodeId();
     this.signatures = ChildRange();
     this.interfaceName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -148,6 +158,7 @@ public type UnionDefNode struct {
     public NodeId templateTypeLst // TYPE_LST (optional)
     public ChildRange fields // FIELD
     public Symbol unionName
+    public Span nameSpan
 }
 
 public p UnionDefNode.ctor() {
@@ -157,6 +168,7 @@ public p UnionDefNode.ctor() {
     this.templateTypeLst = noNodeId();
     this.fields = ChildRange();
     this.unionName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -167,6 +179,7 @@ public type EnumDefNode struct {
     public NodeId qualifierLst // QUALIFIER_LST (optional)
     public NodeId itemLst // ENUM_ITEM_LST
     public Symbol enumName
+    public Span nameSpan
 }
 
 public p EnumDefNode.ctor() {
@@ -174,6 +187,7 @@ public p EnumDefNode.ctor() {
     this.qualifierLst = noNodeId();
     this.itemLst = noNodeId();
     this.enumName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -183,12 +197,14 @@ public type GenericTypeDefNode struct {
     public AstHeader header
     public NodeId typeAltsLst // TYPE_ALTS_LST
     public Symbol typeName
+    public Span nameSpan
 }
 
 public p GenericTypeDefNode.ctor() {
     this.header = AstHeader(AstNodeKind::GENERIC_TYPE_DEF);
     this.typeAltsLst = noNodeId();
     this.typeName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -199,6 +215,7 @@ public type AliasDefNode struct {
     public NodeId qualifierLst // QUALIFIER_LST (optional)
     public NodeId dataType // DATA_TYPE
     public Symbol aliasName
+    public Span nameSpan
 }
 
 public p AliasDefNode.ctor() {
@@ -206,6 +223,7 @@ public p AliasDefNode.ctor() {
     this.qualifierLst = noNodeId();
     this.dataType = noNodeId();
     this.aliasName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -217,6 +235,7 @@ public type GlobalVarDefNode struct {
     public NodeId constant // CONSTANT (optional)
     public NodeId value // EXPR (optional)
     public Symbol varName
+    public Span nameSpan
 }
 
 public p GlobalVarDefNode.ctor() {
@@ -225,6 +244,7 @@ public p GlobalVarDefNode.ctor() {
     this.constant = noNodeId();
     this.value = noNodeId();
     this.varName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -236,6 +256,7 @@ public type ExtDeclNode struct {
     public NodeId returnType // DATA_TYPE (optional)
     public NodeId argTypeLst // TYPE_LST_WITH_ELLIPSIS (optional)
     public Symbol extFunctionName
+    public Span nameSpan
 }
 
 public p ExtDeclNode.ctor() {
@@ -244,6 +265,7 @@ public p ExtDeclNode.ctor() {
     this.returnType = noNodeId();
     this.argTypeLst = noNodeId();
     this.extFunctionName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -253,12 +275,14 @@ public type ImportDefNode struct {
     public AstHeader header
     public Symbol importPath
     public Symbol importName
+    public Span nameSpan
 }
 
 public p ImportDefNode.ctor() {
     this.header = AstHeader(AstNodeKind::IMPORT_DEF);
     this.importPath = noSymbol();
     this.importName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -269,6 +293,7 @@ public type EnumItemNode struct {
     public NodeId value // EXPR (optional)
     public Symbol itemName
     public Span valueSpan
+    public Span nameSpan
 }
 
 public p EnumItemNode.ctor() {
@@ -276,6 +301,7 @@ public p EnumItemNode.ctor() {
     this.value = noNodeId();
     this.itemName = noSymbol();
     this.valueSpan = Span();
+    this.nameSpan = Span();
 }
 
 /**
@@ -300,6 +326,7 @@ public type FieldNode struct {
     public NodeId dataType // DATA_TYPE
     public NodeId defaultValue // EXPR (optional)
     public Symbol fieldName
+    public Span nameSpan
 }
 
 public p FieldNode.ctor() {
@@ -308,6 +335,7 @@ public p FieldNode.ctor() {
     this.dataType = noNodeId();
     this.defaultValue = noNodeId();
     this.fieldName = noSymbol();
+    this.nameSpan = Span();
 }
 
 /**
@@ -321,6 +349,7 @@ public type SignatureNode struct {
     public NodeId paramTypeLst // TYPE_LST (optional)
     public Symbol methodName
     public SignatureType signatureType
+    public Span nameSpan
 }
 
 public p SignatureNode.ctor() {
@@ -331,4 +360,5 @@ public p SignatureNode.ctor() {
     this.paramTypeLst = noNodeId();
     this.methodName = noSymbol();
     this.signatureType = SignatureType::TYPE_NONE;
+    this.nameSpan = Span();
 }
