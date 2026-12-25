@@ -94,6 +94,7 @@ The helper scripts are Python-based and cross-platform.
   hangs, sanitizer reports and formatter bugs, saves them to `build/fuzz/`; `--target check` runs the semantic analysis, `--target
   format` fuzzes the formatter):
     - `python tools/fuzz_frontend.py --compiler build/spice --count 10000 --minimize`
+    - `python tools/fuzz_frontend.py --compiler build/spice --target check --count 10000 --minimize`
 - Stress the lexer, the parser and the formatter with generated programs of growing size (deep nesting, long chains and lists,
   long tokens): reports crashes (smallest size) and a runtime that grows faster than linear. Run it on an idle machine:
     - `python tools/fuzz_frontend.py --compiler build/spice --mode stress`

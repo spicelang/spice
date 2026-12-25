@@ -332,7 +332,7 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     // The bodies of the functions of the user modules, in the rounds of the modules
     this.refreshCandidates();
     this.candidatesReady = true;
-    // The modules are visited from the root down, as often as instances wait for their check. A hard error ends the compilation here.
+    // The modules are visited from the root down, as often as instances wait for their check. An error ends the compilation behind the rounds.
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
     bool ok = rounds.run(mainModule);
@@ -340,7 +340,7 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
         globals.requireAll();
         ok = !visitor.hasHardError() && !visitor.hasSemanticErrors();
         // The evaluations checked bodies, whose instances wait for their check
-        ok = ok && rounds.run(mainModule);
+        ok = ok && rounds.run(mainModule) && !visitor.hasHardError() && !visitor.hasSemanticErrors();
     }
     this.sema.globals = nil<IGlobalEvaluation*>;
     return ok && !this.runtimeRequests.fatal;

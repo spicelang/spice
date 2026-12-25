@@ -66,7 +66,8 @@ OK_EXIT_CODES = {0, 1}  # Success, and the error that ended the compilation (pri
 MINIMIZE_MAX_RUNS = 400
 
 # Output of a compiler that crashed in a controlled way, which is as much a finding as a crash. Matches the first line
-INTERNAL_ERROR_STDOUT = re.compile(r"^.*Internal compiler error.*$", re.IGNORECASE | re.MULTILINE)
+# Only at the start of a line or behind the header: a diagnostic quotes the source, which can contain any text
+INTERNAL_ERROR_STDOUT = re.compile(r"^(?:\[Error\|Compiler\] )?Internal compiler error.*$", re.IGNORECASE | re.MULTILINE)
 INTERNAL_ERROR = re.compile(
     r"^.*(SUMMARY: \w*Sanitizer|ERROR: \w*Sanitizer|Internal compiler error|Assertion .* failed|terminate called"
     r"|Stack dump|PLEASE submit a bug report).*$",
@@ -338,6 +339,8 @@ class ParseTarget(Target):
 
 
 class CheckTarget(ParseTarget):
+    """The mutant is checked on its own: one, that imports a file next to its seed, is rejected before the semantic analysis"""
+
     name = "check"
 
     def command(self) -> list[str]:

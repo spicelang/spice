@@ -265,15 +265,15 @@ p AggregatePreparer.prepareStruct(NodeId def) {
 
     // Interfaces
     Vector<QualType> interfaceTypes;
+    bool hasUnresolvedInterface = false;
     if isNodeId(node.interfaceTypeLst) {
         const TypeLstNode& list = this.store.getTypeLst(node.interfaceTypeLst);
         for unsigned int i = 0u; i < list.dataTypes.count; i++ {
             const NodeId interfaceNode = this.store.getChild(list.dataTypes, i);
             const QualType interfaceType = this.resolver.resolveDataType(interfaceNode);
             if this.resolver.isUnresolved(interfaceType) {
-                // The members of the struct count every declared interface, so there is no struct without one of them
-                this.aborted = true;
-                return;
+                hasUnresolvedInterface = true;
+                continue;
             }
             if !is(this.sema.types, interfaceType, TypeKind::INTERFACE) {
                 this.resolver.abortWithError(SemanticErrorType::EXPECTED_INTERFACE_TYPE, this.getSpan(interfaceNode),
@@ -323,6 +323,11 @@ p AggregatePreparer.prepareStruct(NodeId def) {
                 String("Generic field type not included in struct template"));
             return;
         }
+    }
+
+    // The members of the struct count every declared interface, so there is no instance without one of them
+    if hasUnresolvedInterface {
+        return;
     }
 
     const StructInstanceId instanceId = this.sema.instances.addStruct(decl, typeId, templateTypes, true);

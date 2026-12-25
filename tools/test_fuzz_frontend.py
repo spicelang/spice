@@ -152,6 +152,12 @@ class ClassifyTest(unittest.TestCase):
         self.assertTrue(a.startswith("internal-"))
         self.assertEqual(a, b)
 
+    def test_source_quoted_by_a_diagnostic_is_no_internal_error(self):
+        output = b'[Error|Semantic] ./fuzz.spice:2:12:\n\n2  return "Internal compiler error";\n'
+        self.assertIsNone(ff.classify_crash(self.result(1, stdout=output)))
+        header = b"[Error|Compiler]:\nInternal compiler error: broken\n"
+        self.assertTrue(ff.classify_crash(self.result(1, stdout=header)).startswith("internal-"))
+
     def test_stdout_is_not_searched_for_internal_errors(self):
         self.assertIsNone(ff.classify_crash(self.result(0, stdout=b"// Assertion x failed\n")))
 
