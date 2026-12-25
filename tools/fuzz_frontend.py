@@ -20,7 +20,7 @@ For ``check`` and ``lsp``, the files that a seed imports from its own directory 
   whitespace (``format-changes-tokens``).
 
 Run the compiler under test with AddressSanitizer to find memory errors, that do not crash (see below). Every unique finding
-is saved to the output directory (default ``build/fuzz``) as ``<target>-<signature>/input.spice`` with an ``info.txt`` that
+is saved to the output directory (default ``build/fuzz``) as ``<target>-<signature>/fuzz.spice`` with an ``info.txt`` that
 has the command, the exit code and the output. With ``--minimize``, the input is reduced first, as long as it still shows
 the same finding. All runs are reproducible: mutant ``i`` of a run only depends on ``--seed`` and ``i``.
 
@@ -70,6 +70,7 @@ MAX_INPUT_SIZE = 1024 * 1024  # Bytes. Mutants are cut to this size
 ASAN_EXIT_CODE = 86  # Exit code of a sanitizer report, so that it can be told apart from the exit codes of the compiler
 OK_EXIT_CODES = {0, 1}  # Success, and the error that ended the compilation (printed like any other diagnostic)
 MINIMIZE_MAX_RUNS = 400
+PANIC_SIGNATURE_FRAMES = 3  # The innermost frames of a panic, that are part of its signature
 
 # Output of a compiler that crashed in a controlled way, which is as much a finding as a crash. Matches the first line
 # Only at the start of a line or behind the header: a diagnostic quotes the source, which can contain any text
@@ -299,10 +300,10 @@ def classify_crash(result: RunResult) -> str | None:
         # The sanitizer summary names the kind and the function. Everything else is unstable between runs of the same finding
         summary = re.search(r"^.*SUMMARY: .*$", result.error_output, re.MULTILINE)
         signature = normalize_line((summary or match).group(0))
-        # A panic is often in a std container, so the function, that called it, is what tells two panics apart
-        frame = re.search(r"^\s*#0 +0x[0-9a-f]+ +([^(\n]+)", result.error_output, re.MULTILINE)
-        if signature.startswith("Program panicked") and frame:
-            signature += " in " + frame.group(1).strip()
+        # A panic is often in a std container, so the functions, that called it, are what tells two panics apart
+        frames = re.findall(r"^\s*#\d+ +0x[0-9a-f]+ +([^(\n]+)", result.error_output, re.MULTILINE)
+        if signature.startswith("Program panicked") and frames:
+            signature += " in " + " < ".join(frame.strip() for frame in frames[:PANIC_SIGNATURE_FRAMES])
         return "internal-" + signature
     if result.exit_code < 0:
         return f"signal-{-result.exit_code}"
@@ -437,7 +438,7 @@ def lsp_session(uri: str, text: str) -> list[list[dict]]:
 LSP_SAME_TEXT_STEPS = (0, 1, 3)
 
 
-def compare_lsp_steps(messages: list[dict], step_count: int) -> str | None:
+def compare_lsp_steps(messages: list[dict], step_count: int, requests: tuple = ()) -> str | None:
     """The signature of a finding in the answers of a session, whose steps end with a sync request with the step as id"""
     published: dict[str, list] = {}  # The diagnostics, that the client shows, per URI
     states: list[dict[str, list]] = []
@@ -446,7 +447,8 @@ def compare_lsp_steps(messages: list[dict], step_count: int) -> str | None:
             published[message["params"]["uri"]] = message["params"]["diagnostics"]
         elif message.get("id") == f"sync-{len(states)}":
             states.append({uri: diagnostics for uri, diagnostics in published.items() if diagnostics})
-    if len(states) != step_count:
+    answered = {message["id"] for message in messages if "id" in message and "method" not in message}
+    if len(states) != step_count or not answered.issuperset(requests):
         return "lsp-protocol"
     if any(states[step] != states[LSP_SAME_TEXT_STEPS[0]] for step in LSP_SAME_TEXT_STEPS[1:]):
         return "lsp-diagnostics-changed"
@@ -471,7 +473,8 @@ class LspTarget(Target):
                 messages += step + [{"method": "test/sync", "id": f"sync-{index}"}]
             messages += [{"method": "shutdown", "id": 1}, {"method": "exit"}]
             result = run_process(self.command(), directory, b"".join(map(lsp_frame, messages)), self.timeout, self.env)
-        signature = classify_crash(result) or compare_lsp_steps(lsp_messages(result.stdout), len(steps))
+        signature = classify_crash(result) or compare_lsp_steps(
+            lsp_messages(result.stdout), len(steps), [message["id"] for message in messages if "id" in message])
         return (signature, result) if signature else None
 
 
@@ -518,38 +521,46 @@ def minimize(data: bytes, target: Target, signature: str, deadline: float, files
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-# An import of a file, that is no part of the std and not relative to the main file
-LOCAL_IMPORT = re.compile(rb'^\s*(?:public\s+)?import\s+"(?!std/|@/)([^"\n]+)"', re.MULTILINE)
+# An import of a file, that is no part of the std
+LOCAL_IMPORT = re.compile(rb'^\s*(?:public\s+)?import\s+"(?!std/)([^"\n]+)"', re.MULTILINE)
+# The platform specific variants of a file: <stem>_<os>_<arch>, <stem>_<os> and <stem>_<arch>
+PLATFORM_SUFFIX = r"(_(linux|darwin|windows|freestanding))?(_(x86_64|aarch64))?"
 
 
 def imported_files(path: Path) -> dict[str, bytes]:
-    """The files, that the file imports from its directory tree, directly or indirectly, by their path relative to it"""
+    """The files, that the file imports from its directory tree, directly or indirectly, by their path relative to it. All
+    platform specific variants of an import belong to them. ``@/`` imports are relative to the file itself, as the main file"""
     root = path.parent.resolve()
     files: dict[str, bytes] = {}
     pending = [(root, path.read_bytes())]
     while pending:
         directory, data = pending.pop()
         for match in LOCAL_IMPORT.finditer(data):
-            imported = (directory / (match.group(1).decode("utf-8", errors="replace") + ".spice")).resolve()
-            if not imported.is_relative_to(root) or not imported.is_file() or imported.stat().st_size > MAX_SEED_SIZE:
-                continue
-            name = imported.relative_to(root).as_posix()
-            if name != "fuzz.spice" and name not in files:
-                files[name] = imported.read_bytes()
-                pending.append((imported.parent, files[name]))
+            name = match.group(1).decode("utf-8", errors="replace")
+            base = root / name[2:] if name.startswith("@/") else directory / name
+            variant = re.compile(re.escape(base.name) + PLATFORM_SUFFIX + r"\.spice")
+            for candidate in sorted(base.parent.iterdir()) if base.parent.is_dir() else []:
+                imported = candidate.resolve()
+                if not variant.fullmatch(candidate.name) or not imported.is_relative_to(root) or not imported.is_file() \
+                        or imported.stat().st_size > MAX_SEED_SIZE:
+                    continue
+                relative = imported.relative_to(root).as_posix()
+                if relative != "fuzz.spice" and relative not in files:
+                    files[relative] = imported.read_bytes()
+                    pending.append((imported.parent, files[relative]))
     return files
 
 
-def load_corpus(seed_dirs: list[Path], imports: dict[bytes, dict[str, bytes]] | None = None) -> list[bytes]:
-    """The seeds. ``imports`` receives the imported files of each seed, that has some"""
+def load_corpus(seed_dirs: list[Path], imports: dict[int, dict[str, bytes]] | None = None) -> list[bytes]:
+    """The seeds. ``imports`` receives the imported files of each seed, that has some, by the index of the seed"""
     corpus = []
     for seed_dir in seed_dirs:
         for path in sorted(seed_dir.rglob("*.spice")) if seed_dir.is_dir() else [seed_dir]:
             data = path.read_bytes()
             if 0 < len(data) <= MAX_SEED_SIZE:
-                corpus.append(data)
                 if imports is not None and (files := imported_files(path)):
-                    imports[data] = files
+                    imports[len(corpus)] = files
+                corpus.append(data)
     return corpus
 
 
@@ -572,7 +583,7 @@ def slugify(signature: str) -> str:
 def save_finding(out_dir: Path, target: Target, finding: Finding) -> Path:
     directory = out_dir / f"{target.name}-{slugify(finding.signature)}"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "input.spice").write_bytes(finding.data)
+    (directory / "fuzz.spice").write_bytes(finding.data)
     write_files(directory, finding.files)
     command = " ".join(finding.result.command)
     exit_code = "timeout" if finding.result.exit_code is None else finding.result.exit_code
@@ -783,7 +794,7 @@ def stress(args: argparse.Namespace) -> int:
 
 
 def fuzz(args: argparse.Namespace) -> int:
-    imports: dict[bytes, dict[str, bytes]] = {}
+    imports: dict[int, dict[str, bytes]] = {}
     corpus = load_corpus(args.seeds, imports)
     if not corpus:
         print("error: no seed files found", file=sys.stderr)
@@ -802,9 +813,9 @@ def fuzz(args: argparse.Namespace) -> int:
         if deadline and time.monotonic() > deadline:
             return None  # Submitted before the time limit, but not started
         rng = random.Random(f"{args.seed}:{iteration}")
-        seed = rng.choice(corpus)
-        data = mutate_seed(rng, seed, corpus)
-        files = imports.get(seed, {})
+        index = rng.randrange(len(corpus))  # Draws like rng.choice, so the mutants are those of mutate()
+        data = mutate_seed(rng, corpus[index], corpus)
+        files = imports.get(index, {})
         return iteration, data, files, target.check(data, files)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:

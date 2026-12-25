@@ -62,20 +62,20 @@ f<unsigned long> getUtf8SequenceLength(const String& text, unsigned long offset)
  */
 public f<String> toValidUtf8(const String& text) {
     result = String();
-    unsigned long validStart = 0ul;
     unsigned long i = 0ul;
     while i < text.getLength() {
         const unsigned long length = getUtf8SequenceLength(text, i);
-        if length > 0ul {
-            i += length;
+        if length == 0ul {
+            result += "\xef\xbf\xbd";
+            i++;
             continue;
         }
-        result += text.getSubstring(validStart, cast<long>(i - validStart));
-        result += "\xef\xbf\xbd";
-        i++;
-        validStart = i;
+        // Byte by byte: appending a String would end at its first NUL byte, which is valid UTF-8
+        for unsigned long j = 0ul; j < length; j++ {
+            result += text[i + j];
+        }
+        i += length;
     }
-    result += text.getSubstring(validStart, cast<long>(i - validStart));
 }
 
 /**

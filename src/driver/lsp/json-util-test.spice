@@ -8,6 +8,10 @@ f<bool> testValidUtf8IsKept() {
     const String text = String("a \xc3\xa4 \xe2\x82\xac \xf0\x9f\x98\x80");
     assert toValidUtf8(text) == text;
     assert toValidUtf8(String()).isEmpty();
+    String withNul = String("a");
+    withNul += '\0';
+    withNul += 'b';
+    assert toValidUtf8(withNul).getLength() == 3ul;
     return true;
 }
 
