@@ -131,6 +131,9 @@ public p InterfaceConformanceChecker.check(StructInstanceId structId) {
             }
             const String signatureText = this.getSignatureText(signature);
             if !isFunctionInstanceId(found) {
+                if this.sema.resolved.isBrokenName(*this.interner, name) {
+                    continue;
+                }
                 this.report(String(structName), "does not implement method '" + signatureText + "'.");
                 continue;
             }

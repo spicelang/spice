@@ -57,6 +57,10 @@ public f<ParseHookResult> AstDumpHooks.afterParse(ModuleId module) {
     if !this.options.dump.dumpAST {
         return ParseHookResult::CONTINUE;
     }
+    // A tree that leaves out the parts with syntax errors is not dumped, it would not show what is in the file
+    if this.loader.syntax.get(module.index).hasSyntaxErrors {
+        return this.options.dump.abortAfterDump ? ParseHookResult::ABORT : ParseHookResult::CONTINUE;
+    }
     const Module& file = this.loader.graph.get(module);
     const String dotCode = buildAstDotCode(file, this.loader.syntax.get(module.index), *this.sourceManager);
     if this.options.dump.dumpToFiles {

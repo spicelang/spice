@@ -88,15 +88,44 @@ public f<NodeId> DeclParser.parseEntry() {
     Vector<NodeId> topLevelDefs;
     while !this.state.currentTokenIs(TokenType::EOF) && !this.state.failed {
         const unsigned long defStart = this.state.stream.getTokenIndex();
+        const unsigned long modAttrCount = modAttrs.getSize();
+        const unsigned long importCount = importDefs.getSize();
+        const unsigned long defCount = topLevelDefs.getSize();
+        const unsigned int failureCount = this.state.failureCount;
         this.parseTopLevelDef(modAttrs, importDefs, topLevelDefs);
-        if this.state.failed && !this.state.recover(defStart, ItemKind::DEFINITION) {
+        const bool failed = this.state.failed;
+        if failed && !this.state.recover(defStart, ItemKind::DEFINITION) {
             break;
+        }
+        // A failed definition is left out. So is a type with a broken member, as it would be another type without it
+        if failed || this.state.failureCount > failureCount && this.isTypeDef(defCount, topLevelDefs) {
+            if !failed {
+                this.state.addBrokenNames(defStart, this.state.stream.getTokenIndex());
+            }
+            while modAttrs.getSize() > modAttrCount {
+                modAttrs.popBack();
+            }
+            while importDefs.getSize() > importCount {
+                importDefs.popBack();
+            }
+            while topLevelDefs.getSize() > defCount {
+                topLevelDefs.popBack();
+            }
         }
     }
     node.modAttrs = this.state.store.addChildren(modAttrs);
     node.importDefs = this.state.store.addChildren(importDefs);
     node.topLevelDefs = this.state.store.addChildren(topLevelDefs);
     return this.state.store.addEntry(node, this.state.finishSpan(start));
+}
+
+// Whether the definition that was added behind the first `count` ones declares a type with members
+f<bool> DeclParser.isTypeDef(unsigned long count, const Vector<NodeId>& topLevelDefs) {
+    if topLevelDefs.getSize() <= count {
+        return false;
+    }
+    const AstNodeKind kind = this.state.store.getKind(topLevelDefs.back());
+    return kind == AstNodeKind::STRUCT_DEF || kind == AstNodeKind::INTERFACE_DEF || kind == AstNodeKind::UNION_DEF;
 }
 
 /**

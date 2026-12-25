@@ -1,0 +1,31 @@
+type Broken struct {
+    int (
+    int y
+}
+
+type Printer interface {
+    p print(;
+}
+
+int LIMIT = ;
+
+f<int> twice(int x,) {
+    return 2 * x;
+}
+
+f<int> missingReturn() {
+    return (;
+}
+
+f<int> main() {
+    // All uses of the parts with syntax errors are silent
+    Broken broken = Broken{1};
+    broken.y = 2;
+    int a = (;
+    int b = a + twice(LIMIT) + missingReturn();
+    dyn later;
+    later = [;
+    // The rest is checked
+    int c = "text";
+    undefinedFunction();
+}

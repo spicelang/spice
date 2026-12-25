@@ -241,12 +241,12 @@ f<bool> testParseErrorOfADependencyComesAfterTheImportsOfItsImporter() {
     run.start(false);
     assert !run.ok;
     assert run.errorText().startsWith("[Error|Semantic] ./source.spice:2:1:\nImported source file not existing: The source file 'nothing.spice' was not found");
-    // Without the missing file, the parse error of the dependency is the error
+    // A parse error of a dependency does not end the load: the tree without the broken parts is checked
     LoadRun parse;
     parse.fs.addFile("/proj/source.spice", "import \"broken\" as a;\n");
     parse.fs.addFile("/proj/broken.spice", "f<int> main( {");
     parse.start(false);
-    assert !parse.ok && parse.errorText().contains("[Error|Parser]");
+    assert parse.ok && parse.errorText().contains("[Error|Parser]");
     return true;
 }
 
@@ -520,7 +520,8 @@ f<bool> testObserverSeesTheStagesOfTheFrontEnd() {
 #[test]
 f<bool> testObserverStopsTheParserAlsoIfItFails() {
     LoadRun run;
-    run.fs.addFile("/proj/source.spice", "f<int> main( {");
+    // An error that leaves no tree: a type of a reserved name cannot be left out
+    run.fs.addFile("/proj/source.spice", "type Result struct {}");
     run.start(false);
     assert !run.ok;
     assert run.observer.events == String("c0 +0@0 -0@0 ");

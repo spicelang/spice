@@ -101,7 +101,7 @@ are sent as `window/showMessage`.
 
 This is the largest part of the work. Today the pipeline is made to stop at errors:
 
-- The loader ends the visit of a module, whose front end failed.
+- The loader ends the visit of a module, whose front end failed without a tree.
 - `DiagnosticEngine` keeps only the first fatal error, apart from the lexer and parser errors.
 
 Recovery is also useful for `spice build` and should be the same for both.
@@ -115,17 +115,22 @@ The lexer emits an error token for the erroneous text and continues. An error di
 - After an error, skip to a synchronization point: `;`, the closing `}` of the current block, a keyword that starts a
   declaration at the start of a line, or the next line for struct fields. Skipping respects nested braces.
 - Report no further error until a token was consumed successfully.
-- A file with syntax errors has no tree. Once the middle end accepts errors, insert error nodes (`ErrorDecl`, `ErrorStmt`,
-  `ErrorExpr` in `ast.def`), so that the tree stays well-formed.
+- The tree of a file with syntax errors leaves out the failed definitions and statements, and every struct, interface or
+  union with a failed member. A statement list with a left out statement is marked, so that the check of its body does not
+  report what needs the whole body, like a missing return. There are no error nodes, so no pass has to know about them.
+- A file has no tree at all, if the parser cannot go on: after too many errors or too deep nesting, and for a type of a
+  reserved name, whose uses would mean the type of the std without it. A std module with syntax errors counts as failed.
 
 The formatter keeps rejecting files with syntax errors.
 
 ### Middle end
 
-- An error node gets an error type. Operations on an error type succeed silently and yield the error type, so one mistake
-  produces one diagnostic.
+- What cannot be resolved has an unresolved type. Operations on it succeed silently, so one mistake produces one
+  diagnostic.
+- The identifiers in left out text are recorded. A lookup that fails for one of them is not reported. After a left out
+  import, no failed lookup is.
 - A hard error ends the check of the current body or declaration, not of the whole compilation.
-- All passes between collector and body checker must accept error nodes and failed declarations. Each place that stops the
+- All passes between collector and body checker must accept partial trees and failed declarations. Each place that stops the
   pipeline (`mustStop`) has to be audited.
 - Lowering and code generation never see a tree with errors.
 
@@ -203,7 +208,7 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Lexer and parser recovery: all syntax errors of a file are reported
     - [x] Errors of all bodies and modules: a hard error no longer stops the check
     - [x] Failed declarations: the preparation goes on behind them, and their uses are silent
-    - [ ] Error nodes and error type, so that files with syntax errors are checked
+    - [x] Partial trees, so that files with syntax errors are checked
     - [ ] Fuzzing of recovery
 - [ ] Phase 3: navigation
     - [ ] Symbol index

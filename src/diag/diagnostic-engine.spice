@@ -76,10 +76,11 @@ public p DiagnosticEngine.report(FileId module, const Diagnostic& diagnostic) {
         case DiagnosticFamily::WARNING: { this.warnings.pushBack(ModuleDiagnostic(module, diagnostic)); }
         case DiagnosticFamily::LINT: { this.lintFindings.pushBack(ModuleDiagnostic(module, diagnostic)); }
         default: {
-            // Lexer, parser, compiler, linker and CLI errors
-            this.reportFatal(diagnostic);
+            // Lexer and parser errors do not end the analysis: the rest of the file is checked. Compiler, linker and CLI errors are fatal
             if isSyntaxError(diagnostic) {
                 this.addSyntaxError(diagnostic);
+            } else {
+                this.reportFatal(diagnostic);
             }
         }
     }
@@ -123,7 +124,14 @@ p DiagnosticEngine.addSemanticError(FileId module, const Diagnostic& diagnostic)
  * @return Whether a fatal or hard error was reported
  */
 public const f<bool> DiagnosticEngine.mustStop() {
-    return this.fatalReported || this.hardErrorReported;
+    return this.fatalReported || this.hardErrorReported || !this.syntaxErrors.isEmpty();
+}
+
+/**
+ * @return Whether a file has a lexer or parser error
+ */
+public const f<bool> DiagnosticEngine.hasSyntaxErrors() {
+    return !this.syntaxErrors.isEmpty();
 }
 
 /**
@@ -133,7 +141,7 @@ public const f<bool> DiagnosticEngine.mustStop() {
  * @param sourceManager Manager of the files, the soft errors are rendered when they are combined
  */
 public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
-    if this.fatalReported || this.hardErrorReported {
+    if this.mustStop() {
         return;
     }
     StringStream text;
@@ -156,11 +164,10 @@ public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
 public const p DiagnosticEngine.collectErrors(Vector<Diagnostic>& errors) {
     const bool isCombined = this.fatal.family == DiagnosticFamily::COMPILER &&
         this.fatal.code == cast<unsigned int>(CompilerErrorType::UNRESOLVED_SOFT_ERRORS);
-    if this.fatalReported && isSyntaxError(this.fatal) {
-        foreach const Diagnostic& syntaxError : this.syntaxErrors {
-            errors.pushBack(syntaxError);
-        }
-    } else if this.fatalReported && !isCombined {
+    foreach const Diagnostic& syntaxError : this.syntaxErrors {
+        errors.pushBack(syntaxError);
+    }
+    if this.fatalReported && !isCombined {
         errors.pushBack(this.fatal);
     }
     for unsigned long i = 0l; i < this.semanticErrors.getSize(); i++ {
@@ -190,20 +197,18 @@ public const f<bool> DiagnosticEngine.hasFatalError() {
  * @return Rendered text, empty if `mustStop()` is false
  */
 public const f<String> DiagnosticEngine.renderStop(const SourceManager& sourceManager) {
-    if this.fatalReported && isSyntaxError(this.fatal) {
-        StringStream text;
-        for unsigned long i = 0ul; i < this.syntaxErrors.getSize(); i++ {
-            text << (i == 0ul ? "" : "\n\n") << renderDiagnostic(sourceManager, this.syntaxErrors.get(i));
-        }
-        return text.str();
+    StringStream text;
+    bool isFirst = true;
+    for unsigned long i = 0ul; i < this.syntaxErrors.getSize(); i++ {
+        text << (isFirst ? "" : "\n\n") << renderDiagnostic(sourceManager, this.syntaxErrors.get(i));
+        isFirst = false;
     }
     if this.fatalReported {
-        return renderDiagnostic(sourceManager, this.fatal);
-    }
-    StringStream text;
-    if this.hardErrorReported {
+        text << (isFirst ? "" : "\n\n") << renderDiagnostic(sourceManager, this.fatal);
+    } else if this.hardErrorReported || !this.syntaxErrors.isEmpty() {
         for unsigned long i = 0ul; i < this.semanticErrors.getSize(); i++ {
-            text << (i == 0ul ? "" : "\n\n") << renderDiagnostic(sourceManager, this.semanticErrors.get(i).diagnostic);
+            text << (isFirst ? "" : "\n\n") << renderDiagnostic(sourceManager, this.semanticErrors.get(i).diagnostic);
+            isFirst = false;
         }
     }
     return text.str();

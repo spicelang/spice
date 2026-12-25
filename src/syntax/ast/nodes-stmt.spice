@@ -184,12 +184,14 @@ public type StmtLstNode struct {
     public AstHeader header
     public ChildRange statements // DECL_STMT or EXPR_STMT or RETURN_STMT or BREAK_STMT or CONTINUE_STMT or FALLTHROUGH_STMT or ASSERT_STMT or STATIC_ASSERT_STMT or UNSAFE_BLOCK or FOR_LOOP or FOREACH_LOOP or WHILE_LOOP or DO_WHILE_LOOP or IF_STMT or SWITCH_STMT or ANONYMOUS_BLOCK_STMT
     public Span closingBraceSpan
+    public bool hasSyntaxErrors
 }
 
 public p StmtLstNode.ctor() {
     this.header = AstHeader(AstNodeKind::STMT_LST);
     this.statements = ChildRange();
     this.closingBraceSpan = Span();
+    this.hasSyntaxErrors = false;
 }
 
 /**

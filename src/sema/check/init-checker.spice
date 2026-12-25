@@ -105,6 +105,10 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
             failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, structName));
             return false;
         }
+        if this.sema.resolved.isBrokenName(*this.interner, structName) {
+            failure = makeUnresolvedExpr(*this.ctx.types);
+            return false;
+        }
         failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(structName)) + "'");
         return false;
     }

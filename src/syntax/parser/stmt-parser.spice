@@ -84,7 +84,9 @@ f<NodeId> StmtParser.parseStmtLstAtThisLevel() {
         }
         if !this.state.failed {
             statements.pushBack(stmt);
-        } else if !this.state.recover(stmtStart, ItemKind::STATEMENT) {
+        } else if this.state.recover(stmtStart, ItemKind::STATEMENT) {
+            node.hasSyntaxErrors = true;
+        } else {
             break;
         }
     }

@@ -609,6 +609,9 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
             return this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, span,
                 getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqTypeName));
         }
+        if this.sema.resolved.isBrokenName(*this.interner, node.fqTypeName) {
+            return this.getUnresolved();
+        }
         return this.softError(SemanticErrorType::UNKNOWN_DATATYPE, span, String(UNKNOWN_DATATYPE_PREFIX) + this.text(node.fqTypeName) + "'");
     }
 

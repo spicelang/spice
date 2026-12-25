@@ -107,6 +107,9 @@ public type ModuleSyntax struct {
     public AstStore store
     public NodeId entry = noNodeId() // ENTRY node, or no node before the file was parsed
     public FileId file = noFileId() // The file in the source manager
+    public bool hasSyntaxErrors = false // The tree leaves out the parts with errors
+    public Vector<Symbol> brokenNames // The identifiers of the left out parts
+    public bool hasBrokenImport = false // An import is among the left out parts
 }
 
 public p ModuleSyntax.ctor() {}
@@ -363,7 +366,12 @@ f<bool> ModuleLoader.parseModule(ModuleId id) {
     moduleSyntax.file = this.sourceManager.addString(module.path, text.unwrap());
     TokenStream stream = lex(*this.sourceManager, moduleSyntax.file, *this.sink);
     // The reserved type names are rejected everywhere but in std files
-    moduleSyntax.entry = parse(*this.sourceManager, stream, *this.interner, moduleSyntax.store, *this.sink, !module.isStd);
+    moduleSyntax.entry = parseRecovering(*this.sourceManager, stream, *this.interner, moduleSyntax.store, *this.sink, !module.isStd, moduleSyntax.brokenNames,
+        moduleSyntax.hasBrokenImport, moduleSyntax.hasSyntaxErrors);
+    // A part of a std module cannot be used: its users would be reported, not the file that is broken
+    if moduleSyntax.hasSyntaxErrors && module.isStd && !module.isMainFile {
+        return false;
+    }
     return isNodeId(moduleSyntax.entry);
 }
 

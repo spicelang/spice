@@ -168,6 +168,8 @@ public type ResolvedTables struct {
     IdMap<DeclTag, ComputedGlobalState> computedGlobals // The globals whose initializer is no literal
     public Vector<DeclId> computedGlobalOrder // Them, in the order of their preparation
     public Vector<DeclId> failedDecls
+    public UnorderedMap<String, bool> brokenNames // The identifiers in the parts of the files, that syntax errors left out
+    public bool hasBrokenImport = false // An import was left out, so that any name may be missing
     Vector<GenericTypeEntry> genericTypes
 }
 
@@ -199,6 +201,43 @@ public const f<bool> ResolvedTables.isFailedDecl(DeclId decl) {
         if this.failedDecls.get(i) == decl {
             return true;
         }
+    }
+    return false;
+}
+
+/**
+ * Note a name of a part of a file that a syntax error left out. A lookup that fails for it is not reported
+ */
+public p ResolvedTables.addBrokenName(const Interner& interner, Symbol name) {
+    this.brokenNames.upsert(String(interner.get(name)), true);
+}
+
+/**
+ * @param interner Interner of the names
+ * @param name A name, that may be qualified (`Enum::ITEM`)
+ * @return Whether the name, or a part of it, may be missing because of a syntax error
+ */
+public const f<bool> ResolvedTables.isBrokenName(const Interner& interner, Symbol name) {
+    if this.hasBrokenImport {
+        return true;
+    }
+    if this.brokenNames.isEmpty() {
+        return false;
+    }
+    const string text = interner.get(name);
+    const String qualified = String(text);
+    unsigned long start = 0ul;
+    for unsigned long i = 0ul; i <= qualified.getLength(); i++ {
+        if i < qualified.getLength() && qualified[i] != ':' && qualified[i] != '.' {
+            continue;
+        }
+        if i > start {
+            const String part = qualified.getSubstring(start, i - start);
+            if this.brokenNames.contains(part) {
+                return true;
+            }
+        }
+        start = i + 1ul;
     }
     return false;
 }

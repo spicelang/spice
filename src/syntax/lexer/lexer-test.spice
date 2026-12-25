@@ -69,6 +69,13 @@ f<String> typeNumber(TokenType tokenType) {
 
 // ------------------------------------------------ Keywords and names ------------------------------------------------
 
+// The first of the reported lexer errors
+f<Diagnostic> firstError(const DiagnosticEngine& engine) {
+    Vector<Diagnostic> errors;
+    engine.collectErrors(errors);
+    return errors.get(0l);
+}
+
 #[test]
 f<bool> testLexerKeywords() {
     const string[49] words = ["double", "int", "short", "long", "byte", "char", "string", "bool", "dyn", "const", "signed", "unsigned", "inline",
@@ -463,7 +470,7 @@ f<bool> testLexerUnknownCharacter() {
 f<bool> testLexerUnknownMultibyteCharacterShowsOneByte() {
     LexResult lexed = LexResult("ä");
     assert lexed.stream.failed;
-    assert lexed.engine.fatal.message.getLength() == String("token recognition error at: ''").getLength() + 1l;
+    assert firstError(lexed.engine).message.getLength() == String("token recognition error at: ''").getLength() + 1l;
     return true;
 }
 
@@ -520,9 +527,9 @@ f<bool> testLexerErrorMessageEndsAtANulByte() {
 #[test]
 f<bool> testLexerErrorSpan() {
     LexResult lexed = LexResult("ab @");
-    assert lexed.engine.fatal.span.start == 3u && lexed.engine.fatal.span.stop == 4u;
+    assert firstError(lexed.engine).span.start == 3u && firstError(lexed.engine).span.stop == 4u;
     LexResult literal = LexResult("x '\\q");
-    assert literal.engine.fatal.span.start == 2u && literal.engine.fatal.span.stop == 5u;
+    assert firstError(literal.engine).span.start == 2u && firstError(literal.engine).span.stop == 5u;
     return true;
 }
 
