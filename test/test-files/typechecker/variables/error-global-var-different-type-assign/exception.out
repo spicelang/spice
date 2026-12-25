@@ -12,9 +12,3 @@ Wrong data type for operator: Expected int, but got short
 
 2  const signed int TEST = 6s;
                            ^^
-
-[Error|Semantic] ./source.spice:5:23:
-Used before declared: Symbol 'TEST' was used before declared.
-
-5  printf("Int: %d", TEST);
-                     ^^^^

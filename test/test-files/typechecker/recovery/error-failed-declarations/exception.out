@@ -1,0 +1,47 @@
+[Error|Semantic] ./source.spice:1:7:
+Unknown datatype: Unknown datatype 'Missing'
+
+1  ext f<Missing> external();
+         ^^^^^^^
+
+[Error|Semantic] ./source.spice:3:1:
+Unknown datatype: Unknown datatype 'Missing'
+
+3  Missing GLOBAL = 1;
+   ^^^^^^^
+
+[Error|Semantic] ./source.spice:6:5:
+Unknown datatype: Unknown datatype 'Missing'
+
+6  Missing broken
+   ^^^^^^^
+
+[Error|Semantic] ./source.spice:11:5:
+Unknown datatype: Unknown datatype 'Missing'
+
+11  Missing broken
+    ^^^^^^^
+
+[Error|Semantic] ./source.spice:15:16:
+Unknown datatype: Unknown datatype 'Missing'
+
+15  p takesMissing(Missing value) {}
+                   ^^^^^^^
+
+[Error|Semantic] ./source.spice:17:3:
+Unknown datatype: Unknown datatype 'Missing'
+
+17  f<Missing> returnsMissing() {
+      ^^^^^^^
+
+[Error|Semantic] ./source.spice:21:27:
+Unknown datatype: Unknown datatype 'Missing'
+
+21  operator+=(Holder& lhs, Missing rhs) {}
+                            ^^^^^^^
+
+[Error|Semantic] ./source.spice:35:5:
+Wrong data type for operator: Cannot apply '=' operator on types int and string
+
+35  int b = "text";
+    ^^^^^^^^^^^^^^

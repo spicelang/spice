@@ -1,0 +1,36 @@
+ext f<Missing> external();
+
+Missing GLOBAL = 1;
+
+type Holder struct {
+    Missing broken
+    int size
+}
+
+type Choice union {
+    Missing broken
+    int number
+}
+
+p takesMissing(Missing value) {}
+
+f<Missing> returnsMissing() {
+    return 1;
+}
+
+p operator+=(Holder& lhs, Missing rhs) {}
+
+f<int> main() {
+    // All uses of the declarations above are silent
+    takesMissing(1);
+    int a = returnsMissing() + external();
+    GLOBAL++;
+    Holder holder;
+    holder.size = 1;
+    holder += 1;
+    long size = sizeof<Holder>();
+    Choice choice;
+    choice.number = 2;
+    // The declarations behind them are still prepared and checked
+    int b = "text";
+}

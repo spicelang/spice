@@ -354,6 +354,9 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id, String("'") + this.text(name) + "' is a type and cannot be used as a value");
         return makeUnresolvedExpr(store);
     }
+    if this.sema.resolved.isFailedDecl(entry.decl) {
+        return makeUnresolvedExpr(store);
+    }
     if !this.sema.resolved.hasDeclType(entry.decl) || this.isDeclaredBehindPrepare(entry) {
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
@@ -434,6 +437,9 @@ p AtomicChecker.foldConstGlobal(DeclId global, const QualType& globalType, Typed
 f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& entry, Symbol _name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     const unsigned long count = this.sema.instances.getInstanceCount(entry.decl);
+    if this.sema.resolved.isFailedDecl(entry.decl) {
+        return makeUnresolvedExpr(store);
+    }
     if count == 0ul { // The module of the function is not prepared yet, so its entry has no type
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
@@ -472,6 +478,9 @@ f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& en
  * declaration has no type
  */
 f<TypedExpr> AtomicChecker.checkExtReference(NodeId id, const NameEntry& entry, Symbol entryName) {
+    if this.sema.resolved.isFailedDecl(entry.decl) {
+        return makeUnresolvedExpr(*this.ctx.types);
+    }
     if !this.sema.resolved.hasDeclType(entry.decl) || this.isDeclaredBehindPrepare(entry) { // Like for globals: the declaration behind the struct has no type while its fields are checked
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
         return makeUnresolvedExpr(*this.ctx.types);

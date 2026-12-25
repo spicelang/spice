@@ -51,7 +51,6 @@ public type DeclPreparer struct {
     ModuleId module
     FileId file
     TypeResolver resolver
-    bool aborted // The soft errors of an unresolved field end the stage
     FunctionPrepareOptions functionOptions
     Vector<PreparedSignature> signatures // The functions of the module, for the duplicate check
 }
@@ -75,7 +74,6 @@ public p DeclPreparer.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.module = module;
     this.file = file;
     this.resolver = TypeResolver(store, sema, interner, sink, sourceManager, module, file);
-    this.aborted = false;
 }
 
 public p DeclPreparer.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
@@ -103,7 +101,7 @@ public p DeclPreparer.setInstantiator(IAggregateInstantiator* instantiator) {
 public f<bool> DeclPreparer.prepare(NodeId entry) {
     const EntryNode& entryNode = this.store.getEntry(entry);
     this.resolver.preparing = true;
-    for unsigned int i = 0u; i < entryNode.topLevelDefs.count && !this.resolver.fatal && !this.aborted; i++ {
+    for unsigned int i = 0u; i < entryNode.topLevelDefs.count && !this.resolver.fatal; i++ {
         this.prepareTopLevelDef(this.store.getChild(entryNode.topLevelDefs, i));
     }
     this.resolver.preparing = false;
@@ -117,12 +115,10 @@ public f<bool> DeclPreparer.isFatal() {
     return this.resolver.fatal;
 }
 
-// Struct, interface and union. An unresolved field ends the stage of the module, like `checkForSoftErrors`. The soft errors are flushed behind the
-// load, so a module that is prepared later can add errors
+// Struct, interface and union
 p DeclPreparer.prepareAggregate(NodeId def) {
     AggregatePreparer aggregates = AggregatePreparer(this.store, this.sema, this.interner, this.sink, &this.resolver, this.module);
     aggregates.prepare(def);
-    this.aborted = this.aborted || aggregates.aborted;
 }
 
 // Function, procedure, method and main function
@@ -314,6 +310,14 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
     if !isDeclId(decl) {
         return;
     }
+    this.prepareGlobalType(def, decl);
+    if !this.sema.resolved.hasDeclType(decl) {
+        this.sema.resolved.addFailedDecl(decl);
+    }
+}
+
+// The type of a global variable and what initializes it. The type stays unset if the declaration cannot be used
+p DeclPreparer.prepareGlobalType(NodeId def, DeclId decl) {
     const GlobalVarDefNode& node = this.store.getGlobalVarDef(def);
     QualType globalVarType = this.resolver.resolveDataType(node.dataType);
     if this.resolver.isUnresolved(globalVarType) {
@@ -387,6 +391,14 @@ p DeclPreparer.prepareExtDecl(NodeId def) {
     if !isDeclId(decl) {
         return;
     }
+    this.prepareExtSignature(def, decl);
+    if !this.sema.resolved.hasDeclType(decl) {
+        this.sema.resolved.addFailedDecl(decl);
+    }
+}
+
+// The function type of an external function. It stays unset if a type of it cannot be used
+p DeclPreparer.prepareExtSignature(NodeId def, DeclId decl) {
     const ExtDeclNode& node = this.store.getExtDecl(def);
     Vector<QualType> signature; // The return type, then the argument types
     signature.pushBack(this.resolver.getSimpleType(TypeKind::DYN));

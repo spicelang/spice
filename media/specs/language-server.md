@@ -202,7 +202,7 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Overlay file system
     - [x] Lexer and parser recovery: all syntax errors of a file are reported
     - [x] Errors of all bodies and modules: a hard error no longer stops the check
-    - [ ] Failed declarations: the preparation goes on behind them, and their uses are silent
+    - [x] Failed declarations: the preparation goes on behind them, and their uses are silent
     - [ ] Error nodes and error type, so that files with syntax errors are checked
     - [ ] Fuzzing of recovery
 - [ ] Phase 3: navigation

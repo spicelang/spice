@@ -623,8 +623,33 @@ f<TypedExpr> CallChecker.checkExprCall(NodeId call, const TypedExpr& callee, con
     return this.fnPtrs.check(call, callee.node, functionType, args, argNodes);
 }
 
+// Whether the preparation of a function of the name failed: a free function, or a method of the struct of the given type of `this`
+f<bool> CallChecker.hasFailedDeclaration(Symbol name, const QualType& thisType) {
+    DeclId thisDecl = noDeclId();
+    StructInstanceId structInstance;
+    if this.sema.instances.findStruct(thisType.id, structInstance) {
+        thisDecl = this.sema.instances.structs.get(structInstance).decl;
+    }
+    const Vector<DeclId>& failedDecls = this.sema.resolved.failedDecls;
+    for unsigned long i = 0ul; i < failedDecls.getSize(); i++ {
+        const DeclHeader header = this.sema.decls.get(failedDecls.get(i));
+        DeclId owner = noDeclId();
+        if header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE {
+            owner = this.sema.decls.getFunction(failedDecls.get(i)).owner;
+        }
+        if header.name == name && owner == thisDecl {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The message of a function that is not found, with the types of the arguments and the type of `this` of a method or constructor
 f<TypedExpr> CallChecker.reportNotFound(NodeId call, Symbol name, const QualType& thisType, const Vector<TypedExpr>& args) {
+    // The function may be one whose preparation failed, which was reported already
+    if this.hasFailedDeclaration(name, thisType) {
+        return this.unresolved();
+    }
     Vector<QualType> argTypes;
     for unsigned long i = 0ul; i < args.getSize(); i++ {
         argTypes.pushBack(args.get(i).valueType);

@@ -379,11 +379,11 @@ f<bool> testStructErrors() {
     assert ResolveRun("type T dyn;\ntype S struct {\n    T value\n}\n").hasError("./source.spice:3:5:", "Generic field type not included in struct template");
     assert ResolveRun("type S struct : int {\n    int a\n}\n").hasError("./source.spice:1:17:", "Expected interface type, got int");
     assert ResolveRun("type S struct {\n    int a = 5.67\n}\n").hasError("./source.spice:2:5:", "Type of the default values does not match the field type");
-    // An unresolved field ends the stage, and the soft errors are reported
+    // A struct with an unresolved field has no instance, the module is prepared further
     ResolveRun unresolved = ResolveRun("type S struct {\n    Unknown a\n}\ntype Other struct {\n    int b\n}\n");
     assert unresolved.hasError("./source.spice:2:5:", "Unknown datatype 'Unknown'");
-    // The module is not prepared any further
-    assert unresolved.sema.instances.getInstanceCount(unresolved.declOf("Other")) == 0ul;
+    assert unresolved.sema.instances.getInstanceCount(unresolved.declOf("S")) == 0ul;
+    assert unresolved.sema.instances.getInstanceCount(unresolved.declOf("Other")) == 1ul;
     // A template list of a struct or union has generic types only, a hard error
     assert ResolveRun("type S<int> struct {\n    int a\n}\n").hasError("./source.spice:1:8:", "A template list can only contain generic types");
     assert ResolveRun("type U<int> union {\n    int a\n}\n").hasError("./source.spice:1:8:", "A template list can only contain generic types");

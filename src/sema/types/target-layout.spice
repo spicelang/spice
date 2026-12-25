@@ -46,6 +46,12 @@ public type ITargetLayout interface {
  */
 public type IAggregateShapes interface {
     /**
+     * @param type A struct or union type
+     * @return Whether the members of the type are known. They are not for a type whose declaration failed to prepare
+     */
+    public f<bool> hasMembers(TypeId aggregateType);
+
+    /**
      * @param structType A struct type
      * @return The elements in the order of the LLVM struct after the vtable pointer: the implicit interface fields and the fields
      */
@@ -230,7 +236,7 @@ public f<bool> getAggregateLayout(ITargetLayout* target, IAggregateShapes* shape
         out = layoutStruct(elements, false);
         return true;
     }
-    if kind != TypeKind::STRUCT && kind != TypeKind::UNION {
+    if kind != TypeKind::STRUCT && kind != TypeKind::UNION || !shapes.hasMembers(id) {
         return false;
     }
     if kind == TypeKind::STRUCT && shapes.hasVTablePtr(id) {
