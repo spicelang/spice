@@ -1,0 +1,8 @@
+import "lib" as geo;
+
+f<int> main() {
+    geo::Point point = geo::Point{1};
+    // Returns the x coordinate
+    int x = point.getX();
+    x += cast<int>(geo::Color::GREEN);
+}

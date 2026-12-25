@@ -97,6 +97,24 @@ f<bool> testPositionsCountTheNegotiatedUnits() {
 }
 
 #[test]
+f<bool> testPositionsGiveOffsets() {
+    const String text = String("a\nü€😀b\r\nc");
+    const LineIndex lines = LineIndex(text);
+    foreach const bool utf8 : [false, true] {
+        // Every offset at the start of a code point, that is no part of a line break
+        foreach const unsigned long offset : [0ul, 1ul, 2ul, 4ul, 7ul, 11ul, 12ul, 14ul] {
+            assert lines.getOffset(text, lines.getPosition(text, offset, utf8), utf8) == offset;
+        }
+    }
+    LspPosition behind;
+    behind.character = 10ul;
+    assert lines.getOffset(text, behind, false) == 1ul; // Behind the end of its line
+    behind.line = 10ul;
+    assert lines.getOffset(text, behind, false) == text.getLength();
+    return true;
+}
+
+#[test]
 f<bool> testUrisAndPaths() {
     String path;
     assert uriToPath(String("file:///tmp/a%20b/%C3%BC.spice"), path) && path == "/tmp/a b/ü.spice";

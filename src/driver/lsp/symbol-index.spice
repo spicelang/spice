@@ -72,12 +72,15 @@ public type SymbolUse struct {
  * The names of an analysis. It holds its own data only
  */
 public type SymbolIndex struct {
+    public bool isComplete // The whole program was loaded and checked
     public Vector<String> paths // Canonical paths of the files with names
     public Vector<SymbolDefinition> definitions
     public Vector<SymbolUse> uses
 }
 
-public p SymbolIndex.ctor() {}
+public p SymbolIndex.ctor() {
+    this.isComplete = false;
+}
 
 f<bool> containsPosition(const SymbolRange& range, const LspPosition& position) {
     const bool behindStart = position.line > range.start.line || (position.line == range.start.line && position.character >= range.start.character);
@@ -89,25 +92,33 @@ f<bool> containsPosition(const SymbolRange& range, const LspPosition& position) 
 /**
  * @param path Canonical path of a file
  * @param position A position in it
+ * @param range Receives the range of the name at the position
  * @return The index of the definition of the name at the position, -1 if there is no name that the index knows
  */
-public f<long> SymbolIndex.findDefinition(const String& path, const LspPosition& position) {
+public f<long> SymbolIndex.findDefinition(const String& path, const LspPosition& position, SymbolRange& range) {
     unsigned int file = 0u;
     while file < this.paths.getSize() && this.paths.get(file) != path {
         file++;
     }
     foreach const SymbolUse& use : this.uses {
         if use.file == file && containsPosition(use.range, position) {
+            range = use.range;
             return cast<long>(use.definition);
         }
     }
     for unsigned long i = 0ul; i < this.definitions.getSize(); i++ {
         const SymbolDefinition& definition = this.definitions.get(i);
         if definition.kind != SymbolKind::MODULE && definition.file == file && containsPosition(definition.nameRange, position) {
+            range = definition.nameRange;
             return cast<long>(i);
         }
     }
     return -1l;
+}
+
+public f<long> SymbolIndex.findDefinition(const String& path, const LspPosition& position) {
+    SymbolRange range;
+    return this.findDefinition(path, position, range);
 }
 
 // A file that the index has names of. Its text is the one of the source manager
@@ -151,8 +162,9 @@ f<unsigned long> getDefinitionKey(unsigned int module, NodeId node) {
     return (cast<unsigned long>(module) << 32ul) | cast<unsigned long>(node.index);
 }
 
-public p SymbolIndexBuilder.analyzed(ModuleLoader* loader) {
+public p SymbolIndexBuilder.analyzed(ModuleLoader* loader, bool loaded) {
     this.loader = loader;
+    this.index.isComplete = loaded;
     const unsigned long moduleCount = loader.graph.size();
     for unsigned int m = 0u; m < cast<unsigned int>(moduleCount); m++ {
         this.addDefinitions(m);
@@ -219,34 +231,91 @@ p SymbolIndexBuilder.addDefinitions(unsigned int module) {
 
     for unsigned int i = 0u; i < store.getNodeCount(); i++ {
         const NodeId node = makeNodeId(i);
-        switch store.getKind(node) {
-            case AstNodeKind::MAIN_FCT_DEF: { this.addDefinition(module, node, SymbolKind::FUNCTION, store.getMainFctDef(node).nameSpan); }
-            case AstNodeKind::FCT_DEF: {
-                const FctDefNode& def = store.getFctDef(node);
-                this.addDefinition(module, node, def.isMethod ? SymbolKind::METHOD : SymbolKind::FUNCTION, store.getFctName(def.name).nameSpan);
-            }
-            case AstNodeKind::PROC_DEF: {
-                const ProcDefNode& def = store.getProcDef(node);
-                this.addDefinition(module, node, def.isMethod ? SymbolKind::METHOD : SymbolKind::PROCEDURE, store.getFctName(def.name).nameSpan);
-            }
-            case AstNodeKind::SIGNATURE: { this.addDefinition(module, node, SymbolKind::SIGNATURE, store.getSignature(node).nameSpan); }
-            case AstNodeKind::STRUCT_DEF: { this.addDefinition(module, node, SymbolKind::STRUCT, store.getStructDef(node).nameSpan); }
-            case AstNodeKind::INTERFACE_DEF: { this.addDefinition(module, node, SymbolKind::INTERFACE, store.getInterfaceDef(node).nameSpan); }
-            case AstNodeKind::UNION_DEF: { this.addDefinition(module, node, SymbolKind::UNION, store.getUnionDef(node).nameSpan); }
-            case AstNodeKind::ENUM_DEF: { this.addDefinition(module, node, SymbolKind::ENUM, store.getEnumDef(node).nameSpan); }
-            case AstNodeKind::ENUM_ITEM: { this.addDefinition(module, node, SymbolKind::ENUM_ITEM, store.getEnumItem(node).nameSpan); }
-            case AstNodeKind::ALIAS_DEF: { this.addDefinition(module, node, SymbolKind::ALIAS, store.getAliasDef(node).nameSpan); }
-            case AstNodeKind::GENERIC_TYPE_DEF: { this.addDefinition(module, node, SymbolKind::GENERIC_TYPE, store.getGenericTypeDef(node).nameSpan); }
-            case AstNodeKind::GLOBAL_VAR_DEF: { this.addDefinition(module, node, SymbolKind::GLOBAL, store.getGlobalVarDef(node).nameSpan); }
-            case AstNodeKind::EXT_DECL: { this.addDefinition(module, node, SymbolKind::EXTERNAL, store.getExtDecl(node).nameSpan); }
-            case AstNodeKind::FIELD: { this.addDefinition(module, node, SymbolKind::FIELD, store.getField(node).nameSpan); }
-            case AstNodeKind::DECL_STMT: {
-                const DeclStmtNode& decl = store.getDeclStmt(node);
-                this.addDefinition(module, node, decl.isFctParam ? SymbolKind::PARAMETER : SymbolKind::VARIABLE, decl.nameSpan);
-            }
-            default: {}
+        SymbolKind kind;
+        Span nameSpan;
+        if getDeclaredName(store, node, kind, nameSpan) {
+            this.addDefinition(module, node, kind, nameSpan);
         }
     }
+}
+
+/**
+ * @param store Tree of a file
+ * @param node Any node of it
+ * @param kind Receives the kind of the declared name
+ * @param nameSpan Receives the span of the name, invalid if the node has none (e.g. behind a syntax error)
+ * @return Whether the node declares a name
+ */
+public f<bool> getDeclaredName(const AstStore& store, NodeId node, SymbolKind& kind, Span& nameSpan) {
+    switch store.getKind(node) {
+        case AstNodeKind::MAIN_FCT_DEF: {
+            kind = SymbolKind::FUNCTION;
+            nameSpan = store.getMainFctDef(node).nameSpan;
+        }
+        case AstNodeKind::FCT_DEF: {
+            const FctDefNode& def = store.getFctDef(node);
+            kind = def.isMethod ? SymbolKind::METHOD : SymbolKind::FUNCTION;
+            nameSpan = store.getFctName(def.name).nameSpan;
+        }
+        case AstNodeKind::PROC_DEF: {
+            const ProcDefNode& def = store.getProcDef(node);
+            kind = def.isMethod ? SymbolKind::METHOD : SymbolKind::PROCEDURE;
+            nameSpan = store.getFctName(def.name).nameSpan;
+        }
+        case AstNodeKind::SIGNATURE: {
+            kind = SymbolKind::SIGNATURE;
+            nameSpan = store.getSignature(node).nameSpan;
+        }
+        case AstNodeKind::STRUCT_DEF: {
+            kind = SymbolKind::STRUCT;
+            nameSpan = store.getStructDef(node).nameSpan;
+        }
+        case AstNodeKind::INTERFACE_DEF: {
+            kind = SymbolKind::INTERFACE;
+            nameSpan = store.getInterfaceDef(node).nameSpan;
+        }
+        case AstNodeKind::UNION_DEF: {
+            kind = SymbolKind::UNION;
+            nameSpan = store.getUnionDef(node).nameSpan;
+        }
+        case AstNodeKind::ENUM_DEF: {
+            kind = SymbolKind::ENUM;
+            nameSpan = store.getEnumDef(node).nameSpan;
+        }
+        case AstNodeKind::ENUM_ITEM: {
+            kind = SymbolKind::ENUM_ITEM;
+            nameSpan = store.getEnumItem(node).nameSpan;
+        }
+        case AstNodeKind::ALIAS_DEF: {
+            kind = SymbolKind::ALIAS;
+            nameSpan = store.getAliasDef(node).nameSpan;
+        }
+        case AstNodeKind::GENERIC_TYPE_DEF: {
+            kind = SymbolKind::GENERIC_TYPE;
+            nameSpan = store.getGenericTypeDef(node).nameSpan;
+        }
+        case AstNodeKind::GLOBAL_VAR_DEF: {
+            kind = SymbolKind::GLOBAL;
+            nameSpan = store.getGlobalVarDef(node).nameSpan;
+        }
+        case AstNodeKind::EXT_DECL: {
+            kind = SymbolKind::EXTERNAL;
+            nameSpan = store.getExtDecl(node).nameSpan;
+        }
+        case AstNodeKind::FIELD: {
+            kind = SymbolKind::FIELD;
+            nameSpan = store.getField(node).nameSpan;
+        }
+        case AstNodeKind::DECL_STMT: {
+            const DeclStmtNode& decl = store.getDeclStmt(node);
+            kind = decl.isFctParam ? SymbolKind::PARAMETER : SymbolKind::VARIABLE;
+            nameSpan = decl.nameSpan;
+        }
+        default: {
+            return false;
+        }
+    }
+    return true;
 }
 
 // The node of a field or enum item of a declaration

@@ -9,7 +9,8 @@ never a crash. There are four targets:
   diagnostic), a hang, a sanitizer report, an internal compiler error, or an unexpected exit code.
 - ``check``: ``spice build <file> --dump-symtab --abort-after-dump``, which runs the semantic analysis, too. The analysis goes
   on behind an error, so it has to cope with the incomplete results of the failed parts. Findings: like for ``parse``.
-- ``lsp``: ``spice lsp``, one session per mutant: the mutant is opened, saved again, cut in half, restored and formatted. The
+- ``lsp``: ``spice lsp``, one session per mutant: the mutant is opened, saved again, cut in half, restored, formatted and
+  navigated (document symbols, definition, hover). The
   server analyzes again after each step in the same process. Findings: like for ``parse``, plus ``lsp-diagnostics-changed``
   (other diagnostics for the same text) and ``lsp-protocol`` (a missing answer).
 
@@ -417,6 +418,20 @@ def lsp_messages(output: bytes) -> list[dict]:
     return messages
 
 
+def lsp_navigation(uri: str, text: str, label: str, count: int = 8) -> list[dict]:
+    """Outline, definition and hover requests, at names that are spread over the text"""
+    document = {"uri": uri}
+    requests = [{"method": "textDocument/documentSymbol", "id": f"{label}-symbols", "params": {"textDocument": document}}]
+    names = list(re.finditer(r"[A-Za-z_]\w*", text))
+    for index, match in enumerate(names[::max(1, len(names) // count)][:count]):
+        line = text.count("\n", 0, match.start())
+        position = {"line": line, "character": match.start() - (text.rfind("\n", 0, match.start()) + 1)}
+        for method in ("definition", "hover"):
+            requests.append({"method": f"textDocument/{method}", "id": f"{label}-{method}-{index}",
+                             "params": {"textDocument": document, "position": position}})
+    return requests
+
+
 def lsp_session(uri: str, text: str) -> list[list[dict]]:
     """The steps of a session: the client messages of each step, that a sync request ends"""
     def change(new_text: str) -> list[dict]:
@@ -429,8 +444,10 @@ def lsp_session(uri: str, text: str) -> list[list[dict]]:
         [{"method": "textDocument/didOpen", "params": {"textDocument": document}}],
         [{"method": "textDocument/didSave", "params": {"textDocument": {"uri": uri}}}],
         change(text[:len(text) // 2]),
-        change(text),
-        [{"method": "textDocument/formatting", "id": "format", "params": {"textDocument": {"uri": uri}}}],
+        # The names of the previous analysis may be gone or at other places
+        change("\n" + text)[:1] + lsp_navigation(uri, "\n" + text, "stale") + change(text),
+        [{"method": "textDocument/formatting", "id": "format", "params": {"textDocument": {"uri": uri}}}] +
+        lsp_navigation(uri, text, "fresh"),
     ]
 
 

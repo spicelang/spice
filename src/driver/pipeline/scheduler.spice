@@ -92,7 +92,7 @@ f<bool> isStageTimed(const ResolvedOptions& options, FrontEndStage stage) {
  * Reads what an analysis loaded, before it is gone
  */
 public type IAnalysisObserver interface {
-    public p analyzed(ModuleLoader* loader);
+    public p analyzed(ModuleLoader* loader, bool loaded); // `loaded`: the whole program was loaded, so it was checked
 }
 
 public type Scheduler struct : IFrontEndObserver {
@@ -218,7 +218,8 @@ public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagno
     IFrontEndObserver* observer = this;
     loader.observer = observer;
 
-    bool ok = loader.load(options.mainSourceFile) && pipelineHooks.runMiddleEnd(loader.root);
+    const bool loaded = loader.load(options.mainSourceFile);
+    bool ok = loaded && pipelineHooks.runMiddleEnd(loader.root);
     ok = ok && !this.context.engine.mustStop() && !this.context.engine.hasSemanticErrors();
     if ok {
         this.collectWarnings(loader, diagnostics);
@@ -229,7 +230,7 @@ public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagno
         modulePaths.pushBack(loader.graph.get(makeModuleId(cast<unsigned int>(i))).path);
     }
     if analysisObserver != nil<IAnalysisObserver*> {
-        analysisObserver.analyzed(&loader);
+        analysisObserver.analyzed(&loader, loaded);
     }
 }
 

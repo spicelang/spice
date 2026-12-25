@@ -1,0 +1,207 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"lib\" as geo;\n\nf<int> main() {\n    geo::Point point = geo::Point{1};\n    // Returns the x coordinate\n    int x = point.getX();\n    x += cast<int>(geo::Color::GREEN);\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentSymbol",
+    "id": 2,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/definition",
+    "id": 3,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 9
+      }
+    }
+  },
+  {
+    "method": "textDocument/definition",
+    "id": 4,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 5,
+        "character": 18
+      }
+    }
+  },
+  {
+    "method": "textDocument/definition",
+    "id": 5,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 6,
+        "character": 31
+      }
+    }
+  },
+  {
+    "method": "textDocument/definition",
+    "id": 6,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 6,
+        "character": 19
+      }
+    }
+  },
+  {
+    "method": "textDocument/hover",
+    "id": 7,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 28
+      }
+    }
+  },
+  {
+    "method": "textDocument/hover",
+    "id": 8,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 6,
+        "character": 4
+      }
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/shapes.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public type Shape interface {\n    public f<int> area();\n}\n\npublic type Box struct {\n    int side\n}\n\npublic type Value union {\n    int number\n    double real\n}\n\np Box.ctor() {\n    this.side = ;\n}\n\npublic f<bool> operator==(const Box& a, const Box& b) {\n    return a.side == b.side;\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentSymbol",
+    "id": 10,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/shapes.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "\nimport \"lib\" as geo;\n\nf<int> main() {\n    geo::Point point = geo::Point{1};\n    // Returns the x coordinate\n    int x = point.getX();\n    x += cast<int>(geo::Color::GREEN);\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/definition",
+    "id": 11,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 5,
+        "character": 18
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentSymbol",
+    "id": 12,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\" as geo;import \"main\" as again;\n\nf<int> main() {\n    geo::Point point = geo::Point{1};\n    // Returns the x coordinate\n    int x = point.getX();\n    x += cast<int>(geo::Color::GREEN);\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/didSave",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      }
+    }
+  },
+  {
+    "method": "textDocument/definition",
+    "id": 13,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 5,
+        "character": 18
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 14
+  },
+  {
+    "method": "exit"
+  }
+]

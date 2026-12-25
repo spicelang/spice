@@ -1,0 +1,158 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic-engine";
+import "@/diag/diagnostic";
+import "@/source/source-file";
+import "@/driver/lsp/json-util";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/symbol-index";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// An entry of the outline
+type OutlineSymbol struct {
+    String name
+    unsigned int kind // SymbolKind of the protocol
+    Span nameSpan
+    Span fullSpan
+}
+
+// The SymbolKind of the protocol
+f<unsigned int> getProtocolKind(SymbolKind kind, const String& name) {
+    switch kind {
+        case SymbolKind::METHOD, SymbolKind::SIGNATURE: { return name.endsWith(".ctor") ? 9u : 6u; }
+        case SymbolKind::STRUCT, SymbolKind::UNION: { return 23u; }
+        case SymbolKind::INTERFACE: { return 11u; }
+        case SymbolKind::ENUM: { return 10u; }
+        case SymbolKind::ENUM_ITEM: { return 22u; }
+        case SymbolKind::ALIAS: { return 5u; }
+        case SymbolKind::GENERIC_TYPE: { return 26u; }
+        case SymbolKind::GLOBAL: { return 13u; }
+        case SymbolKind::FIELD: { return 8u; }
+        default: { return 12u; } // Function
+    }
+}
+
+// The name as the outline shows it: a method with its struct, an operator with the keyword
+f<String> getOutlineName(const String& text, const AstStore& store, NodeId node, const Span& nameSpan) {
+    unsigned long start = cast<unsigned long>(nameSpan.start);
+    const AstNodeKind nodeKind = store.getKind(node);
+    if nodeKind == AstNodeKind::FCT_DEF || nodeKind == AstNodeKind::PROC_DEF {
+        const NodeId fctName = nodeKind == AstNodeKind::FCT_DEF ? store.getFctDef(node).name : store.getProcDef(node).name;
+        const Span structNameSpan = store.getFctName(fctName).structNameSpan;
+        if structNameSpan.isValid() {
+            start = cast<unsigned long>(structNameSpan.start);
+        } else {
+            unsigned long end = start;
+            while end > 0ul && text[end - 1ul] == ' ' {
+                end--;
+            }
+            if end >= 8ul && text.getSubstring(end - 8ul, 8l) == String("operator") {
+                start = end - 8ul;
+            }
+        }
+    }
+    return text.getSubstring(start, cast<long>(cast<unsigned long>(nameSpan.stop) - start));
+}
+
+f<String> formatSymbolRange(const LineIndex& lines, const String& text, const Span& span, bool utf8) {
+    const LspPosition start = lines.getPosition(text, cast<unsigned long>(span.start), utf8);
+    const LspPosition end = lines.getPosition(text, cast<unsigned long>(span.stop), utf8);
+    result = String("{\"start\":{\"line\":");
+    result += toString(start.line);
+    result += ",\"character\":";
+    result += toString(start.character);
+    result += "},\"end\":{\"line\":";
+    result += toString(end.line);
+    result += ",\"character\":";
+    result += toString(end.character);
+    result += "}}";
+}
+
+/**
+ * The outline of a document. It only needs the syntax, so it is up to date with unsaved changes
+ *
+ * @param path Path of the document
+ * @param text Text of the document
+ * @param utf8 Whether the columns count bytes, otherwise UTF-16 code units
+ * @return The `DocumentSymbol` array as JSON: the declarations of the file, with fields, enum items and signatures below their type
+ */
+public f<String> formatDocumentSymbols(const String& path, const String& text, bool utf8) {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(path, text);
+    DiagnosticEngine engine;
+    IDiagnosticSink* sink = &engine;
+    TokenStream stream = lex(sourceManager, file, *sink);
+    Interner interner;
+    AstStore store;
+    Vector<Symbol> brokenNames;
+    bool hasBrokenImport;
+    bool hasErrors;
+    const NodeId root = parseRecovering(sourceManager, stream, interner, store, *sink, false, brokenNames, hasBrokenImport, hasErrors);
+    result = String("[");
+    if !isNodeId(root) {
+        result += "]";
+        return result;
+    }
+
+    // The ids of the nodes are in pre-order, so a type comes in front of its members
+    Vector<OutlineSymbol> symbols;
+    for unsigned int i = 0u; i < store.getNodeCount(); i++ {
+        const NodeId node = makeNodeId(i);
+        SymbolKind kind;
+        Span nameSpan;
+        if !getDeclaredName(store, node, kind, nameSpan) || !nameSpan.isValid() {
+            continue;
+        }
+        if kind == SymbolKind::VARIABLE || kind == SymbolKind::PARAMETER {
+            continue;
+        }
+        OutlineSymbol symbol;
+        symbol.name = getOutlineName(text, store, node, nameSpan);
+        symbol.kind = getProtocolKind(kind, symbol.name);
+        symbol.nameSpan = nameSpan;
+        symbol.fullSpan = getHeader(store, node).span;
+        symbols.pushBack(symbol);
+    }
+
+    const LineIndex lines = LineIndex(text);
+    Vector<unsigned int> openEnds; // Ends of the symbols, whose children may still follow
+    bool first = true;
+    foreach const OutlineSymbol& symbol : symbols {
+        while !openEnds.isEmpty() && symbol.fullSpan.start >= openEnds.back() {
+            openEnds.popBack();
+            result += "]}";
+            first = false;
+        }
+        result += first ? "{\"name\":" : ",{\"name\":";
+        result += quoteJson(symbol.name);
+        result += ",\"kind\":";
+        result += toString(symbol.kind);
+        result += ",\"range\":";
+        result += formatSymbolRange(lines, text, symbol.fullSpan, utf8);
+        result += ",\"selectionRange\":";
+        result += formatSymbolRange(lines, text, symbol.nameSpan, utf8);
+        result += ",\"children\":[";
+        openEnds.pushBack(symbol.fullSpan.stop);
+        first = true;
+    }
+    while !openEnds.isEmpty() {
+        openEnds.popBack();
+        result += "]}";
+    }
+    result += "]";
+}
