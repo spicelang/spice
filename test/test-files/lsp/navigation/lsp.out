@@ -490,12 +490,12 @@
           },
           "end": {
             "line": 0,
-            "character": 37
+            "character": 43
           }
         },
         "severity": 1,
         "source": "spice",
-        "message": "Imported source file not existing: The source file 'missing.spice' was not found\n\nThe following paths were checked with descending priority:\n- ${ROOT}/missing_linux_x86_64.spice\n- ${ROOT}/missing_linux.spice\n- ${ROOT}/missing_x86_64.spice\n- ${ROOT}/missing.spice"
+        "message": "Import of the own file: The source file '${ROOT}/main.spice' imports itself"
       }
     ]
   }

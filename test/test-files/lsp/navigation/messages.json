@@ -171,7 +171,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as geo;import \"missing\";\n\nf<int> main() {\n    geo::Point point = geo::Point{1};\n    // Returns the x coordinate\n    int x = point.getX();\n    x += cast<int>(geo::Color::GREEN);\n}\n"
+          "text": "import \"lib\" as geo;import \"main\" as again;\n\nf<int> main() {\n    geo::Point point = geo::Point{1};\n    // Returns the x coordinate\n    int x = point.getX();\n    x += cast<int>(geo::Color::GREEN);\n}\n"
         }
       ]
     }
