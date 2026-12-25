@@ -858,3 +858,14 @@ public p FnCheckContext.fatalError(SemanticErrorType errorType, NodeId node, con
 public p FnCheckContext.addWarning(CompilerWarningType warningType, NodeId node, const String& message) {
     this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(warningType), this.getSpan(node), message));
 }
+
+/**
+ * @return The declaration of the variable of the name, of this body or of one around it, `noNodeId()` if it has none
+ */
+public f<NodeId> FnCheckContext.getDeclNodeOf(Symbol name) {
+    LocalId local;
+    if this.lookupLocal(name, local) {
+        return this.getLocal(local).declNode;
+    }
+    return this.parent == nil<FnCheckContext*> ? noNodeId() : this.parent.getDeclNodeOf(name);
+}

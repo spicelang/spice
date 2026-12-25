@@ -101,7 +101,6 @@ public type AstStore struct {
     IdVec<FunctionDataTypeNode> functionDataTypeNodes
 }
 
-#[testOnly]
 public const f<unsigned int> AstStore.getNodeCount() {
     return cast<unsigned int>(this.nodes.size());
 }

@@ -72,6 +72,7 @@ public f<String> analyzeDocument(const String& documentPath, bool utf8, IFileSys
         if containsPath(projectAnalysis.files, documentPath) {
             analysis.diagnostics = projectAnalysis.diagnostics;
             analysis.files = projectAnalysis.files;
+            analysis.symbols = projectAnalysis.symbols;
             analysis.hasErrors = projectAnalysis.hasErrors;
             return project.rootPath;
         }

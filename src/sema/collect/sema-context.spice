@@ -4,15 +4,21 @@
 import "std/data/vector";
 
 // Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
 import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/manifestation-hooks";
 import "@/sema/model/resolved";
 import "@/sema/model/special-functions";
+import "@/sema/model/use-recorder";
 import "@/sema/names/name-tables";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
 
 /**
  * What the module attributes ask of the linker: the flags, in the order, and the additional source files that are compiled and linked in. The
@@ -80,6 +86,7 @@ public type SemaContext struct {
     public IManifestationHooks* manifestations // Told about the new manifestations of structs, nil if nobody listens
     public IGlobalEvaluation* globals // Asked for the value of a global variable with a computed initializer, nil if nobody evaluates them
     public IAggregatePreparation* aggregates // Asked to check the field defaults of a struct early, nil if nobody can
+    public UseRecorder* uses // Told about the names that are resolved, nil outside of the language server
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 
@@ -87,6 +94,7 @@ public type SemaContext struct {
 public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
 
 public p SemaContext.ctor() {
+    this.uses = nil<UseRecorder*>;
     this.nextCustomTypeId = FIRST_CUSTOM_TYPE_ID;
     this.manifestations = nil<IManifestationHooks*>;
     this.globals = nil<IGlobalEvaluation*>;
@@ -98,4 +106,45 @@ public p SemaContext.ctor() {
  */
 public f<unsigned long> SemaContext.getNextCustomTypeId() {
     return this.nextCustomTypeId++;
+}
+
+/**
+ * Note that a name stands for a declaration, or for a field or enum item of it
+ */
+#[core.compiler.cold]
+public p SemaContext.recordUse(const Span& span, DeclId decl, Symbol member = noSymbol()) {
+    if this.uses == nil<UseRecorder*> || !isDeclId(decl) {
+        return;
+    }
+    const DeclHeader header = this.decls.get(decl);
+    this.uses.record(span, header.module, header.node, member);
+}
+
+/**
+ * Note that a name stands for a local variable or parameter, which is no declaration
+ */
+#[core.compiler.cold]
+public p SemaContext.recordLocalUse(const Span& span, ModuleId module, NodeId declNode) {
+    if this.uses != nil<UseRecorder*> {
+        this.uses.record(span, module, declNode);
+    }
+}
+
+/**
+ * Note that a name stands for a field of a struct or union
+ */
+#[core.compiler.cold]
+public p SemaContext.recordFieldUse(const Span& span, TypeId ownerType, Symbol name) {
+    if this.uses == nil<UseRecorder*> {
+        return;
+    }
+    StructInstanceId structId;
+    if this.instances.findStruct(ownerType, structId) {
+        this.recordUse(span, this.instances.structs.get(structId).decl, name);
+        return;
+    }
+    UnionInstanceId unionId;
+    if this.instances.findUnion(ownerType, unionId) {
+        this.recordUse(span, this.instances.unions.get(unionId).decl, name);
+    }
 }

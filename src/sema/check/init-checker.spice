@@ -112,6 +112,7 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
         failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(structName)) + "'");
         return false;
     }
+    this.sema.recordUse(this.ctx.ast.getStructInstantiation(id).nameSpan, entry.decl);
     QualType aliasedType;
     if entry.kind == DeclKind::ALIAS { // The aliased type brings the struct and its template types
         this.sema.analysis.markDeclUsed(entry.decl);

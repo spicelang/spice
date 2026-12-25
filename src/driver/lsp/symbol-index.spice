@@ -1,0 +1,385 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/driver/lsp/declaration-text";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/analysis";
+import "@/driver/pipeline/scheduler";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/sema/model/use-recorder";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-stmt";
+
+public type SymbolKind enum {
+    FUNCTION,
+    PROCEDURE,
+    METHOD,
+    SIGNATURE,
+    STRUCT,
+    INTERFACE,
+    UNION,
+    ENUM,
+    ENUM_ITEM,
+    ALIAS,
+    GENERIC_TYPE,
+    GLOBAL,
+    EXTERNAL,
+    FIELD,
+    VARIABLE,
+    PARAMETER,
+    MODULE
+}
+
+public type SymbolRange struct {
+    public LspPosition start
+    public LspPosition end
+}
+
+public type SymbolDefinition struct {
+    public String name
+    public SymbolKind kind
+    public unsigned int file // Index into the paths
+    public SymbolRange nameRange // Empty for a module, which stands for the start of its file
+    public SymbolRange fullRange // The whole declaration
+    public String signature // The head of the declaration as it is written
+    public String doc // The comment in front of the declaration, without the comment markers
+}
+
+/**
+ * A name in a file and the definition that it stands for
+ */
+public type SymbolUse struct {
+    public unsigned int file // Index into the paths
+    public SymbolRange range
+    public unsigned long definition // Index into the definitions
+}
+
+/**
+ * The names of an analysis. It holds its own data only
+ */
+public type SymbolIndex struct {
+    public Vector<String> paths // Canonical paths of the files with names
+    public Vector<SymbolDefinition> definitions
+    public Vector<SymbolUse> uses
+}
+
+public p SymbolIndex.ctor() {}
+
+f<bool> containsPosition(const SymbolRange& range, const LspPosition& position) {
+    const bool behindStart = position.line > range.start.line || (position.line == range.start.line && position.character >= range.start.character);
+    // The end of a name belongs to it, so that the cursor behind the name finds it
+    const bool beforeEnd = position.line < range.end.line || (position.line == range.end.line && position.character <= range.end.character);
+    return behindStart && beforeEnd;
+}
+
+/**
+ * @param path Canonical path of a file
+ * @param position A position in it
+ * @return The index of the definition of the name at the position, -1 if there is no name that the index knows
+ */
+public f<long> SymbolIndex.findDefinition(const String& path, const LspPosition& position) {
+    unsigned int file = 0u;
+    while file < this.paths.getSize() && this.paths.get(file) != path {
+        file++;
+    }
+    foreach const SymbolUse& use : this.uses {
+        if use.file == file && containsPosition(use.range, position) {
+            return cast<long>(use.definition);
+        }
+    }
+    for unsigned long i = 0ul; i < this.definitions.getSize(); i++ {
+        const SymbolDefinition& definition = this.definitions.get(i);
+        if definition.kind != SymbolKind::MODULE && definition.file == file && containsPosition(definition.nameRange, position) {
+            return cast<long>(i);
+        }
+    }
+    return -1l;
+}
+
+// A file that the index has names of. Its text is the one of the source manager
+type IndexedFile struct {
+    unsigned int index // Into the paths of the index
+    const String* text
+    LineIndex lines
+}
+
+p IndexedFile.ctor(unsigned int index, const String* text) {
+    this.index = index;
+    this.text = text;
+    this.lines = LineIndex(*text);
+}
+
+/**
+ * Builds the index from the loaded modules: the definitions from their syntax trees, the uses from what the resolution of the names recorded
+ */
+public type SymbolIndexBuilder struct : IAnalysisObserver {
+    SymbolIndex* index
+    const SourceManager* sourceManager
+    const Interner* interner
+    const UseRecorder* recorder
+    bool utf8
+    UnorderedMap<unsigned long, unsigned long> definitionsByNode // Keyed by module and node
+    UnorderedMap<unsigned int, IndexedFile> files // Keyed by file id
+    UnorderedMap<unsigned int, unsigned int> modulesByFile
+    ModuleLoader* loader
+}
+
+public p SymbolIndexBuilder.ctor(SymbolIndex* index, const SourceManager* sourceManager, const Interner* interner, const UseRecorder* recorder, bool utf8) {
+    this.index = index;
+    this.sourceManager = sourceManager;
+    this.interner = interner;
+    this.recorder = recorder;
+    this.utf8 = utf8;
+    this.loader = nil<ModuleLoader*>;
+}
+
+f<unsigned long> getDefinitionKey(unsigned int module, NodeId node) {
+    return (cast<unsigned long>(module) << 32ul) | cast<unsigned long>(node.index);
+}
+
+public p SymbolIndexBuilder.analyzed(ModuleLoader* loader) {
+    this.loader = loader;
+    const unsigned long moduleCount = loader.graph.size();
+    for unsigned int m = 0u; m < cast<unsigned int>(moduleCount); m++ {
+        this.addDefinitions(m);
+    }
+    foreach const NameUse& use : this.recorder.uses {
+        this.addUse(use);
+    }
+    for unsigned int m = 0u; m < cast<unsigned int>(moduleCount); m++ {
+        this.addImportUses(m);
+    }
+}
+
+f<IndexedFile&> SymbolIndexBuilder.getFile(FileId file) {
+    if !this.files.contains(file.index) {
+        const SourceFile& source = this.sourceManager.getFile(file);
+        const unsigned int index = cast<unsigned int>(this.index.paths.getSize());
+        this.index.paths.pushBack(getCanonicalPath(source.path));
+        this.files.upsert(file.index, IndexedFile(index, &source.text));
+    }
+    return this.files.get(file.index);
+}
+
+f<SymbolRange> SymbolIndexBuilder.getRange(const Span& span) {
+    const IndexedFile& file = this.getFile(span.file);
+    result = SymbolRange();
+    result.start = file.lines.getPosition(*file.text, cast<unsigned long>(span.start), this.utf8);
+    result.end = file.lines.getPosition(*file.text, cast<unsigned long>(span.stop), this.utf8);
+}
+
+p SymbolIndexBuilder.addDefinition(unsigned int module, NodeId node, SymbolKind kind, const Span& nameSpan) {
+    if !nameSpan.isValid() {
+        return;
+    }
+    ModuleSyntax& syntax = this.loader.syntax.get(module);
+    const Span fullSpan = getHeader(syntax.store, node).span;
+    const IndexedFile& file = this.getFile(nameSpan.file);
+    SymbolDefinition definition;
+    definition.name = file.text.getSubstring(cast<unsigned long>(nameSpan.start), cast<long>(nameSpan.stop - nameSpan.start));
+    definition.kind = kind;
+    definition.file = file.index;
+    definition.signature = getDeclarationSignature(*file.text, cast<unsigned long>(fullSpan.start), cast<unsigned long>(fullSpan.stop));
+    definition.doc = getDocComment(*file.text, cast<unsigned long>(fullSpan.start));
+    definition.nameRange = this.getRange(nameSpan);
+    definition.fullRange = this.getRange(fullSpan);
+    this.definitionsByNode.upsert(getDefinitionKey(module, node), this.index.definitions.getSize());
+    this.index.definitions.pushBack(definition);
+}
+
+// All nodes of the tree that declare a name, in the order of the nodes
+p SymbolIndexBuilder.addDefinitions(unsigned int module) {
+    ModuleSyntax& syntax = this.loader.syntax.get(module);
+    if !isNodeId(syntax.entry) {
+        return;
+    }
+    const AstStore& store = syntax.store;
+    this.modulesByFile.upsert(syntax.file.index, module);
+    // A module stands for the start of its file
+    SymbolDefinition moduleDefinition;
+    moduleDefinition.name = this.loader.graph.get(makeModuleId(module)).name;
+    moduleDefinition.kind = SymbolKind::MODULE;
+    moduleDefinition.file = this.getFile(syntax.file).index;
+    this.definitionsByNode.upsert(getDefinitionKey(module, syntax.entry), this.index.definitions.getSize());
+    this.index.definitions.pushBack(moduleDefinition);
+
+    for unsigned int i = 0u; i < store.getNodeCount(); i++ {
+        const NodeId node = makeNodeId(i);
+        switch store.getKind(node) {
+            case AstNodeKind::MAIN_FCT_DEF: { this.addDefinition(module, node, SymbolKind::FUNCTION, store.getMainFctDef(node).nameSpan); }
+            case AstNodeKind::FCT_DEF: {
+                const FctDefNode& def = store.getFctDef(node);
+                this.addDefinition(module, node, def.isMethod ? SymbolKind::METHOD : SymbolKind::FUNCTION, store.getFctName(def.name).nameSpan);
+            }
+            case AstNodeKind::PROC_DEF: {
+                const ProcDefNode& def = store.getProcDef(node);
+                this.addDefinition(module, node, def.isMethod ? SymbolKind::METHOD : SymbolKind::PROCEDURE, store.getFctName(def.name).nameSpan);
+            }
+            case AstNodeKind::SIGNATURE: { this.addDefinition(module, node, SymbolKind::SIGNATURE, store.getSignature(node).nameSpan); }
+            case AstNodeKind::STRUCT_DEF: { this.addDefinition(module, node, SymbolKind::STRUCT, store.getStructDef(node).nameSpan); }
+            case AstNodeKind::INTERFACE_DEF: { this.addDefinition(module, node, SymbolKind::INTERFACE, store.getInterfaceDef(node).nameSpan); }
+            case AstNodeKind::UNION_DEF: { this.addDefinition(module, node, SymbolKind::UNION, store.getUnionDef(node).nameSpan); }
+            case AstNodeKind::ENUM_DEF: { this.addDefinition(module, node, SymbolKind::ENUM, store.getEnumDef(node).nameSpan); }
+            case AstNodeKind::ENUM_ITEM: { this.addDefinition(module, node, SymbolKind::ENUM_ITEM, store.getEnumItem(node).nameSpan); }
+            case AstNodeKind::ALIAS_DEF: { this.addDefinition(module, node, SymbolKind::ALIAS, store.getAliasDef(node).nameSpan); }
+            case AstNodeKind::GENERIC_TYPE_DEF: { this.addDefinition(module, node, SymbolKind::GENERIC_TYPE, store.getGenericTypeDef(node).nameSpan); }
+            case AstNodeKind::GLOBAL_VAR_DEF: { this.addDefinition(module, node, SymbolKind::GLOBAL, store.getGlobalVarDef(node).nameSpan); }
+            case AstNodeKind::EXT_DECL: { this.addDefinition(module, node, SymbolKind::EXTERNAL, store.getExtDecl(node).nameSpan); }
+            case AstNodeKind::FIELD: { this.addDefinition(module, node, SymbolKind::FIELD, store.getField(node).nameSpan); }
+            case AstNodeKind::DECL_STMT: {
+                const DeclStmtNode& decl = store.getDeclStmt(node);
+                this.addDefinition(module, node, decl.isFctParam ? SymbolKind::PARAMETER : SymbolKind::VARIABLE, decl.nameSpan);
+            }
+            default: {}
+        }
+    }
+}
+
+// The node of a field or enum item of a declaration
+f<NodeId> findMember(const AstStore& store, const Interner& interner, NodeId owner, Symbol member) {
+    switch store.getKind(owner) {
+        case AstNodeKind::STRUCT_DEF: {
+            const ChildRange fields = store.getStructDef(owner).fields;
+            for unsigned int i = 0u; i < fields.count; i++ {
+                const NodeId field = store.getChild(fields, i);
+                if store.getField(field).fieldName == member {
+                    return field;
+                }
+            }
+        }
+        case AstNodeKind::UNION_DEF: {
+            const ChildRange fields = store.getUnionDef(owner).fields;
+            for unsigned int i = 0u; i < fields.count; i++ {
+                const NodeId field = store.getChild(fields, i);
+                if store.getField(field).fieldName == member {
+                    return field;
+                }
+            }
+        }
+        case AstNodeKind::ENUM_DEF: {
+            const ChildRange items = store.getEnumItemLst(store.getEnumDef(owner).itemLst).items;
+            for unsigned int i = 0u; i < items.count; i++ {
+                const NodeId item = store.getChild(items, i);
+                if store.getEnumItem(item).itemName == member {
+                    return item;
+                }
+            }
+        }
+        default: {}
+    }
+    return noNodeId();
+}
+
+p SymbolIndexBuilder.addUseOf(const Span& span, unsigned long key) {
+    if !this.definitionsByNode.contains(key) {
+        return;
+    }
+    const unsigned long definition = this.definitionsByNode.get(key);
+    SymbolUse use;
+    use.file = this.getFile(span.file).index;
+    use.range = this.getRange(span);
+    use.definition = definition;
+    this.index.uses.pushBack(use);
+}
+
+// The span of the name in front of `::`, that ends at the start of the span. Invalid if there is none
+f<Span> findQualifier(const String& text, const Span& span) {
+    unsigned long end = cast<unsigned long>(span.start);
+    while end > 0ul && text[end - 1ul] == ' ' {
+        end--;
+    }
+    if end < 2ul || text[end - 1ul] != ':' || text[end - 2ul] != ':' {
+        return Span();
+    }
+    end -= 2ul;
+    while end > 0ul && text[end - 1ul] == ' ' {
+        end--;
+    }
+    unsigned long start = end;
+    while start > 0ul && isNameChar(text[start - 1ul]) {
+        start--;
+    }
+    return start < end ? Span(span.file, cast<unsigned int>(start), cast<unsigned int>(end)) : Span();
+}
+
+f<bool> isNameChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+// The names in front of `::` of a use: the enum of an item, then the aliases of imports. They have no uses of their own
+p SymbolIndexBuilder.addQualifierUses(const NameUse& use) {
+    const IndexedFile& file = this.getFile(use.span.file);
+    Span qualifier = findQualifier(*file.text, use.span);
+    if !qualifier.isValid() {
+        return;
+    }
+    // The file of the use is the one of its module, which need not be the module of the declaration
+    if !this.modulesByFile.contains(use.span.file.index) {
+        return;
+    }
+    const unsigned int module = this.modulesByFile.get(use.span.file.index);
+    bool isEnumQualifier = use.member != noSymbol() && this.loader.syntax.get(use.module.index).store.getKind(use.declNode) == AstNodeKind::ENUM_DEF;
+    while qualifier.isValid() {
+        if isEnumQualifier {
+            this.addUseOf(qualifier, getDefinitionKey(use.module.index, use.declNode));
+            isEnumQualifier = false;
+        } else {
+            const String importName = file.text.getSubstring(cast<unsigned long>(qualifier.start), cast<long>(qualifier.stop - qualifier.start));
+            const Module& importer = this.loader.graph.get(makeModuleId(module));
+            if !importer.dependencies.contains(importName) {
+                return;
+            }
+            const ModuleId target = importer.dependencies.get(importName);
+            this.addUseOf(qualifier, getDefinitionKey(target.index, this.loader.syntax.get(target.index).entry));
+        }
+        qualifier = findQualifier(*file.text, qualifier);
+    }
+}
+
+p SymbolIndexBuilder.addUse(const NameUse& use) {
+    this.addQualifierUses(use);
+    NodeId node = use.declNode;
+    if use.member != noSymbol() {
+        const ModuleSyntax& syntax = this.loader.syntax.get(use.module.index);
+        node = findMember(syntax.store, *this.interner, node, use.member);
+    }
+    if isNodeId(node) {
+        this.addUseOf(use.span, getDefinitionKey(use.module.index, node));
+    }
+}
+
+// The name of an import stands for the imported file
+p SymbolIndexBuilder.addImportUses(unsigned int module) {
+    const ModuleSyntax& syntax = this.loader.syntax.get(module);
+    if !isNodeId(syntax.entry) {
+        return;
+    }
+    const EntryNode& entry = syntax.store.getEntry(syntax.entry);
+    for unsigned int i = 0u; i < entry.importDefs.count; i++ {
+        const ImportDefNode& importDef = syntax.store.getImportDef(syntax.store.getChild(entry.importDefs, i));
+        const String name = String(this.interner.get(importDef.importName));
+        const Module& importer = this.loader.graph.get(makeModuleId(module));
+        if !importer.dependencies.contains(name) {
+            continue;
+        }
+        const ModuleId target = importer.dependencies.get(name);
+        const NodeId targetEntry = this.loader.syntax.get(target.index).entry;
+        if isNodeId(targetEntry) {
+            this.addUseOf(importDef.nameSpan, getDefinitionKey(target.index, targetEntry));
+        }
+    }
+}

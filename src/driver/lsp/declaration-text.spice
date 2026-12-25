@@ -1,0 +1,130 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// What a symbol shows of its declaration. It is read from the source text, so that it looks as the author wrote it
+
+// The offset of the first character of the line of the offset
+f<unsigned long> getLineStart(const String& text, unsigned long offset) {
+    result = offset;
+    while result > 0ul && text[result - 1ul] != '\n' {
+        result--;
+    }
+}
+
+f<String> trimLine(const String& text, unsigned long start, unsigned long end) {
+    unsigned long first = start;
+    unsigned long last = end;
+    while first < last && (text[first] == ' ' || text[first] == '\t' || text[first] == '\r' || text[first] == '\n') {
+        first++;
+    }
+    while last > first && (text[last - 1ul] == ' ' || text[last - 1ul] == '\t' || text[last - 1ul] == '\r' || text[last - 1ul] == '\n') {
+        last--;
+    }
+    return text.getSubstring(first, cast<long>(last - first));
+}
+
+/**
+ * @param text Text of the file
+ * @param start Offset of the declaration
+ * @param stop Offset behind it
+ * @return The head of the declaration: without its attributes, its body and the trailing semicolon
+ */
+public f<String> getDeclarationSignature(const String& text, unsigned long start, unsigned long stop) {
+    unsigned long begin = start;
+    // Attributes stand in front of the declaration
+    while begin + 1ul < stop && text[begin] == '#' && text[begin + 1ul] == '[' {
+        unsigned int depth = 0u;
+        begin++; // Behind the '#'
+        while begin < stop {
+            const char c = text[begin];
+            begin++;
+            if c == '[' {
+                depth++;
+            } else if c == ']' {
+                depth--;
+                if depth == 0u {
+                    break;
+                }
+            }
+        }
+        while begin < stop && (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r' || text[begin] == '\n') {
+            begin++;
+        }
+    }
+    // It ends in front of the body, the semicolon or the end of the line, which all can be part of parentheses
+    unsigned long end = begin;
+    unsigned int parens = 0u;
+    while end < stop {
+        const char c = text[end];
+        if c == '(' {
+            parens++;
+        } else if c == ')' && parens > 0u {
+            parens--;
+        } else if parens == 0u && (c == '{' || c == ';' || c == '\n') {
+            break;
+        }
+        end++;
+    }
+    return trimLine(text, begin, end);
+}
+
+// A line of a comment without its markers
+f<String> stripCommentMarkers(const String& line) {
+    unsigned long start = 0ul;
+    unsigned long end = line.getLength();
+    if line.startsWith("//") || line.startsWith("/*") {
+        start = 2ul;
+    } else if line.startsWith("*") && !line.startsWith("*/") {
+        start = 1ul;
+    }
+    if end >= start + 2ul && line.endsWith("*/") {
+        end -= 2ul;
+    }
+    while start < end && (line[start] == '*' || line[start] == '/') {
+        start++;
+    }
+    return trimLine(line, start, end);
+}
+
+/**
+ * @param text Text of the file
+ * @param start Offset of the declaration
+ * @return The comment on the lines directly in front of the declaration, empty if there is none
+ */
+public f<String> getDocComment(const String& text, unsigned long start) {
+    Vector<String> lines; // From the last to the first
+    bool inBlock = false;
+    unsigned long lineStart = getLineStart(text, start);
+    while lineStart > 0ul {
+        const unsigned long previousStart = getLineStart(text, lineStart - 1ul);
+        const String line = trimLine(text, previousStart, lineStart - 1ul);
+        if inBlock {
+            inBlock = !line.startsWith("/*");
+        } else if line.startsWith("//") {
+            // A line comment
+        } else if line.endsWith("*/") {
+            inBlock = !line.startsWith("/*");
+        } else {
+            break;
+        }
+        lines.pushBack(stripCommentMarkers(line));
+        lineStart = previousStart;
+    }
+    result = String();
+    for unsigned long i = lines.getSize(); i > 0ul; i-- {
+        const String& line = lines.get(i - 1ul);
+        // The lines of the markers of a block are empty
+        if line.isEmpty() && result.isEmpty() {
+            continue;
+        }
+        if !result.isEmpty() {
+            result += '\n';
+        }
+        result += line;
+    }
+    while !result.isEmpty() && result[result.getLength() - 1ul] == '\n' {
+        result = result.getSubstring(0ul, cast<long>(result.getLength() - 1ul));
+    }
+}

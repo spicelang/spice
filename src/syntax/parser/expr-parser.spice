@@ -393,6 +393,7 @@ f<NodeId> ExprParser.parsePostfixUnaryExpr() {
             this.state.expect(TokenType::RBRACKET);
         } else if this.state.consumeIf(TokenType::DOT) {
             node.op = PostfixUnaryOp::OP_MEMBER_ACCESS;
+            node.nameSpan = this.state.tokenSpan();
             node.identifier = this.state.intern(this.state.getIdentifier(false));
             this.state.expect(TokenType::IDENTIFIER);
         } else if this.state.consumeIf(TokenType::PLUS_PLUS) {
@@ -416,6 +417,7 @@ f<NodeId> ExprParser.parseExprBasedFctCall(NodeId expr, unsigned int start) {
     if this.state.consumeIf(TokenType::DOT) {
         // Method call on the result of the expression
         node.receiverExpr = expr;
+        node.nameSpan = this.state.tokenSpan();
         const String methodName = this.state.getIdentifier(false);
         this.state.expect(TokenType::IDENTIFIER);
         const Symbol methodSymbol = this.state.intern(methodName);
@@ -448,11 +450,13 @@ f<NodeId> ExprParser.parseAtomicExpr() {
         this.state.expect(TokenType::RPAREN);
     } else if (cur == TokenType::IDENTIFIER || cur == TokenType::TYPE_IDENTIFIER) && !this.lookahead.isFctCallAhead() && !this.lookahead.isStructInstantiationAhead() {
         // Plain (scoped) variable or constant access
+        node.nameSpan = this.state.tokenSpan();
         const String firstFragment = this.state.getIdentifier(false);
         String fqIdentifier = firstFragment;
         node.nameFragments.pushBack(this.state.intern(firstFragment));
         this.state.advance();
         while this.state.consumeIf(TokenType::SCOPE_ACCESS) && !this.state.failed {
+            node.nameSpan = this.state.tokenSpan();
             const String fragment = this.state.getIdentifier(false);
             if !this.state.consumeIf(TokenType::TYPE_IDENTIFIER) {
                 this.state.expect(TokenType::IDENTIFIER);
@@ -564,9 +568,11 @@ f<NodeId> ExprParser.parseFctCall() {
 
     // Scope prefix: (IDENTIFIER SCOPE_ACCESS)*, then member prefix: (IDENTIFIER DOT)*
     String fqFunctionName;
-    this.state.parseNamePrefix(TokenType::SCOPE_ACCESS, "::", node.nameFragments, fqFunctionName);
-    this.state.parseNamePrefix(TokenType::DOT, ".", node.nameFragments, fqFunctionName);
+    this.state.parseNamePrefix(TokenType::SCOPE_ACCESS, "::", node.nameFragments, fqFunctionName, &node.fragmentSpans);
+    this.state.parseNamePrefix(TokenType::DOT, ".", node.nameFragments, fqFunctionName, &node.fragmentSpans);
     // Final name segment. It is not checked for reserved keywords
+    node.nameSpan = this.state.tokenSpan();
+    node.fragmentSpans.pushBack(node.nameSpan);
     const String fragment = this.state.currentText();
     node.nameFragments.pushBack(this.state.intern(fragment));
     fqFunctionName += fragment;
@@ -639,6 +645,7 @@ f<NodeId> ExprParser.parseStructInstantiation() {
     // Scope prefix: (IDENTIFIER SCOPE_ACCESS)*
     String fqStructName;
     this.state.parseNamePrefix(TokenType::SCOPE_ACCESS, "::", node.nameFragments, fqStructName);
+    node.nameSpan = this.state.tokenSpan();
     const String structName = this.state.currentText();
     node.nameFragments.pushBack(this.state.intern(structName));
     fqStructName += structName;

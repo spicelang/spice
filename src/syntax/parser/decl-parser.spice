@@ -216,6 +216,7 @@ f<NodeId> DeclParser.parseMainFctDef() {
     this.state.expect(TokenType::LESS);
     this.state.expect(TokenType::TYPE_INT);
     this.state.consumeGenericClose();
+    node.nameSpan = this.state.tokenSpan();
     this.state.expect(TokenType::MAIN);
     node.paramLst = this.stmts.parseParenthesizedParamLst();
     node.body = this.stmts.parseStmtLst();
@@ -297,6 +298,7 @@ f<NodeId> DeclParser.parseFctName() {
     node.header.id = this.state.store.reserveNode();
 
     if this.state.consumeIf(TokenType::OPERATOR) {
+        node.nameSpan = this.state.tokenSpan();
         const Symbol opName = this.state.intern(this.parseOverloadableOp());
         node.name = opName;
         node.fqName = opName;
@@ -305,11 +307,13 @@ f<NodeId> DeclParser.parseFctName() {
     } else {
         String structName;
         if this.state.currentTokenIs(TokenType::TYPE_IDENTIFIER) {
+            node.structNameSpan = this.state.tokenSpan();
             structName = this.state.getIdentifier(true);
             node.nameFragments.pushBack(this.state.intern(structName));
             this.state.expect(TokenType::TYPE_IDENTIFIER);
             this.state.expect(TokenType::DOT);
         }
+        node.nameSpan = this.state.tokenSpan();
         const String name = this.state.getIdentifier(false);
         node.nameFragments.pushBack(this.state.intern(name));
         this.state.expect(TokenType::IDENTIFIER);
@@ -393,6 +397,7 @@ f<NodeId> DeclParser.parseStructDef() {
         node.qualifierLst = this.types.parseQualifierLst();
     }
     this.state.expect(TokenType::TYPE);
+    node.nameSpan = this.state.tokenSpan();
     node.structName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.currentTokenIs(TokenType::LESS) {
@@ -437,6 +442,7 @@ f<NodeId> DeclParser.parseInterfaceDef() {
         node.qualifierLst = this.types.parseQualifierLst();
     }
     this.state.expect(TokenType::TYPE);
+    node.nameSpan = this.state.tokenSpan();
     node.interfaceName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.currentTokenIs(TokenType::LESS) {
@@ -476,6 +482,7 @@ f<NodeId> DeclParser.parseUnionDef() {
         node.qualifierLst = this.types.parseQualifierLst();
     }
     this.state.expect(TokenType::TYPE);
+    node.nameSpan = this.state.tokenSpan();
     node.unionName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.currentTokenIs(TokenType::LESS) {
@@ -514,6 +521,7 @@ f<NodeId> DeclParser.parseEnumDef() {
         node.qualifierLst = this.types.parseQualifierLst();
     }
     this.state.expect(TokenType::TYPE);
+    node.nameSpan = this.state.tokenSpan();
     node.enumName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     this.state.expect(TokenType::ENUM);
@@ -534,6 +542,7 @@ f<NodeId> DeclParser.parseGenericTypeDef() {
     node.header.id = this.state.store.reserveNode();
 
     this.state.expect(TokenType::TYPE);
+    node.nameSpan = this.state.tokenSpan();
     node.typeName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     node.typeAltsLst = this.types.parseTypeAltsLst();
@@ -556,6 +565,7 @@ f<NodeId> DeclParser.parseAliasDef() {
         node.qualifierLst = this.types.parseQualifierLst();
     }
     this.state.expect(TokenType::TYPE);
+    node.nameSpan = this.state.tokenSpan();
     node.aliasName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     this.state.expect(TokenType::ALIAS);
@@ -580,6 +590,7 @@ f<NodeId> DeclParser.parseGlobalVarDef() {
     if !this.state.failed {
         this.state.store.getDataType(node.dataType).isGlobalType = true;
     }
+    node.nameSpan = this.state.tokenSpan();
     node.varName = this.state.intern(this.state.getIdentifier(true));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.consumeIf(TokenType::ASSIGN) {
@@ -618,6 +629,7 @@ f<NodeId> DeclParser.parseExtDecl() {
         this.state.expect(TokenType::P);
     }
     // The name is only checked for reserved keywords, also if it is a type identifier
+    node.nameSpan = this.state.tokenSpan();
     node.extFunctionName = this.state.intern(this.state.getIdentifier(false));
     if !this.state.consumeIf(TokenType::IDENTIFIER) {
         this.state.expect(TokenType::TYPE_IDENTIFIER);
@@ -643,10 +655,12 @@ f<NodeId> DeclParser.parseImportDef() {
     node.header.id = this.state.store.reserveNode();
 
     this.state.expect(TokenType::IMPORT);
+    node.nameSpan = this.state.tokenSpan();
     const String path = this.state.currentText();
     node.importPath = this.state.intern(path);
     this.state.expect(TokenType::STRING_LIT);
     if this.state.consumeIf(TokenType::AS) {
+        node.nameSpan = this.state.tokenSpan();
         node.importName = this.state.intern(this.state.getIdentifier(false));
         this.state.expect(TokenType::IDENTIFIER);
     } else {
@@ -684,6 +698,7 @@ f<NodeId> DeclParser.parseEnumItem() {
     EnumItemNode node;
     node.header.id = this.state.store.reserveNode();
 
+    node.nameSpan = this.state.tokenSpan();
     node.itemName = this.state.intern(this.state.getIdentifier(false));
     this.state.expect(TokenType::TYPE_IDENTIFIER);
     if this.state.consumeIf(TokenType::ASSIGN) {
@@ -718,6 +733,7 @@ f<NodeId> DeclParser.parseField() {
     this.state.isParsingFieldType = true;
     node.dataType = this.types.parseDataType();
     this.state.isParsingFieldType = false;
+    node.nameSpan = this.state.tokenSpan();
     node.fieldName = this.state.intern(this.state.getIdentifier(false));
     this.state.expect(TokenType::IDENTIFIER);
     if this.state.consumeIf(TokenType::ASSIGN) {
@@ -776,6 +792,7 @@ f<NodeId> DeclParser.parseSignature() {
         this.state.expect(TokenType::P);
         node.signatureType = SignatureType::TYPE_PROCEDURE;
     }
+    node.nameSpan = this.state.tokenSpan();
     node.methodName = this.state.intern(this.state.getIdentifier(false));
     this.state.expect(TokenType::IDENTIFIER);
     if this.state.consumeIf(TokenType::LESS) {

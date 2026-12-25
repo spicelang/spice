@@ -10,12 +10,14 @@ import "@/diag/diagnostic";
 import "@/driver/context/compile-context";
 import "@/driver/host/real-environment";
 import "@/driver/lsp/positions";
+import "@/driver/lsp/symbol-index";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/scheduler";
 import "@/driver/stats/stage-timers";
 import "@/modules/fs/file-system";
+import "@/sema/model/use-recorder";
 import "@/source/source-file";
 
 /**
@@ -44,6 +46,7 @@ public type LspDiagnostic struct {
 public type AnalysisResult struct {
     public Vector<LspDiagnostic> diagnostics
     public Vector<String> files // Canonical paths of all loaded files
+    public SymbolIndex symbols // The names of the program. It is incomplete, if the analysis stopped early
     public bool hasErrors
 }
 
@@ -120,7 +123,11 @@ public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSys
     Scheduler scheduler = Scheduler(&context, fileSystem, false);
     Vector<Diagnostic> diagnostics;
     Vector<String> modulePaths;
-    scheduler.analyze(FilePath(request.importDir), diagnostics, modulePaths);
+    UseRecorder recorder;
+    context.sema.uses = &recorder;
+    SymbolIndexBuilder indexBuilder = SymbolIndexBuilder(&analysis.symbols, &context.sourceManager, &context.interner, &recorder, utf8);
+    IAnalysisObserver* observer = &indexBuilder;
+    scheduler.analyze(FilePath(request.importDir), diagnostics, modulePaths, observer);
 
     foreach const String& modulePath : modulePaths {
         analysis.files.pushBack(getCanonicalPath(modulePath));

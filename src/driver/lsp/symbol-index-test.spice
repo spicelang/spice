@@ -1,0 +1,105 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/driver/lsp/analysis";
+import "@/driver/lsp/declaration-text";
+import "@/driver/lsp/overlay-file-system";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/symbol-index";
+import "@/driver/host/real-file-system";
+import "@/modules/fs/file-system";
+
+const string MAIN_PATH = "/spice-index-test/main.spice";
+
+f<AnalysisResult> analyzeSources(const String& source, const String& library) {
+    RealFileSystem realFileSystem;
+    IFileSystem* base = &realFileSystem;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    overlay.addDocument(String(MAIN_PATH), source);
+    overlay.addDocument(String("/spice-index-test/lib.spice"), library);
+    IFileSystem* fileSystem = &overlay;
+    AnalysisRequest request;
+    request.rootPath = String(MAIN_PATH);
+    request.importDir = String("/spice-index-test");
+    request.requireMain = true;
+    result = AnalysisResult();
+    analyze(request, true, fileSystem, result);
+}
+
+// The position of the n-th occurrence (from 0) of the text
+f<LspPosition> findText(const String& text, const string part, unsigned int n = 0u) {
+    long offset = text.find(part);
+    for unsigned int i = 0u; i < n; i++ {
+        offset = text.find(part, cast<unsigned long>(offset + 1l));
+    }
+    assert offset >= 0l;
+    return getPosition(text, cast<unsigned long>(offset), true);
+}
+
+// Whether the name at the occurrence of `use` stands for the definition at the occurrence of `definition`
+f<bool> resolvesTo(const AnalysisResult& analysis, const String& source, const string use, unsigned int useIndex, const String& target, const string targetPath,
+    const string definition, unsigned int definitionIndex = 0u) {
+    const long found = analysis.symbols.findDefinition(String(MAIN_PATH), findText(source, use, useIndex));
+    if found < 0l {
+        return false;
+    }
+    const SymbolDefinition& symbol = analysis.symbols.definitions.get(cast<unsigned long>(found));
+    const LspPosition expected = findText(target, definition, definitionIndex);
+    return analysis.symbols.paths.get(symbol.file) == String(targetPath) && symbol.nameRange.start.line == expected.line && symbol.nameRange.start.character == expected.character;
+}
+
+#[test]
+f<bool> testSymbolIndexResolvesNames() {
+    const String library = String("public type Point struct {\n    public int x\n    public int y\n}\n\n" +
+        "public f<int> Point.sum() {\n    return this.x + this.y;\n}\n\n" +
+        "public type Color enum { RED, GREEN }\n\npublic const int LIMIT = 10;\n\npublic f<int> twice(int value) {\n    return value * 2;\n}\n");
+    const String source = String("import \"lib\" as lib;\n\nf<int> main() {\n    lib::Point point = lib::Point{1, 2};\n    int total = point.sum();\n" +
+        "    total += lib::twice(point.x);\n    total += lib::LIMIT;\n    total += cast<int>(lib::Color::GREEN);\n    const f<int>() get = f<int>() { return total; };\n}\n");
+    const AnalysisResult analysis = analyzeSources(source, library);
+    assert !analysis.hasErrors;
+    const string lib = "/spice-index-test/lib.spice";
+    assert resolvesTo(analysis, source, "Point point", 0u, library, lib, "Point");
+    assert resolvesTo(analysis, source, "Point{", 0u, library, lib, "Point");
+    assert resolvesTo(analysis, source, "point.sum", 0u, source, MAIN_PATH, "point");
+    assert resolvesTo(analysis, source, "sum", 0u, library, lib, "sum");
+    assert resolvesTo(analysis, source, "twice", 0u, library, lib, "twice");
+    assert resolvesTo(analysis, source, "x);", 0u, library, lib, "x\n");
+    assert resolvesTo(analysis, source, "LIMIT", 0u, library, lib, "LIMIT");
+    assert resolvesTo(analysis, source, "GREEN", 0u, library, lib, "GREEN");
+    // The qualifiers of a name
+    assert resolvesTo(analysis, source, "Color::", 0u, library, lib, "Color");
+    assert analysis.symbols.findDefinition(String(MAIN_PATH), findText(source, "lib::twice")) >= 0l;
+    // A local, also in the lambda that captures it
+    assert resolvesTo(analysis, source, "total +=", 1u, source, MAIN_PATH, "total");
+    assert resolvesTo(analysis, source, "total; }", 0u, source, MAIN_PATH, "total");
+    // The alias of an import stands for the imported file
+    const long imported = analysis.symbols.findDefinition(String(MAIN_PATH), findText(source, "lib;"));
+    assert imported >= 0l && analysis.symbols.definitions.get(cast<unsigned long>(imported)).kind == SymbolKind::MODULE;
+    return true;
+}
+
+#[test]
+f<bool> testSymbolIndexOfAFileWithErrors() {
+    const String source = String("f<int> twice(int value) {\n    return value * 2;\n}\n\nf<int> main() {\n    int a = twice(1);\n    a = ;\n    a = \"text\";\n}\n");
+    const AnalysisResult analysis = analyzeSources(source, String());
+    assert analysis.hasErrors;
+    assert resolvesTo(analysis, source, "twice", 1u, source, MAIN_PATH, "twice");
+    assert resolvesTo(analysis, source, "a = \"", 0u, source, MAIN_PATH, "a = twice");
+    return true;
+}
+
+#[test]
+f<bool> testDeclarationTexts() {
+    const String text = String("/**\n * Adds\n * them\n */\n#[inline]\npublic f<int> add(int a = (1), int b) {\n}\n// Plain\nint X = 1;\n");
+    const unsigned long start = cast<unsigned long>(text.find("#["));
+    assert getDeclarationSignature(text, start, text.getLength()) == String("public f<int> add(int a = (1), int b)");
+    assert getDocComment(text, start) == String("Adds\nthem");
+    const unsigned long global = cast<unsigned long>(text.find("int X"));
+    assert getDeclarationSignature(text, global, text.getLength()) == String("int X = 1");
+    assert getDocComment(text, global) == String("Plain");
+    assert getDocComment(text, 0ul).isEmpty();
+    return true;
+}

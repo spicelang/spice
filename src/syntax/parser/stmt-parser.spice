@@ -136,6 +136,7 @@ public f<NodeId> StmtParser.parseDeclStmt() {
     node.header.id = this.state.store.reserveNode();
 
     node.dataType = this.types.parseDataType();
+    node.nameSpan = this.state.tokenSpan();
     node.varName = this.state.intern(this.state.getIdentifier(false));
     this.state.expect(TokenType::IDENTIFIER);
     if this.state.consumeIf(TokenType::ASSIGN) {
@@ -372,6 +373,7 @@ f<NodeId> StmtParser.parseCaseConstant() {
         String fqIdentifier;
         // Optional (IDENTIFIER SCOPE_ACCESS) prefix
         if this.state.currentTokenIs(TokenType::IDENTIFIER) {
+            node.nameSpan = this.state.tokenSpan();
             const String fragment = this.state.getIdentifier(false);
             node.nameFragments.pushBack(this.state.intern(fragment));
             fqIdentifier += fragment;
@@ -379,11 +381,13 @@ f<NodeId> StmtParser.parseCaseConstant() {
             this.state.expect(TokenType::IDENTIFIER);
             this.state.expect(TokenType::SCOPE_ACCESS);
         }
+        node.nameSpan = this.state.tokenSpan();
         const String typeFragment = this.state.getIdentifier(false);
         node.nameFragments.pushBack(this.state.intern(typeFragment));
         fqIdentifier += typeFragment;
         this.state.expect(TokenType::TYPE_IDENTIFIER);
         while this.state.consumeIf(TokenType::SCOPE_ACCESS) && !this.state.failed {
+            node.nameSpan = this.state.tokenSpan();
             const String fragment = this.state.getIdentifier(false);
             node.nameFragments.pushBack(this.state.intern(fragment));
             fqIdentifier += "::";

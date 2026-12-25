@@ -204,6 +204,7 @@ public type DeclStmtNode struct {
     public Symbol varName
     public bool isFctParam
     public bool isForEachItem
+    public Span nameSpan
 }
 
 public p DeclStmtNode.ctor() {
@@ -213,6 +214,7 @@ public p DeclStmtNode.ctor() {
     this.varName = noSymbol();
     this.isFctParam = false;
     this.isForEachItem = false;
+    this.nameSpan = Span();
 }
 
 /**
