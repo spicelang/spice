@@ -23,7 +23,8 @@ import "@/syntax/parser/type-parser";
 /**
  * Parse the tokens of a file into an AST. The nodes go into the store, and the id of the ENTRY node is the result. All
  * syntax errors are reported to the sink: the parser continues behind a definition, statement or field with an error. A stream
- * with lexer errors is parsed, too, to report the parser errors of the rest.
+ * with lexer errors is parsed, too, to report the parser errors of the rest. The tree has the definitions and statements
+ * without errors: the semantic analysis goes on with it.
  *
  * @param sourceManager Manager that holds the source of the stream
  * @param stream Tokens of the file
@@ -31,9 +32,13 @@ import "@/syntax/parser/type-parser";
  * @param store Store that receives the nodes
  * @param sink Receiver of the parser error
  * @param checkReservedTypeNames Whether the reserved type names are rejected as type names (not in std files)
- * @return Id of the ENTRY node, or no node if the file has a lexer or parser error
+ * @param brokenNames Receives the identifiers of the left out text, whose declarations may be missing in the tree
+ * @param hasBrokenImport Receives whether an import is among the left out text, so that any name may be missing
+ * @param hasErrors Receives whether the file has a lexer or parser error
+ * @return Id of the ENTRY node, or no node if the parser could not go on behind an error
  */
-public f<NodeId> parse(const SourceManager& sourceManager, TokenStream& stream, Interner& interner, AstStore& store, IDiagnosticSink& sink, bool checkReservedTypeNames) {
+public f<NodeId> parseRecovering(const SourceManager& sourceManager, TokenStream& stream, Interner& interner, AstStore& store, IDiagnosticSink& sink, bool checkReservedTypeNames,
+    Vector<Symbol>& brokenNames, bool& hasBrokenImport, bool& hasErrors) {
     ParserState state = ParserState(&stream, &sourceManager, &store, &interner, &sink, checkReservedTypeNames);
     Lookahead lookahead = Lookahead(&state);
     LiteralChecker literals = LiteralChecker(&state);
@@ -50,11 +55,27 @@ public f<NodeId> parse(const SourceManager& sourceManager, TokenStream& stream, 
     decls = DeclParser(&state, &lookahead, &literals, &types, &attrs, &stmts, &exprs);
 
     const NodeId entry = decls.parseEntry();
-    if stream.failed || state.failed || state.errorCount > 0u {
+    hasErrors = stream.failed || state.failureCount > 0u;
+    brokenNames = state.brokenNames;
+    hasBrokenImport = state.hasBrokenImport;
+    if state.failed || state.hasUnusableTree {
         return noNodeId();
     }
     linkParents(store, entry);
     return entry;
+}
+
+/**
+ * Like `parseRecovering`, for a caller that needs the whole file
+ *
+ * @return Id of the ENTRY node, or no node if the file has a lexer or parser error
+ */
+public f<NodeId> parse(const SourceManager& sourceManager, TokenStream& stream, Interner& interner, AstStore& store, IDiagnosticSink& sink, bool checkReservedTypeNames) {
+    Vector<Symbol> brokenNames;
+    bool hasBrokenImport = false;
+    bool hasErrors = false;
+    const NodeId entry = parseRecovering(sourceManager, stream, interner, store, sink, checkReservedTypeNames, brokenNames, hasBrokenImport, hasErrors);
+    return hasErrors ? noNodeId() : entry;
 }
 
 /**

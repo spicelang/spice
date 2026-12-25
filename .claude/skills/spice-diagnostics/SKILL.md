@@ -50,7 +50,7 @@ The rendered semantic error looks like `[Error|Semantic] <path>:<line>:<col>:\n<
      ```
      The check does not unwind after a `hardError`: return an unresolved result, like the neighboring checks do.
    - **Collector and resolver** (`src/sema/collect/`, `src/sema/resolve/`): `this.report(...)` / `this.softError(code, span, message)`.
-   - **Parser** (`src/syntax/parser/`): `this.state.fail(ParserErrorType::..., span, message)`. The first parser error ends the parse.
+   - **Parser** (`src/syntax/parser/`): `this.state.fail(ParserErrorType::..., span, message)`. The parser recovers and reports further errors. Its tree leaves the failed parts out, so the semantic analysis checks the rest.
    - Elsewhere: `makeDiagnostic(DiagnosticFamily::..., cast<unsigned int>(code), span, message)` and `sink.report(file, diagnostic)`.
    Use the span of the offending node, so the snippet is correct.
 
@@ -58,7 +58,9 @@ Keep prefixes terse and consistent with existing entries; put the specifics in t
 
 ### Policies of the `DiagnosticEngine`
 
-- Lexer, parser, CLI, compiler and linker errors are fatal: the first one is kept, later ones are dropped.
+- CLI, compiler and linker errors are fatal: the first one is kept, later ones are dropped.
+- Lexer and parser errors are all kept. They stop the pipeline behind the semantic analysis, which does not report failed
+  lookups of names from the left out parts (`ResolvedTables.isBrokenName`).
 - A semantic error with `immediate` set is fatal like those. A hard semantic error stops the pipeline at the next
   `mustStop()` checkpoint, and the code between the report and the checkpoint still runs, so the bodies behind it are
   checked, too. A soft semantic error is reported at `flushSoftErrors` (as the details of one `UNRESOLVED_SOFT_ERRORS`

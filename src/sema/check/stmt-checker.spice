@@ -125,6 +125,10 @@ public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
  */
 public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe, const Vector<SirId>& leading) {
     const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
+    // With statements left out, what needs the whole body is not checked, e.g. the missing return
+    if node.hasSyntaxErrors {
+        this.ctx.markUnsupported();
+    }
     Vector<SirId> items = leading;
     bool unreachable = false;
     // The symbols of the declarations of the list exist from the start of its scope

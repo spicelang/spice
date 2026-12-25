@@ -258,6 +258,9 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
             String("A symbol of type ") + this.printer.getName(fieldType, false) + " cannot be accessed here");
         return makeUnresolvedExpr(store);
     }
+    if this.sema.resolved.isBrokenName(*this.interner, name) {
+        return makeUnresolvedExpr(store);
+    }
     this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id,
         String("The symbol '") + this.text(name) + "' could not be found. Missing 'this.' prefix?");
     return makeUnresolvedExpr(store);
@@ -325,6 +328,9 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         ScopeEntry scopeEntry;
         if this.sema.names.get(this.module).scope.lookupStrict(name, scopeEntry) && scopeEntry.kind == DeclKind::IMPORT {
             this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id, String("A symbol of type import cannot be accessed here"));
+            return makeUnresolvedExpr(store);
+        }
+        if this.sema.resolved.isBrokenName(*this.interner, name) {
             return makeUnresolvedExpr(store);
         }
         if this.sema.names.isAmbiguous(this.module, name) {
@@ -545,6 +551,9 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     }
     NameEntry entry;
     if !this.sema.names.lookup(this.module, node.fqIdentifier, entry) {
+        if this.sema.resolved.isBrokenName(*this.interner, node.fqIdentifier) {
+            return makeUnresolvedExpr(store);
+        }
         if this.sema.names.isAmbiguous(this.module, node.fqIdentifier) {
             this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqIdentifier));
         } else {

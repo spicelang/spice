@@ -31,11 +31,13 @@ f<bool> testFatalErrorsKeepTheFirst() {
     assert engine.mustStop() && !engine.hasFatalError() && engine.hasSemanticErrors();
     assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: first\n\n1  abc\n   ^^^\n\n" +
         "[Error|Semantic] source.spice:2:1:\nDuplicate symbol: second\n\n2  def\n   ^^^";
-    // A fatal error that comes later beats the hard errors.
+    // Syntax errors are not fatal, they are rendered in front of the semantic errors
     engine.report(file, makeDiagnostic(DiagnosticFamily::PARSER, 0u, Span(file, 4u, 5u), String("one")));
     engine.report(file, makeDiagnostic(DiagnosticFamily::LEXER, 0u, Span(file, 0u, 1u), String("two")));
     // All syntax errors are rendered, ordered by their position
-    assert engine.renderStop(sourceManager) == "[Error|Lexer] source.spice:1:1: Tokenizing failed: two\n\n[Error|Parser] source.spice:2:1: Parsing failed: one";
+    assert engine.mustStop() && engine.hasSyntaxErrors() && !engine.hasFatalError();
+    const String rendered = engine.renderStop(sourceManager);
+    assert rendered.find("[Error|Lexer] source.spice:1:1: Tokenizing failed: two\n\n[Error|Parser] source.spice:2:1: Parsing failed: one\n\n[Error|Semantic]") == 0l;
     return true;
 }
 

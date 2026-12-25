@@ -493,6 +493,9 @@ f<bool> DeclCollector.findMethodOwner(Symbol structName, NodeId def, DeclId& own
         owner = entry.decl;
         return true;
     }
+    if this.sema.resolved.isBrokenName(*this.interner, structName) {
+        return false;
+    }
     this.report(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, this.getSpan(def), String("Struct '") + this.text(structName) + "' could not be found");
     return false;
 }

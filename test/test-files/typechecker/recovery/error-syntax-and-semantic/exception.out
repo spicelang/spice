@@ -1,0 +1,25 @@
+[Error|Parser] ./source.spice:2:9: Parsing failed: Unexpected token '('
+
+[Error|Parser] ./source.spice:7:13: Parsing failed: Unexpected token ';'
+
+[Error|Parser] ./source.spice:10:13: Parsing failed: Unexpected token ';'
+
+[Error|Parser] ./source.spice:12:20: Parsing failed: Unexpected token ')'
+
+[Error|Parser] ./source.spice:17:13: Parsing failed: Unexpected token ';'
+
+[Error|Parser] ./source.spice:24:14: Parsing failed: Unexpected token ';'
+
+[Error|Parser] ./source.spice:27:14: Parsing failed: Unexpected token ';'
+
+[Error|Semantic] ./source.spice:29:5:
+Wrong data type for operator: Cannot apply '=' operator on types int and string
+
+29  int c = "text";
+    ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:30:5:
+Referenced undefined function: Function/procedure/struct 'undefinedFunction' could not be found
+
+30  undefinedFunction();
+    ^^^^^^^^^^^^^^^^^^^

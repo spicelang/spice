@@ -68,7 +68,7 @@ public p BodyVisitor.setEngine(const DiagnosticEngine* engine) {
 }
 
 public f<bool> BodyVisitor.hasSemanticErrors() {
-    return this.engine != nil<const DiagnosticEngine*> && this.engine.hasSemanticErrors();
+    return this.engine != nil<const DiagnosticEngine*> && (this.engine.hasSemanticErrors() || this.engine.hasSyntaxErrors());
 }
 
 public f<bool> BodyVisitor.visit(ModuleId module, bool first) {

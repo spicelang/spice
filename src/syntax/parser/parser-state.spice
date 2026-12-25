@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/type/type-conversion";
 
 // Own imports
@@ -57,6 +58,10 @@ public type ParserState struct {
     public bool checkReservedTypeNames = true // false for std files and the formatter
     public bool failed = false
     public unsigned int errorCount = 0u // Number of reported errors, also of the ones that were recovered from
+    public unsigned int failureCount = 0u // Number of failed rules, also of the ones whose error was not reported
+    public Vector<Symbol> brokenNames // The identifiers in the skipped text, whose declarations may be missing in the tree
+    public bool hasBrokenImport = false // A skipped import: any name may be missing in the tree
+    public bool hasUnusableTree = false // Leaving out the failed part would change what the rest means
     bool unrecoverable = false // The error cannot be recovered from
     bool silent = false // No errors are reported until a token was consumed, as they would only follow from the last one
     bool missingSemicolon = false // The error is a missing ';'
@@ -179,6 +184,7 @@ public p ParserState.fail(ParserErrorType code, const Span& span, const String& 
         return;
     }
     this.failed = true;
+    this.failureCount++;
     this.errorIndex = this.stream.getTokenIndex();
     // An invalid token was reported by the lexer already
     if !this.silent && !this.currentTokenIs(TokenType::INVALID) {
@@ -219,6 +225,7 @@ public f<bool> ParserState.recover(unsigned long itemStart, ItemKind kind) {
     } else {
         this.skipItem(kind);
     }
+    this.addBrokenNames(itemStart, this.stream.getTokenIndex());
     this.failed = false;
     this.silent = true;
     this.missingSemicolon = false;
@@ -226,6 +233,26 @@ public f<bool> ParserState.recover(unsigned long itemStart, ItemKind kind) {
     this.pendingGreaters = 0u;
     this.isParsingFieldType = false;
     return true;
+}
+
+/**
+ * Note the identifiers of a part of the file, that does not end up in the tree. The cursor does not move
+ *
+ * @param start Index of the first token
+ * @param stop Index behind the last token
+ */
+public p ParserState.addBrokenNames(unsigned long start, unsigned long stop) {
+    const unsigned long current = this.stream.getTokenIndex();
+    this.stream.seek(start);
+    while this.stream.getTokenIndex() < stop && !this.currentTokenIs(TokenType::EOF) {
+        const TokenType tokenType = this.stream.getToken().tokenType;
+        this.hasBrokenImport = this.hasBrokenImport || tokenType == TokenType::IMPORT;
+        if tokenType == TokenType::IDENTIFIER || tokenType == TokenType::TYPE_IDENTIFIER {
+            this.brokenNames.pushBack(this.intern(this.currentText()));
+        }
+        this.skipToken();
+    }
+    this.stream.seek(current);
 }
 
 // Skip a definition, a statement or a signature: up to its ';' or behind its block. At least one token is consumed
@@ -405,6 +432,8 @@ public f<String> ParserState.getIdentifier(bool isTypeIdentifier) {
         this.fail(ParserErrorType::RESERVED_KEYWORD, token.span, String("'") + identifier + String("' is a reserved keyword. Please use another name instead"));
     } else if isTypeIdentifier && this.checkReservedTypeNames && isReservedTypeName(identifier) {
         this.fail(ParserErrorType::RESERVED_TYPENAME, token.span, String("'") + identifier + String("' is a reserved type name. Please use another one instead"));
+        // Without the declaration of the name, its uses would mean the type of the std
+        this.hasUnusableTree = true;
     }
     return identifier;
 }

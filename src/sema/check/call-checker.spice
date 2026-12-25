@@ -623,8 +623,11 @@ f<TypedExpr> CallChecker.checkExprCall(NodeId call, const TypedExpr& callee, con
     return this.fnPtrs.check(call, callee.node, functionType, args, argNodes);
 }
 
-// Whether the preparation of a function of the name failed: a free function, or a method of the struct of the given type of `this`
+// Whether a function of the name may be missing: it is in text with syntax errors, or its preparation failed, as a free function, or a method of the struct of the given type of `this`
 f<bool> CallChecker.hasFailedDeclaration(Symbol name, const QualType& thisType) {
+    if this.sema.resolved.isBrokenName(*this.interner, name) {
+        return true;
+    }
     DeclId thisDecl = noDeclId();
     StructInstanceId structInstance;
     if this.sema.instances.findStruct(thisType.id, structInstance) {
@@ -697,6 +700,9 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
         // is loaded (a check outside the pipeline): the body is left incomplete then, because the module would have declared the name
         if !this.resolver.hasRuntimeHooks() && node.nameFragments.size() == 1u && this.isRuntimeName(targetName) {
             return this.unsupported();
+        }
+        if this.sema.resolved.isBrokenName(*this.interner, targetName) {
+            return this.unresolved();
         }
         if this.sema.names.isAmbiguous(this.module, targetName) {
             this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, call, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, targetName));

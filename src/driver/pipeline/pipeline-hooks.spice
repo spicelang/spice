@@ -163,7 +163,8 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     input.module = module;
     input.entry = syntax.entry;
     input.file = syntax.file;
-    input.requireMain = this.loader.graph.get(module).isMainFile && this.options.outputContainer == OutputContainer::EXECUTABLE && !this.options.noEntryFct &&
+    // The main function may be among the left out parts of a file with syntax errors
+    input.requireMain = !syntax.hasSyntaxErrors && this.loader.graph.get(module).isMainFile && this.options.outputContainer == OutputContainer::EXECUTABLE && !this.options.noEntryFct &&
         !this.options.freestanding;
     input.sourceManager = this.sourceManager;
     input.fs = this.fs;
@@ -171,6 +172,10 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     input.isLinux = this.options.targetTriple.isOSLinux();
     input.isDarwin = this.options.targetTriple.isOSDarwin();
     input.isWindows = this.options.targetTriple.isOSWindows();
+    foreach const Symbol name : syntax.brokenNames {
+        this.sema.resolved.addBrokenName(*this.interner, name);
+    }
+    this.sema.resolved.hasBrokenImport = this.sema.resolved.hasBrokenImport || syntax.hasBrokenImport;
     DeclCollector collector = DeclCollector(&syntax.store, this.sema, this.interner, this.sink, input);
     if !collector.collect() {
         return false;
@@ -201,6 +206,10 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     IManifestationHooks* manifestationHooks = &this.members;
     this.sema.manifestations = manifestationHooks;
     bool ok = this.checkModules(mainModule);
+    // A tree that leaves out the parts with syntax errors is checked, but not compiled
+    if this.engine != nil<const DiagnosticEngine*> && this.engine.hasSyntaxErrors() {
+        ok = false;
+    }
     // No two definitions of the program may be exported under one linker name
     if ok {
         ExportRegistry exports = ExportRegistry(this.sema, this.interner, this.sink, this.sourceManager, this.loader, this.options.generateTestMain);
