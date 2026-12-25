@@ -20,7 +20,12 @@
       "documentFormattingProvider": true,
       "documentSymbolProvider": true,
       "definitionProvider": true,
-      "hoverProvider": true
+      "hoverProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ":"
+        ]
+      }
     },
     "serverInfo": {
       "name": "spice"

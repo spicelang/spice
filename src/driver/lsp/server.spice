@@ -18,6 +18,7 @@ import "@/driver/lsp/navigation";
 import "@/driver/lsp/overlay-file-system";
 import "@/driver/lsp/positions";
 import "@/driver/lsp/project";
+import "@/driver/lsp/scope-query";
 import "@/driver/lsp/symbol-index";
 import "@/driver/lsp/transport";
 import "@/driver/lsp/uri";
@@ -161,6 +162,8 @@ p LspServer.handleRequest(const String& method, const String& id, JsonValue* par
         this.definition(id, params);
     } else if method == "textDocument/hover" {
         this.hover(id, params);
+    } else if method == "textDocument/completion" {
+        this.completion(id, params);
     } else {
         String message = String("Unknown method '");
         message += method;
@@ -201,7 +204,7 @@ p LspServer.initialize(const String& id, JsonValue* params) {
     String response = String("{\"capabilities\":{\"positionEncoding\":");
     response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
     // Full document sync, and a notification on every save
-    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true},";
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\":\"]}},";
     response += "\"serverInfo\":{\"name\":\"spice\"}}";
     this.sendResult(id, response);
 }
@@ -561,13 +564,45 @@ p LspServer.hover(const String& id, JsonValue* params) {
     this.sendResult(id, response);
 }
 
+p LspServer.completion(const String& id, JsonValue* params) {
+    const long index = this.findDocument(params);
+    LspPosition cursor;
+    if index < 0l || !getPositionParam(params, cursor) {
+        this.sendError(id, INVALID_PARAMS, String("No position of an open document"));
+        return;
+    }
+    const LspDocument& document = this.documents.get(cast<unsigned long>(index));
+    const long symbols = this.findSymbols(document);
+    const SymbolIndex* names = nil<const SymbolIndex*>;
+    if symbols >= 0l {
+        const RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
+        names = &entry.symbols;
+    }
+    Vector<ScopeName> scopeNames;
+    findScopeNames(document.path, document.text, cursor, this.utf8, names, scopeNames);
+    String response = String("[");
+    bool first = true;
+    foreach const ScopeName& scopeName : scopeNames {
+        response += first ? "{\"label\":" : ",{\"label\":";
+        response += quoteJson(scopeName.name);
+        response += ",\"kind\":";
+        response += toString(getCompletionKind(scopeName.kind));
+        if !scopeName.signature.isEmpty() {
+            response += ",\"detail\":";
+            response += quoteJson(scopeName.signature);
+        }
+        response += "}";
+        first = false;
+    }
+    response += "]";
+    this.sendResult(id, response);
+}
+
 // The definition of the name at the position of the params, in the index of the returned number. -1 if there is none
 f<long> LspServer.findSymbol(JsonValue* params, long& symbols, SymbolRange& range) {
     const long index = this.findDocument(params);
-    JsonValue* position = getMember(params, "position");
-    JsonValue* line = getMember(position, "line");
-    JsonValue* character = getMember(position, "character");
-    if index < 0l || !isPositionNumber(line) || !isPositionNumber(character) {
+    LspPosition cursor;
+    if index < 0l || !getPositionParam(params, cursor) {
         return -1l;
     }
     const LspDocument& document = this.documents.get(cast<unsigned long>(index));
@@ -575,9 +610,6 @@ f<long> LspServer.findSymbol(JsonValue* params, long& symbols, SymbolRange& rang
     if symbols < 0l {
         return -1l;
     }
-    LspPosition cursor;
-    cursor.line = cast<unsigned long>(line.getNumber());
-    cursor.character = cast<unsigned long>(character.getNumber());
     RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
     return findSymbolAt(entry.symbols, document.path, document.text, cursor, this.utf8, range);
 }
@@ -612,6 +644,35 @@ p LspServer.send(const String& message) {
 // Whether the value is a number that a line or column can be. They are 32-bit in the protocol
 f<bool> isPositionNumber(JsonValue* value) {
     return value != nil<JsonValue*> && value.isNumber() && value.getNumber() >= 0.0 && value.getNumber() <= 4294967295.0;
+}
+
+// Whether the params have a position, which is written to `position`
+f<bool> getPositionParam(JsonValue* params, LspPosition& position) {
+    JsonValue* member = getMember(params, "position");
+    JsonValue* line = getMember(member, "line");
+    JsonValue* character = getMember(member, "character");
+    if !isPositionNumber(line) || !isPositionNumber(character) {
+        return false;
+    }
+    position.line = cast<unsigned long>(line.getNumber());
+    position.character = cast<unsigned long>(character.getNumber());
+    return true;
+}
+
+// The CompletionItemKind of the protocol
+f<unsigned int> getCompletionKind(SymbolKind kind) {
+    switch kind {
+        case SymbolKind::METHOD, SymbolKind::SIGNATURE: { return 2u; }
+        case SymbolKind::STRUCT, SymbolKind::UNION, SymbolKind::ALIAS: { return 22u; }
+        case SymbolKind::INTERFACE: { return 8u; }
+        case SymbolKind::ENUM: { return 13u; }
+        case SymbolKind::ENUM_ITEM: { return 20u; }
+        case SymbolKind::GENERIC_TYPE: { return 25u; }
+        case SymbolKind::GLOBAL, SymbolKind::VARIABLE, SymbolKind::PARAMETER: { return 6u; }
+        case SymbolKind::FIELD: { return 5u; }
+        case SymbolKind::MODULE: { return 9u; }
+        default: { return 3u; } // Function
+    }
 }
 
 f<String> formatPosition(const LspPosition& position) {

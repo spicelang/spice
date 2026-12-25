@@ -1,0 +1,293 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/driver/lsp/declaration-text";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/symbol-index";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-stmt";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+/**
+ * A name that can be written at a position
+ */
+public type ScopeName struct {
+    public String name // Without the qualifier in front of it
+    public SymbolKind kind
+    public String signature // Empty for `this` and `result`
+}
+
+// Collects the names, the first of a name wins: the inner declarations go first
+type NameCollector struct {
+    Vector<ScopeName>* names
+    UnorderedMap<String, bool> seen
+    String qualifier // Including its `::`, empty for unqualified names
+}
+
+p NameCollector.ctor(Vector<ScopeName>* names, const String& qualifier) {
+    this.names = names;
+    this.qualifier = qualifier;
+}
+
+// Offer a full name. It is taken, if it has exactly the qualifier
+p NameCollector.add(const String& fullName, SymbolKind kind, const String& signature) {
+    if !fullName.startsWith(this.qualifier.getRaw()) {
+        return;
+    }
+    ScopeName entry;
+    entry.name = fullName.getSubstring(this.qualifier.getLength());
+    // Names that need a further qualifier are offered behind it
+    if entry.name.isEmpty() || entry.name.find("::") != -1l || this.seen.contains(entry.name) {
+        return;
+    }
+    entry.kind = kind;
+    entry.signature = signature;
+    this.seen.upsert(entry.name, true);
+    this.names.pushBack(entry);
+}
+
+// Whether the offset is inside of a comment or of a string or char literal, where no names are written
+f<bool> isInCommentOrLiteral(const String& text, unsigned long offset) {
+    unsigned long i = 0ul;
+    while i < offset {
+        const char c = text[i];
+        const char next = i + 1ul < text.getLength() ? text[i + 1ul] : '\0';
+        if c == '/' && next == '/' {
+            while i < offset && text[i] != '\n' {
+                i++;
+            }
+            if i == offset {
+                return true;
+            }
+        } else if c == '/' && next == '*' {
+            i += 2ul;
+            while i < offset && !(text[i] == '*' && i + 1ul < text.getLength() && text[i + 1ul] == '/') {
+                i++;
+            }
+            if i >= offset {
+                return true;
+            }
+            i += 2ul;
+        } else if c == '"' || c == '\'' {
+            i++;
+            // A literal ends at the end of its line at the latest
+            while i < offset && text[i] != c && text[i] != '\n' {
+                i += text[i] == '\\' ? 2ul : 1ul;
+            }
+            if i >= offset {
+                return true;
+            }
+            i++;
+        } else {
+            i++;
+        }
+    }
+    return false;
+}
+
+f<bool> isWordChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+f<bool> isScopeNode(AstNodeKind kind) {
+    switch kind {
+        case AstNodeKind::STMT_LST, AstNodeKind::FOR_LOOP, AstNodeKind::FOREACH_LOOP, AstNodeKind::FCT_DEF, AstNodeKind::PROC_DEF, AstNodeKind::MAIN_FCT_DEF,
+            AstNodeKind::LAMBDA_FUNC, AstNodeKind::LAMBDA_PROC, AstNodeKind::LAMBDA_EXPR: { return true; }
+        default: { return false; }
+    }
+}
+
+f<bool> spanContains(const Span& span, unsigned long offset) {
+    return offset > cast<unsigned long>(span.start) && offset < cast<unsigned long>(span.stop);
+}
+
+// Close the blocks that are still open, as it is normal while typing. Otherwise the whole function around the cursor is broken
+f<String> closeOpenBlocks(const String& path, const String& text) {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(path, text);
+    DiagnosticEngine engine;
+    IDiagnosticSink* sink = &engine;
+    const TokenStream stream = lex(sourceManager, file, *sink);
+    unsigned long open = 0ul;
+    foreach const Token& token : stream.getTokens() {
+        if token.tokenType == TokenType::LBRACE {
+            open++;
+        } else if token.tokenType == TokenType::RBRACE && open > 0ul {
+            open--;
+        }
+    }
+    result = text;
+    for unsigned long i = 0ul; i < open; i++ {
+        result += "\n}";
+    }
+}
+
+// The locals and parameters that are visible at the offset, `this` and `result`, then the declarations of the file
+p addDocumentNames(NameCollector& collector, const String& path, const String& text, unsigned long offset) {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(path, text);
+    DiagnosticEngine engine;
+    IDiagnosticSink* sink = &engine;
+    TokenStream stream = lex(sourceManager, file, *sink);
+    Interner interner;
+    AstStore store;
+    Vector<Symbol> brokenNames;
+    bool hasBrokenImport;
+    bool hasErrors;
+    const NodeId root = parseRecovering(sourceManager, stream, interner, store, *sink, false, brokenNames, hasBrokenImport, hasErrors);
+    if !isNodeId(root) {
+        return;
+    }
+
+    // Backwards, so that an inner declaration goes in front of the outer one that it shadows
+    for unsigned int i = store.getNodeCount(); i > 0u; i-- {
+        const NodeId node = makeNodeId(i - 1u);
+        if store.getKind(node) != AstNodeKind::DECL_STMT {
+            continue;
+        }
+        const DeclStmtNode& decl = store.getDeclStmt(node);
+        const Span span = getHeader(store, node).span;
+        if !decl.nameSpan.isValid() || (!decl.isFctParam && cast<unsigned long>(span.stop) > offset) {
+            continue;
+        }
+        NodeId scope = getHeader(store, node).parent;
+        while isNodeId(scope) && !isScopeNode(store.getKind(scope)) {
+            scope = getHeader(store, scope).parent;
+        }
+        if !isNodeId(scope) || !spanContains(getHeader(store, scope).span, offset) {
+            continue;
+        }
+        const String name = text.getSubstring(cast<unsigned long>(decl.nameSpan.start), cast<long>(decl.nameSpan.stop - decl.nameSpan.start));
+        const String signature = getDeclarationSignature(text, cast<unsigned long>(span.start), cast<unsigned long>(span.stop));
+        collector.add(name, decl.isFctParam ? SymbolKind::PARAMETER : SymbolKind::VARIABLE, signature);
+    }
+
+    for unsigned int i = 0u; i < store.getNodeCount(); i++ {
+        const NodeId node = makeNodeId(i);
+        const AstNodeKind nodeKind = store.getKind(node);
+        if nodeKind == AstNodeKind::MAIN_FCT_DEF && spanContains(getHeader(store, node).span, offset) {
+            collector.add(String("result"), SymbolKind::VARIABLE, String());
+        }
+        if (nodeKind == AstNodeKind::FCT_DEF || nodeKind == AstNodeKind::PROC_DEF) && spanContains(getHeader(store, node).span, offset) {
+            const bool isMethod = nodeKind == AstNodeKind::FCT_DEF ? store.getFctDef(node).isMethod : store.getProcDef(node).isMethod;
+            if isMethod {
+                collector.add(String("this"), SymbolKind::VARIABLE, String());
+            }
+            if nodeKind == AstNodeKind::FCT_DEF {
+                collector.add(String("result"), SymbolKind::VARIABLE, String());
+            }
+        }
+        // An import is only a name of its own, if it has one (`as`)
+        if nodeKind == AstNodeKind::IMPORT_DEF {
+            const ImportDefNode& importDef = store.getImportDef(node);
+            // Behind a syntax error, the name can be missing at the end of the text
+            const unsigned long start = cast<unsigned long>(importDef.nameSpan.start);
+            if importDef.nameSpan.isValid() && start < text.getLength() && text[start] != '"' {
+                collector.add(String(interner.get(importDef.importName)), SymbolKind::MODULE, String());
+            }
+            continue;
+        }
+        SymbolKind kind;
+        Span nameSpan;
+        // The names that stand on their own: no members, and the locals are in above
+        if !getDeclaredName(store, node, kind, nameSpan) || !nameSpan.isValid() || kind == SymbolKind::VARIABLE || kind == SymbolKind::PARAMETER ||
+            kind == SymbolKind::METHOD || kind == SymbolKind::SIGNATURE || kind == SymbolKind::FIELD {
+            continue;
+        }
+        String name = text.getSubstring(cast<unsigned long>(nameSpan.start), cast<long>(nameSpan.stop - nameSpan.start));
+        if name.isEmpty() || name == String("main") || !isWordChar(name[0]) {
+            continue;
+        }
+        if kind == SymbolKind::ENUM_ITEM {
+            // Written as `Enum::ITEM`
+            // A node of a broken part may have no parents
+            const NodeId itemList = getHeader(store, node).parent;
+            const NodeId enumDef = isNodeId(itemList) ? getHeader(store, itemList).parent : noNodeId();
+            if !isNodeId(enumDef) || store.getKind(enumDef) != AstNodeKind::ENUM_DEF {
+                continue;
+            }
+            const String itemName = name;
+            name = String(interner.get(store.getEnumDef(enumDef).enumName));
+            name += "::";
+            name += itemName;
+        }
+        const Span span = getHeader(store, node).span;
+        collector.add(name, kind, getDeclarationSignature(text, cast<unsigned long>(span.start), cast<unsigned long>(span.stop)));
+    }
+}
+
+/**
+ * The names that can be written at a position of a document. The locals and the declarations of the document are read from its
+ * current text, what it sees of the imported files is known from the last analysis
+ *
+ * @param path Canonical path of the document
+ * @param text Current text of the document
+ * @param position Position of the cursor
+ * @param utf8 Position encoding
+ * @param index Index of an analysis that loaded the document, nil if there is none
+ * @param names Receives the names, without the ones that need a further `::` qualifier
+ */
+public p findScopeNames(const String& path, const String& text, const LspPosition& position, bool utf8, const SymbolIndex* index, Vector<ScopeName>& names) {
+    const LineIndex lines = LineIndex(text);
+    const unsigned long offset = lines.getOffset(text, position, utf8);
+    if isInCommentOrLiteral(text, offset) {
+        return;
+    }
+    // The word in front of the cursor is the one that is being written. In front of it: the qualifiers
+    unsigned long wordStart = offset;
+    while wordStart > 0ul && isWordChar(text[wordStart - 1ul]) {
+        wordStart--;
+    }
+    unsigned long qualifierStart = wordStart;
+    while qualifierStart >= 2ul && text[qualifierStart - 1ul] == ':' && text[qualifierStart - 2ul] == ':' {
+        qualifierStart -= 2ul;
+        while qualifierStart > 0ul && isWordChar(text[qualifierStart - 1ul]) {
+            qualifierStart--;
+        }
+    }
+    // Members of a value are not looked up in the scope
+    if qualifierStart > 0ul && text[qualifierStart - 1ul] == '.' {
+        return;
+    }
+    const String qualifier = text.getSubstring(qualifierStart, cast<long>(wordStart - qualifierStart));
+
+    // The unfinished word would break its statement
+    String parsedText = text.getSubstring(0ul, cast<long>(qualifierStart));
+    for unsigned long i = qualifierStart; i < offset; i++ {
+        parsedText += ' ';
+    }
+    parsedText += text.getSubstring(offset);
+
+    NameCollector collector = NameCollector(&names, qualifier);
+    addDocumentNames(collector, path, closeOpenBlocks(path, parsedText), offset);
+    if index == nil<const SymbolIndex*> {
+        return;
+    }
+    foreach const ModuleNameScope& scope : index.scopes {
+        if index.paths.get(scope.file) != path {
+            continue;
+        }
+        foreach const VisibleName& visible : scope.names {
+            const SymbolDefinition& definition = index.definitions.get(visible.definition);
+            collector.add(index.names.get(visible.name), definition.kind, definition.signature);
+        }
+    }
+}

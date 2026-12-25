@@ -1,0 +1,13 @@
+import "lib" as lib;
+
+type Box struct {
+    int side
+}
+
+p Box.grow(int amount) {
+    this.side += amount;
+}
+
+f<int> main() {
+    int first = lib::LIMIT;
+}

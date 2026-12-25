@@ -25,8 +25,9 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
 - **Outline:** The declarations of a file, including unsaved changes.
 - **Go to definition and hover:** Where a name is declared, and the declaration with its doc comment. Both know the
   program as it was last checked, so save the file to find new or moved names.
+- **Completion:** The names that are visible at the cursor, also behind `::`. Members behind a `.` are not offered yet.
 
-The server is at an early stage. It does not check while you type, and it has no completion, references or renaming
+The server is at an early stage. It does not check while you type, and it has no member completion, references or renaming
 yet. Names in a generic function or struct that is never used cannot be navigated.
 
 ## Which program is checked
