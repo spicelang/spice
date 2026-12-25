@@ -33,14 +33,13 @@ public p ModuleDiagnostic.ctor(FileId module, const Diagnostic& diagnostic) {
  * - Lexer, parser, CLI, compiler and linker errors are fatal. All lexer and parser errors are kept, because the front end of a
  *   file goes on behind them.
  * - A semantic error with `immediate` set is fatal like the errors above.
- * - A hard semantic error is kept if it is the first one.
- * - A soft semantic error is collected for the whole compilation, like the one `ErrorManager`, and dropped if there is
- *   one at the same position already. At `flushSoftErrors`, all soft errors collected so far, also those of other modules, become
- *   one fatal `UNRESOLVED_SOFT_ERRORS` compiler error.
+ * - Hard and soft semantic errors are collected for the whole compilation, and one is dropped if there is one at the same position
+ *   already. A hard error stops the pipeline at the next checkpoint, where all of them are printed. Without one, all soft errors
+ *   collected so far, also those of other modules, become one fatal `UNRESOLVED_SOFT_ERRORS` compiler error at `flushSoftErrors`.
  * - Warnings are collected per module, in the order of the reports. `collectWarnings` renders them without duplicates.
  * - Lint findings are collected per module and are not deduplicated.
  *
- * What stops the pipeline first, wins: a fatal error beats a hard error.
+ * A fatal error beats the other errors.
  *
  * The driver and the scheduler own what is decided per source file around the printing: no warnings and lint findings for
  * std and package files or with `ignoreWarnings`, and the guard against visiting a module twice (circular imports).
@@ -50,8 +49,7 @@ public type DiagnosticEngine struct : IDiagnosticSink {
     Diagnostic fatal
     Vector<Diagnostic> syntaxErrors // All lexer and parser errors, ordered by their position
     bool hardErrorReported = false
-    Diagnostic hardError
-    Vector<ModuleDiagnostic> softErrors
+    Vector<ModuleDiagnostic> semanticErrors // Hard and soft ones, in the order of the reports
     Vector<ModuleDiagnostic> warnings
     Vector<ModuleDiagnostic> lintFindings
 }
@@ -70,11 +68,9 @@ public p DiagnosticEngine.report(FileId module, const Diagnostic& diagnostic) {
         case DiagnosticFamily::SEMANTIC: {
             if diagnostic.immediate {
                 this.reportFatal(diagnostic);
-            } else if diagnostic.soft {
-                this.addSoftError(module, diagnostic);
-            } else if !this.hardErrorReported {
-                this.hardErrorReported = true;
-                this.hardError = diagnostic;
+            } else {
+                this.hardErrorReported = this.hardErrorReported || !diagnostic.soft;
+                this.addSemanticError(module, diagnostic);
             }
         }
         case DiagnosticFamily::WARNING: { this.warnings.pushBack(ModuleDiagnostic(module, diagnostic)); }
@@ -110,15 +106,15 @@ p DiagnosticEngine.reportFatal(const Diagnostic& diagnostic) {
     }
 }
 
-// Collect a soft error, unless there is one at the same position. The first one wins, also with another message
-p DiagnosticEngine.addSoftError(FileId module, const Diagnostic& diagnostic) {
-    for unsigned long i = 0l; i < this.softErrors.getSize(); i++ {
-        const ModuleDiagnostic& existing = this.softErrors.get(i);
+// Collect a semantic error, unless there is one at the same position. The first one wins, also with another message
+p DiagnosticEngine.addSemanticError(FileId module, const Diagnostic& diagnostic) {
+    for unsigned long i = 0l; i < this.semanticErrors.getSize(); i++ {
+        const ModuleDiagnostic& existing = this.semanticErrors.get(i);
         if existing.diagnostic.span.file == diagnostic.span.file && existing.diagnostic.span.start == diagnostic.span.start {
             return;
         }
     }
-    this.softErrors.pushBack(ModuleDiagnostic(module, diagnostic));
+    this.semanticErrors.pushBack(ModuleDiagnostic(module, diagnostic));
 }
 
 /**
@@ -132,29 +128,27 @@ public const f<bool> DiagnosticEngine.mustStop() {
 
 /**
  * Checkpoint for the soft errors. If there are any, all of them turn into the fatal `UNRESOLVED_SOFT_ERRORS` error, in the order
- * of the reports. A hard error does not prevent that: the soft errors are also checked at places without a check for hard
- * errors before (e.g. ), and the scheduler does the `mustStop` checkpoint where `checkForHardError`.
- * Only an earlier fatal error stays.
+ * of the reports. With a hard or an earlier fatal error, nothing changes: the pipeline stops for those already.
  *
  * @param sourceManager Manager of the files, the soft errors are rendered when they are combined
  */
 public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
-    if this.fatalReported {
+    if this.fatalReported || this.hardErrorReported {
         return;
     }
     StringStream text;
     text << "There are unresolved errors. Please fix them and recompile.";
-    for unsigned long i = 0l; i < this.softErrors.getSize(); i++ {
-        text << "\n\n" << renderDiagnostic(sourceManager, this.softErrors.get(i).diagnostic);
+    for unsigned long i = 0l; i < this.semanticErrors.getSize(); i++ {
+        text << "\n\n" << renderDiagnostic(sourceManager, this.semanticErrors.get(i).diagnostic);
     }
-    if !this.softErrors.isEmpty() {
+    if !this.semanticErrors.isEmpty() {
         this.reportFatal(makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::UNRESOLVED_SOFT_ERRORS), Span(), text.str()));
     }
 }
 
 /**
- * The errors as data, for a caller that does not print them, e.g. the language server: the fatal and the hard error, if there are any, all syntax errors
- * and all soft errors. The
+ * The errors as data, for a caller that does not print them, e.g. the language server: the fatal error, if there is one, all syntax errors
+ * and all semantic errors. The
  * combined `UNRESOLVED_SOFT_ERRORS` error is left out, because it only repeats the soft ones
  *
  * @param errors Receives the errors
@@ -169,19 +163,23 @@ public const p DiagnosticEngine.collectErrors(Vector<Diagnostic>& errors) {
     } else if this.fatalReported && !isCombined {
         errors.pushBack(this.fatal);
     }
-    if this.hardErrorReported {
-        errors.pushBack(this.hardError);
-    }
-    for unsigned long i = 0l; i < this.softErrors.getSize(); i++ {
-        errors.pushBack(this.softErrors.get(i).diagnostic);
+    for unsigned long i = 0l; i < this.semanticErrors.getSize(); i++ {
+        errors.pushBack(this.semanticErrors.get(i).diagnostic);
     }
 }
 
 /**
- * @return Whether soft errors were collected
+ * @return Whether semantic errors were collected, hard or soft ones
  */
-public const f<bool> DiagnosticEngine.hasSoftErrors() {
-    return !this.softErrors.isEmpty();
+public const f<bool> DiagnosticEngine.hasSemanticErrors() {
+    return !this.semanticErrors.isEmpty();
+}
+
+/**
+ * @return Whether an error was reported that ends the compilation at once
+ */
+public const f<bool> DiagnosticEngine.hasFatalError() {
+    return this.fatalReported;
 }
 
 /**
@@ -202,10 +200,13 @@ public const f<String> DiagnosticEngine.renderStop(const SourceManager& sourceMa
     if this.fatalReported {
         return renderDiagnostic(sourceManager, this.fatal);
     }
+    StringStream text;
     if this.hardErrorReported {
-        return renderDiagnostic(sourceManager, this.hardError);
+        for unsigned long i = 0ul; i < this.semanticErrors.getSize(); i++ {
+            text << (i == 0ul ? "" : "\n\n") << renderDiagnostic(sourceManager, this.semanticErrors.get(i).diagnostic);
+        }
     }
-    return String();
+    return text.str();
 }
 
 /**

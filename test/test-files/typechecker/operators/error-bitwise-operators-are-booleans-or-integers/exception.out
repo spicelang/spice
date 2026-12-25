@@ -3,3 +3,15 @@ Wrong data type for operator: Cannot apply '|' operator on types string and int
 
 2  int calcResult = "test" | 6;
                     ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:3:26:
+Wrong data type for operator: Cannot apply '&' operator on types bool and double
+
+3  double otherResult = false & 6.7;
+                        ^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:4:26:
+Wrong data type for operator: Cannot apply '^' operator on types double and string
+
+4  string thirdResult = 6.7 ^ "test";
+                        ^^^^^^^^^^^^

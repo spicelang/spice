@@ -3,3 +3,9 @@ Limit of the generic instantiation exceeded: 'grow' has more than 4096 instances
 
 7  grow<B<T>>(n - 1);
    ^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:6:9:
+Limit of the generic instantiation exceeded: 'grow' has more than 4096 instances. Does a generic use itself with a new type every time?
+
+6  grow<A<T>>(n - 1);
+   ^^^^^^^^^^^^^^^^^

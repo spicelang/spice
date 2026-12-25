@@ -271,7 +271,9 @@ p AggregatePreparer.prepareStruct(NodeId def) {
             const NodeId interfaceNode = this.store.getChild(list.dataTypes, i);
             const QualType interfaceType = this.resolver.resolveDataType(interfaceNode);
             if this.resolver.isUnresolved(interfaceType) {
-                continue;
+                // The members of the struct count every declared interface, so there is no struct without one of them
+                this.aborted = true;
+                return;
             }
             if !is(this.sema.types, interfaceType, TypeKind::INTERFACE) {
                 this.resolver.abortWithError(SemanticErrorType::EXPECTED_INTERFACE_TYPE, this.getSpan(interfaceNode),

@@ -42,7 +42,7 @@ f<bool> RecordingVisitor.ensureInferred(ModuleId module) {
     return module.index != this.uninferredModule;
 }
 
-f<bool> RecordingVisitor.hasSoftErrors() {
+f<bool> RecordingVisitor.hasSemanticErrors() {
     return this.softErrorAt != UINT_MAX_VALUE && this.visits.getSize() > cast<unsigned long>(this.softErrorAt);
 }
 
@@ -105,8 +105,8 @@ f<bool> testTheRootIsVisitedFirstAndItsDependenciesInTheOrderOfTheirNames() {
 }
 
 #[test]
-f<bool> testSoftErrorsEndTheRoundsBehindTheFirstModuleThatFinishes() {
-    // main imports a and b. The soft error comes with the visit of main: a is the first module that finishes its loop, and b is never visited
+f<bool> testSemanticErrorsDoNotEndTheRounds() {
+    // main imports a and b. The error comes with the visit of main: a and b are visited nevertheless, so that their errors are reported, too
     ModuleGraph graph;
     const ModuleId root = addRoot(graph);
     const ModuleId b = addModule(graph, "b", root);
@@ -118,8 +118,8 @@ f<bool> testSoftErrorsEndTheRoundsBehindTheFirstModuleThatFinishes() {
     visitor.softErrorAt = 0u;
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
-    assert !rounds.run(root);
-    assert describe(visitor) == "0 2";
+    assert rounds.run(root);
+    assert describe(visitor) == "0 2 1";
     return true;
 }
 
@@ -275,7 +275,7 @@ p LoadingVisitor.ctor(ModuleGraph* graph) {
     this.loaded = false;
 }
 
-f<bool> LoadingVisitor.hasSoftErrors() {
+f<bool> LoadingVisitor.hasSemanticErrors() {
     return false;
 }
 
@@ -308,7 +308,7 @@ f<bool> testAModuleThatIsLoadedWhileTheRoundsRunIsVisited() {
     return true;
 }
 
-// A variable without a type ends the rounds, behind the loop of its module and only if no soft error was reported
+// A variable without a type ends the rounds, behind the loop of its module and only if no error was reported
 #[test]
 f<bool> testAnUninferredVariableEndsTheRoundsBehindTheLoopOfItsModule() {
     ModuleGraph graph;
@@ -321,7 +321,7 @@ f<bool> testAnUninferredVariableEndsTheRoundsBehindTheLoopOfItsModule() {
     assert !rounds.run(root);
     assert visitor.inferenceChecks.getSize() >= 1ul && visitor.inferenceChecks.get(0ul) == 0u;
     assert rounds.aborted;
-    // A soft error ends the loop before the check: the soft errors come first
+    // Behind an error, a variable without a type is expected, so it is not checked
     AnalysisTables analysis2;
     RecordingVisitor soft = RecordingVisitor(&analysis2);
     soft.uninferredModule = 0u;
@@ -329,6 +329,6 @@ f<bool> testAnUninferredVariableEndsTheRoundsBehindTheLoopOfItsModule() {
     IModuleVisitor* softPtr = &soft;
     ModuleRounds softRounds = ModuleRounds(&graph, &analysis2, softPtr);
     softRounds.run(root);
-    assert soft.inferenceChecks.getSize() == 0ul && softRounds.aborted;
+    assert soft.inferenceChecks.getSize() == 0ul && !softRounds.aborted;
     return true;
 }

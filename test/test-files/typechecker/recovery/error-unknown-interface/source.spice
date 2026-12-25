@@ -1,0 +1,8 @@
+type Shape struct : Drawable {
+    int sides
+}
+
+f<int> main() {
+    Shape shape;
+    shape.sides = 3;
+}

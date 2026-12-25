@@ -102,7 +102,7 @@ are sent as `window/showMessage`.
 This is the largest part of the work. Today the pipeline is made to stop at errors:
 
 - The loader ends the visit of a module, whose front end failed.
-- `DiagnosticEngine` keeps only the first fatal error, apart from the lexer and parser errors, and the first hard error.
+- `DiagnosticEngine` keeps only the first fatal error, apart from the lexer and parser errors.
 
 Recovery is also useful for `spice build` and should be the same for both.
 
@@ -201,7 +201,9 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
 - [ ] Phase 2: diagnostics while typing
     - [x] Overlay file system
     - [x] Lexer and parser recovery: all syntax errors of a file are reported
-    - [ ] Error nodes, error type and recovery in the middle end
+    - [x] Errors of all bodies and modules: a hard error no longer stops the check
+    - [ ] Failed declarations: the preparation goes on behind them, and their uses are silent
+    - [ ] Error nodes and error type, so that files with syntax errors are checked
     - [ ] Fuzzing of recovery
 - [ ] Phase 3: navigation
     - [ ] Symbol index

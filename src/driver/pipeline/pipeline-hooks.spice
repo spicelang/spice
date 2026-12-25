@@ -338,7 +338,7 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     bool ok = rounds.run(mainModule);
     if ok {
         globals.requireAll();
-        ok = !visitor.hasHardError() && !visitor.hasSoftErrors();
+        ok = !visitor.hasHardError() && !visitor.hasSemanticErrors();
         // The evaluations checked bodies, whose instances wait for their check
         ok = ok && rounds.run(mainModule);
     }

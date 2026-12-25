@@ -21,10 +21,10 @@ public type IModuleVisitor interface {
     /**
      * @return Whether soft errors were reported so far, in any module.
      */
-    public f<bool> hasSoftErrors();
+    public f<bool> hasSemanticErrors();
 
     /**
-     * Ends the loop of a module once its soft errors are flushed: a variable that no type could be inferred for is fatal
+     * Ends the loop of a module without errors: a variable that no type could be inferred for is fatal
      *
      * @param module The module whose loop is done
      * @return False if the compilation ends with a fatal error
@@ -38,8 +38,7 @@ public type IModuleVisitor interface {
  * that it imports are visited in between, and a module is not visited before every module that imports it has had its first visit (the dependants gate), except
  * the ones in the same import cycle. A last sweep over all modules in the order of their creation visits the ones that were asked for a visit after they were done.
  *
- * The loop of a module ends the compilation if soft errors were reported by then, in any module (`checkForSoftErrors` behind the loop). The modules behind the
- * first one that finishes are not visited then: a body of theirs can ask for runtime modules that are never loaded.
+ * Errors do not end the rounds, so that the errors of all modules are reported. Only a visit that returns false does.
  *
  * Differences, none of which changes a result:
  * - The sweep ends if no visit was possible. The gate cannot refuse for good (a module that nobody imports has no dependants to wait for), so this is not
@@ -147,10 +146,8 @@ f<bool> ModuleRounds.post(ModuleId module) {
     }
     this.running[index] = false;
     this.completed[index] = true;
-    if this.visitor.hasSoftErrors() {
-        this.aborted = true;
-    }
-    if !this.aborted && !this.visitor.ensureInferred(module) {
+    // Behind an error, a variable without a type is expected
+    if !this.aborted && !this.visitor.hasSemanticErrors() && !this.visitor.ensureInferred(module) {
         this.aborted = true;
     }
     return visited;

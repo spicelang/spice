@@ -67,8 +67,8 @@ public p BodyVisitor.setEngine(const DiagnosticEngine* engine) {
     this.engine = engine;
 }
 
-public f<bool> BodyVisitor.hasSoftErrors() {
-    return this.engine != nil<const DiagnosticEngine*> && this.engine.hasSoftErrors();
+public f<bool> BodyVisitor.hasSemanticErrors() {
+    return this.engine != nil<const DiagnosticEngine*> && this.engine.hasSemanticErrors();
 }
 
 public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
@@ -82,7 +82,8 @@ public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
         this.progress.finishTypeCheckerPost();
     }
     this.hardError = this.hardError || bodyChecker.hardErrorReported;
-    return !this.hardError; // A body that was checked on demand, in the middle of another one, counts as well
+    // The other bodies are checked, too, so that all errors are reported. Only a fatal error ends the check
+    return this.engine == nil<const DiagnosticEngine*> ? !this.hardError : !this.engine.hasFatalError();
 }
 
 /**

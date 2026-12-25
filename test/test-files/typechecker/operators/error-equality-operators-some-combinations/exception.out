@@ -3,3 +3,9 @@ Wrong data type for operator: Cannot apply '==' operator on types string and dou
 
 2  if ("test" == 5.6) {
        ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:5:9:
+Wrong data type for operator: Cannot apply '!=' operator on types string and int
+
+5  if ("test" != 5) {
+       ^^^^^^^^^^^

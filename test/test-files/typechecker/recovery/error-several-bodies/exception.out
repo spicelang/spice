@@ -1,0 +1,23 @@
+[Error|Semantic] ./source.spice:4:13:
+Referenced undefined variable: The variable 'undefinedVariable' could not be found
+
+4  int a = undefinedVariable;
+           ^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:9:5:
+Wrong data type for operator: Cannot apply '=' operator on types int and string
+
+9  int c = "text";
+   ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:16:5:
+Referenced undefined function: Function/procedure/struct 'undefinedFunction' could not be found
+
+16  undefinedFunction();
+    ^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./helper.spice:2:5:
+Wrong data type for operator: Cannot apply '=' operator on types bool and int
+
+2  bool d = 1;
+   ^^^^^^^^^^

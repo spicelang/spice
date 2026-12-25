@@ -3,3 +3,27 @@ Wrong data type for operator: Cannot apply '--' operator on type string
 
 2  --"test";
    ^^^^^^^^
+
+[Error|Semantic] ./source.spice:3:5:
+Wrong data type for operator: Cannot apply '++' operator on type bool
+
+3  ++true;
+   ^^^^^^
+
+[Error|Semantic] ./source.spice:4:5:
+Wrong data type for operator: Cannot apply '--' operator on type double
+
+4  --4.5;
+   ^^^^^
+
+[Error|Semantic] ./source.spice:7:17:
+Wrong data type for operator: Cannot apply '++' operator on type double
+
+7  variable1 = ++variable1;
+               ^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:9:17:
+Wrong data type for operator: Cannot apply '--' operator on type bool
+
+9  variable2 = --variable2;
+               ^^^^^^^^^^^
