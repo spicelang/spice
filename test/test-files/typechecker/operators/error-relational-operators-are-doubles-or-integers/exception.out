@@ -3,3 +3,9 @@ Wrong data type for operator: Cannot apply '>' operator on types double and stri
 
 3  while (variable > "test") {
           ^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:6:12:
+Wrong data type for operator: Cannot apply '<=' operator on types string and string
+
+6  while ("" <= "test") {
+          ^^^^^^^^^^^^

@@ -43,7 +43,7 @@ The rendered semantic error looks like `[Error|Semantic] <path>:<line>:<col>:\n<
      ```spice
      // Soft error: reported, the check goes on, the compilation fails at the next flush
      this.ctx.softError(SemanticErrorType::YOUR_NEW_TYPE, node, String("Specific detail about what went wrong"));
-     // Hard error: the engine keeps only the first one, the compilation stops at the next checkpoint
+     // Hard error: the check goes on, the compilation stops at the next checkpoint
      this.ctx.hardError(SemanticErrorType::YOUR_NEW_TYPE, node, String("Specific detail about what went wrong"));
      // Fatal error: the compilation stops at once, pending soft errors are dropped
      this.ctx.fatalError(SemanticErrorType::YOUR_NEW_TYPE, node, String("Specific detail about what went wrong"));
@@ -60,9 +60,10 @@ Keep prefixes terse and consistent with existing entries; put the specifics in t
 
 - Lexer, parser, CLI, compiler and linker errors are fatal: the first one is kept, later ones are dropped.
 - A semantic error with `immediate` set is fatal like those. A hard semantic error stops the pipeline at the next
-  `mustStop()` checkpoint, and the code between the report and the checkpoint still runs. A soft semantic error is
-  collected for the whole compilation and reported together at `flushSoftErrors` (as the details of one
-  `UNRESOLVED_SOFT_ERRORS` compiler error).
+  `mustStop()` checkpoint, and the code between the report and the checkpoint still runs, so the bodies behind it are
+  checked, too. A soft semantic error is reported at `flushSoftErrors` (as the details of one `UNRESOLVED_SOFT_ERRORS`
+  compiler error), unless there is a hard error. Hard and soft errors are collected for the whole compilation and printed
+  together, one per position.
 
 The order and the stop points are visible in the output, so they are part of the contract: keep them when you change a stage.
 

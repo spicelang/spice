@@ -211,7 +211,7 @@ public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagno
     loader.observer = observer;
 
     bool ok = loader.load(options.mainSourceFile) && pipelineHooks.runMiddleEnd(loader.root);
-    ok = ok && !this.context.engine.mustStop() && !this.context.engine.hasSoftErrors();
+    ok = ok && !this.context.engine.mustStop() && !this.context.engine.hasSemanticErrors();
     if ok {
         this.collectWarnings(loader, diagnostics);
     } else {

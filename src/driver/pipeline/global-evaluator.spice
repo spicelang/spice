@@ -117,7 +117,7 @@ public f<bool> GlobalEvaluator.evaluateConstant(ModuleId module, NodeId node, Qu
     const SirBodyId bodyId = this.visitor.checkConstantExpression(module, node, valueType);
     if bodyId == noSirBodyId() {
         // Without an error, the check gave up, which must not go unnoticed
-        if !this.visitor.hasSoftErrors() {
+        if !this.visitor.hasSemanticErrors() {
             this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, getHeader(*this.visitor.getStore(module), node).span,
                 String("The expression cannot be evaluated at compile time"));
         }
@@ -146,7 +146,7 @@ f<bool> GlobalEvaluator.evaluate(DeclId global) {
     const Span span = this.sema.decls.get(global).span;
     if bodyId == noSirBodyId() {
         // Every error has been reported. Without one, the check gave up, which must not leave the global at zero
-        if !this.visitor.hasSoftErrors() {
+        if !this.visitor.hasSemanticErrors() {
             this.report(SemanticErrorType::COMPTIME_UNSUPPORTED, span, String("The initializer cannot be evaluated at compile time"));
         }
         return false;
@@ -213,7 +213,7 @@ f<bool> GlobalEvaluator.run(SirBodyId bodyId, const QualType& resultType, const 
             (this.checkFunctionVisibility(global, evaluator.imageFunctions, span) && this.checkLambdaModules(global, evaluator.imageLambdas, span));
     }
     // A callee that has errors, or a global without a value, has been reported
-    if status != EvalStatus::ERROR || !this.visitor.hasSoftErrors() {
+    if status != EvalStatus::ERROR || !this.visitor.hasSemanticErrors() {
         // A callee that is being checked needs the value of this global
         if status == EvalStatus::CYCLE && isDeclId(global) {
             const String name = String(this.interner.get(this.sema.decls.get(global).name));

@@ -3,3 +3,9 @@ Invalid iterator: No getIterator() function found for the given iterable type
 
 11  foreach dyn item : c {
                        ^
+
+[Error|Semantic] ./source.spice:7:1:
+Interface method not implemented: The struct 'Container' does not implement method 'f<IIterator<int>> IIterable<int>.getIterator<int>()'.
+
+7  type Container<T> struct : IIterable<T> {}
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Mutation fuzzer for the front end (lexer, parser) and the formatter of the Spice compiler.
+"""Mutation fuzzer for the front end (lexer, parser), the semantic analysis and the formatter of the Spice compiler.
 
 The fuzzer takes the Spice files of the repository as seeds, mutates them on token and byte level and runs a built
 compiler on each mutant, in a separate process. A mutant is expected to produce a normal diagnostic (exit code 0 or 1),
-never a crash. There are two targets:
+never a crash. There are three targets:
 
 - ``parse``: ``spice build <file> --dump-ast --abort-after-dump``. Findings: a crash (signal, e.g. SIGABRT of a panic), a hang, a
   sanitizer report, an internal compiler error, or an unexpected exit code.
+- ``check``: ``spice build <file> --dump-symtab --abort-after-dump``, which runs the semantic analysis, too. The analysis goes
+  on behind an error, so it has to cope with the incomplete results of the failed parts. Findings: like for ``parse``.
 - ``format``: ``spice format --stdout -``. Findings: the same as for ``parse``, plus properties of the formatter: the
   formatted code has to be accepted by the formatter again (``format-output-rejected``) and formatting it a second time
   must not change it (``format-not-idempotent``). With ``--check-tokens``, the formatter must not change anything but the
@@ -64,7 +66,8 @@ OK_EXIT_CODES = {0, 1}  # Success, and the error that ended the compilation (pri
 MINIMIZE_MAX_RUNS = 400
 
 # Output of a compiler that crashed in a controlled way, which is as much a finding as a crash. Matches the first line
-INTERNAL_ERROR_STDOUT = re.compile(r"^.*Internal compiler error.*$", re.IGNORECASE | re.MULTILINE)
+# Only at the start of a line or behind the header: a diagnostic quotes the source, which can contain any text
+INTERNAL_ERROR_STDOUT = re.compile(r"^(?:\[Error\|Compiler\] )?Internal compiler error.*$", re.IGNORECASE | re.MULTILINE)
 INTERNAL_ERROR = re.compile(
     r"^.*(SUMMARY: \w*Sanitizer|ERROR: \w*Sanitizer|Internal compiler error|Assertion .* failed|terminate called"
     r"|Stack dump|PLEASE submit a bug report).*$",
@@ -335,6 +338,15 @@ class ParseTarget(Target):
         return (signature, result) if signature else None
 
 
+class CheckTarget(ParseTarget):
+    """The mutant is checked on its own: one, that imports a file next to its seed, is rejected before the semantic analysis"""
+
+    name = "check"
+
+    def command(self) -> list[str]:
+        return [str(self.compiler), "build", "fuzz.spice", "--dump-symtab", "--abort-after-dump"]
+
+
 class FormatTarget(Target):
     name = "format"
 
@@ -364,7 +376,7 @@ class FormatTarget(Target):
         return None
 
 
-TARGETS = {"parse": ParseTarget, "format": FormatTarget}
+TARGETS = {"parse": ParseTarget, "check": CheckTarget, "format": FormatTarget}
 
 
 # ---------------------------------------------------------------------------------------------------------------------

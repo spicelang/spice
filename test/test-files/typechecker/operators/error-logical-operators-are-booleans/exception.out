@@ -3,3 +3,9 @@ Wrong data type for operator: Cannot apply '||' operator on types string and boo
 
 2  if ("test" || false) {
        ^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:5:9:
+Wrong data type for operator: Cannot apply '&&' operator on types bool and int
+
+5  if (true && 6) {
+       ^^^^^^^^^

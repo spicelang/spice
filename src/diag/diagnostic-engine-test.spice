@@ -25,12 +25,13 @@ f<bool> testFatalErrorsKeepTheFirst() {
     const FileId file = sourceManager.addString(String("source.spice"), String("abc\ndef\n"));
     DiagnosticEngine engine;
     assert !engine.mustStop() && engine.renderStop(sourceManager).isEmpty();
-    // A hard semantic error stops the pipeline at the next checkpoint. The first one wins
+    // Hard semantic errors stop the pipeline at the next checkpoint, all of them are rendered
     engine.report(file, makeTestError(file, 0u, 3u, "first", false));
     engine.report(file, makeTestError(file, 4u, 7u, "second", false));
-    assert engine.mustStop();
-    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: first\n\n1  abc\n   ^^^";
-    // A fatal error that comes later beats the hard error.
+    assert engine.mustStop() && !engine.hasFatalError() && engine.hasSemanticErrors();
+    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: first\n\n1  abc\n   ^^^\n\n" +
+        "[Error|Semantic] source.spice:2:1:\nDuplicate symbol: second\n\n2  def\n   ^^^";
+    // A fatal error that comes later beats the hard errors.
     engine.report(file, makeDiagnostic(DiagnosticFamily::PARSER, 0u, Span(file, 4u, 5u), String("one")));
     engine.report(file, makeDiagnostic(DiagnosticFamily::LEXER, 0u, Span(file, 0u, 1u), String("two")));
     // All syntax errors are rendered, ordered by their position
@@ -50,7 +51,7 @@ f<bool> testSoftErrorsAreCollectedForAllModules() {
     engine.report(first, makeTestError(first, 8u, 11u, "two", true));
     // The same offset in another file is another position
     engine.report(second, makeTestError(second, 0u, 3u, "other module", true));
-    assert !engine.mustStop() && engine.hasSoftErrors();
+    assert !engine.mustStop() && engine.hasSemanticErrors();
     engine.flushSoftErrors(sourceManager);
     assert engine.mustStop();
     assert engine.renderStop(sourceManager) == "[Error|Compiler]:\nUnresolved soft errors: There are unresolved errors. Please fix them and recompile.\n\n" +
@@ -65,33 +66,22 @@ f<bool> testFlushWithoutSoftErrorsDoesNotStop() {
     SourceManager sourceManager;
     DiagnosticEngine engine;
     engine.flushSoftErrors(sourceManager);
-    assert !engine.mustStop() && !engine.hasSoftErrors();
+    assert !engine.mustStop() && !engine.hasSemanticErrors();
     return true;
 }
 
 #[test]
-f<bool> testSoftErrorsWinOverAHardErrorAtAFlush() {
+f<bool> testAFlushWithAHardErrorKeepsTheErrorsAsTheyAre() {
     SourceManager sourceManager;
-    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\n"));
+    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\nbbb\n"));
     DiagnosticEngine engine;
     engine.report(file, makeTestError(file, 0u, 3u, "soft", true));
-    engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
-    // Without a checkpoint for the hard error in between, the compilation aborts with the soft errors
+    engine.report(file, makeTestError(file, 4u, 7u, "hard", false));
+    // The same position as the soft error: dropped
+    engine.report(file, makeTestError(file, 0u, 3u, "dropped", false));
     engine.flushSoftErrors(sourceManager);
-    assert engine.renderStop(sourceManager).startsWith("[Error|Compiler]:\nUnresolved soft errors:");
-    return true;
-}
-
-#[test]
-f<bool> testHardErrorBeatsSoftErrorsIfTheCheckpointComesFirst() {
-    SourceManager sourceManager;
-    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\n"));
-    DiagnosticEngine engine;
-    engine.report(file, makeTestError(file, 0u, 3u, "soft", true));
-    engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
-    // The scheduler stops at mustStop() and does not flush, as checkForHardError comes before checkForSoftErrors
-    assert engine.mustStop();
-    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: hard\n\n1  aaa\n   ^^^";
+    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: soft\n\n1  aaa\n   ^^^\n\n" +
+        "[Error|Semantic] source.spice:2:1:\nDuplicate symbol: hard\n\n2  bbb\n   ^^^";
     return true;
 }
 

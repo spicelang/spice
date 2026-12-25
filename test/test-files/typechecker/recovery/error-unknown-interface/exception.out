@@ -1,0 +1,26 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:3:21:
+Unknown datatype: Unknown datatype 'MissingOne'
+
+3  type Shape struct : MissingOne, MissingTwo {
+                       ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:3:33:
+Unknown datatype: Unknown datatype 'MissingTwo'
+
+3  struct : MissingOne, MissingTwo {
+                        ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:7:22:
+Unknown datatype: Unknown datatype 'MissingOne'
+
+7  type Box<T> struct : MissingOne {
+                        ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:24:21:
+Referenced undefined variable: The variable 'undefinedVariable' could not be found
+
+24  int unrelated = undefinedVariable;
+                    ^^^^^^^^^^^^^^^^^

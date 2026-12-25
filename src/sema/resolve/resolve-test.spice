@@ -146,7 +146,7 @@ f<bool> testEnumItemsGetTheNextFreeValue() {
 f<bool> testDuplicateEnumValueIsASoftError() {
     ResolveRun run = ResolveRun("type E enum {\n    A = 1,\n    B = 1\n}\n");
     assert run.hasError("./source.spice:3:5:", "Duplicate enum item value, please use another");
-    assert run.engine.hasSoftErrors();
+    assert run.engine.hasSemanticErrors();
     return true;
 }
 

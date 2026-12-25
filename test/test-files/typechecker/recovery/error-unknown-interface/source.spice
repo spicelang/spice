@@ -1,0 +1,25 @@
+type T dyn;
+
+type Shape struct : MissingOne, MissingTwo {
+    int sides
+}
+
+type Box<T> struct : MissingOne {
+    T item
+}
+
+p Shape.grow() {
+    this.sides++;
+}
+
+f<int> main() {
+    Shape shape;
+    shape.sides = 3;
+    shape.grow();
+    Shape other = Shape{1};
+    Shape* pointer = &other;
+    printf("%d", pointer.sides);
+    Box<int> box;
+    box.item++;
+    int unrelated = undefinedVariable;
+}

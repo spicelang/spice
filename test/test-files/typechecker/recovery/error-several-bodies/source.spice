@@ -1,0 +1,17 @@
+import "helper";
+
+p first() {
+    int a = undefinedVariable;
+    int b = a + 1; // Silent: the type of a is unknown because of the error above
+}
+
+p second() {
+    int c = "text";
+}
+
+f<int> main() {
+    first();
+    second();
+    helper();
+    undefinedFunction();
+}
