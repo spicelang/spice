@@ -466,6 +466,13 @@ public const f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out
 }
 
 /**
+ * @return Whether a struct, interface or union has the type already
+ */
+public const f<bool> InstanceTable.hasType(TypeId typeId) {
+    return this.byType.contains(typeId);
+}
+
+/**
  * Register a type as another name of an instance. The instantiation of `Box<const int>` finds the instance of `Box<int>`, if the condition of the template
  * parameter makes `int` of it: the instance has the type with the template types that the conditions chose, and the requested type stays what the
  * program wrote

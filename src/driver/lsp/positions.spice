@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 /**
  * A position of the protocol: the line and the column, both zero-based. The unit of the column is the negotiated position encoding
  */
@@ -14,28 +17,63 @@ public p LspPosition.ctor() {
 }
 
 /**
- * Convert a byte offset of a text into a position of the protocol
+ * The starts of the lines of a text. A position of the text is found in the time of its line, not of all the text in front of it
+ */
+public type LineIndex struct {
+    Vector<unsigned long> lineStarts // Byte offsets
+}
+
+public p LineIndex.ctor(const String& text) {
+    this.lineStarts.pushBack(0ul);
+    const unsigned long length = text.getLength();
+    for unsigned long i = 0ul; i < length; i++ {
+        const int c = cast<int>(text[i]);
+        // The protocol also counts a lone '\r' as a line break
+        if c == '\n' || (c == '\r' && (i + 1ul >= length || cast<int>(text[i + 1ul]) != '\n')) {
+            this.lineStarts.pushBack(i + 1ul);
+        }
+    }
+}
+
+/**
+ * Convert a byte offset of the text into a position of the protocol
  *
- * @param text UTF-8 text
+ * @param text UTF-8 text, that the index was built from
  * @param offset Byte offset. An offset behind the end stands for the end
  * @param utf8 Whether the column counts bytes, otherwise it counts UTF-16 code units
  * @return Position
  */
-public f<LspPosition> getPosition(const String& text, unsigned long offset, bool utf8) {
-    result = LspPosition();
+public const f<LspPosition> LineIndex.getPosition(const String& text, unsigned long offset, bool utf8) {
     const unsigned long length = text.getLength();
     const unsigned long end = offset < length ? offset : length;
-    for unsigned long i = 0ul; i < end; i++ {
+    // The last line, that starts at or in front of the offset
+    unsigned long low = 0ul;
+    unsigned long high = this.lineStarts.getSize();
+    while high - low > 1ul {
+        const unsigned long middle = (low + high) / 2ul;
+        if this.lineStarts.get(middle) <= end {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    result = LspPosition();
+    result.line = low;
+    for unsigned long i = this.lineStarts.get(low); i < end; i++ {
         const int c = cast<int>(text[i]);
-        // The protocol also counts a lone '\r' as a line break
-        if c == '\n' || (c == '\r' && (i + 1ul >= length || cast<int>(text[i + 1ul]) != '\n')) {
-            result.line++;
-            result.character = 0ul;
-        } else if utf8 {
+        if utf8 {
             result.character++;
         } else if (c & 0xC0) != 0x80 {
             // A code point of four bytes is a surrogate pair in UTF-16
             result.character += c >= 0xF0 ? 2ul : 1ul;
         }
     }
+}
+
+/**
+ * Convert a single offset. For several offsets of a text, build a `LineIndex` once
+ */
+public f<LspPosition> getPosition(const String& text, unsigned long offset, bool utf8) {
+    const LineIndex index = LineIndex(text);
+    return index.getPosition(text, offset, utf8);
 }

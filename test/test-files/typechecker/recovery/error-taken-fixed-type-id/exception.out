@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:1:
+Duplicate symbol: Another type has the same name and fixed type id
+
+7  #[core.compiler.fixedTypeId = 256]
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

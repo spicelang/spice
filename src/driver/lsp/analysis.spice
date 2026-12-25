@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "std/io/filepath";
 
@@ -124,6 +125,7 @@ public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSys
     foreach const String& modulePath : modulePaths {
         analysis.files.pushBack(getCanonicalPath(modulePath));
     }
+    UnorderedMap<unsigned int, LineIndex> lineIndexes; // Built once per file, that has a diagnostic
     foreach const Diagnostic& diagnostic : diagnostics {
         LspDiagnostic converted;
         converted.isError = diagnostic.severity == Severity::ERROR;
@@ -133,8 +135,13 @@ public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSys
         if diagnostic.span.isValid() {
             const SourceFile& file = context.sourceManager.getFile(diagnostic.span.file);
             converted.path = getCanonicalPath(file.path);
-            converted.start = getPosition(file.text, cast<unsigned long>(diagnostic.span.start), utf8);
-            converted.end = getPosition(file.text, cast<unsigned long>(diagnostic.span.stop), utf8);
+            const unsigned int fileIndex = diagnostic.span.file.index;
+            if !lineIndexes.contains(fileIndex) {
+                lineIndexes.upsert(fileIndex, LineIndex(file.text));
+            }
+            const LineIndex& lines = lineIndexes.get(fileIndex);
+            converted.start = lines.getPosition(file.text, cast<unsigned long>(diagnostic.span.start), utf8);
+            converted.end = lines.getPosition(file.text, cast<unsigned long>(diagnostic.span.stop), utf8);
         }
         analysis.hasErrors = analysis.hasErrors || converted.isError;
         analysis.diagnostics.pushBack(converted);

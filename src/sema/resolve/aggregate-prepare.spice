@@ -242,6 +242,16 @@ f<bool> AggregatePreparer.containsAggregateByValue(const QualType& fieldType, Ty
 
 // ─── struct ───────────────────────────────────────────────────────────────────
 
+// Two declarations get the same type, if they share the name and ask for the same `core.compiler.fixedTypeId`, e.g. in a copy of a std file
+f<bool> AggregatePreparer.rejectTakenType(NodeId def, DeclId decl, TypeId typeId) {
+    if !this.sema.instances.hasType(typeId) {
+        return false;
+    }
+    this.resolver.softError(SemanticErrorType::DUPLICATE_SYMBOL, this.getSpan(def), String("Another type has the same name and fixed type id"));
+    this.sema.resolved.addFailedDecl(decl);
+    return true;
+}
+
 /**
  * A struct: its template list, interfaces and fields, then its instance
  */
@@ -295,6 +305,9 @@ p AggregatePreparer.prepareStruct(NodeId def) {
 
     // The type of the struct is known before the fields, so a field can have a pointer to it
     const TypeId typeId = this.sema.types.getNominal(TypeKind::STRUCT, header.name, structDecl.customTypeId, templateTypes);
+    if this.rejectTakenType(def, decl, typeId) {
+        return;
+    }
 
     // Fields
     Vector<QualType> fieldTypes;
@@ -369,6 +382,9 @@ p AggregatePreparer.prepareUnion(NodeId def) {
         return;
     }
     const TypeId typeId = this.sema.types.getNominal(TypeKind::UNION, header.name, unionDecl.customTypeId, templateTypes);
+    if this.rejectTakenType(def, decl, typeId) {
+        return;
+    }
 
     Vector<QualType> fieldTypes;
     Vector<TypeId> visited;
@@ -442,6 +458,9 @@ p AggregatePreparer.prepareInterface(NodeId def) {
         return;
     }
     const TypeId typeId = this.sema.types.getNominal(TypeKind::INTERFACE, header.name, interfaceDecl.customTypeId, templateTypes);
+    if this.rejectTakenType(def, decl, typeId) {
+        return;
+    }
     QualType interfaceType = QualType(typeId, getDefaultQualifiers(TypeKind::INTERFACE));
     interfaceType.quals.set(QUAL_PUBLIC, header.isPublic);
 

@@ -35,6 +35,9 @@ else:
     mode = "parse"
 if b"SEGV" in source:
     os.kill(os.getpid(), signal.SIGSEGV)
+if b"PANIC" in source:
+    sys.stderr.write("Program panicked at ../std/data/vector.spice:201:9: Access index out of bounds\\n")
+    sys.exit(1)
 if b"HANG" in source:
     time.sleep(30)
 if b"ASAN" in source:
@@ -158,6 +161,12 @@ class ClassifyTest(unittest.TestCase):
         header = b"[Error|Compiler]:\nInternal compiler error: broken\n"
         self.assertTrue(ff.classify_crash(self.result(1, stdout=header)).startswith("internal-"))
 
+    def test_panics_are_told_apart_by_the_calling_function(self):
+        def panic(function):
+            return f"Program panicked at v.spice:1:1: x\n  #0  0x5ebb  get(int) + 0x1\n  #1  0x5ebc  {function}(int) + 0x1f".encode()
+
+        self.assertNotEqual(ff.classify_crash(self.result(1, stderr=panic("a"))), ff.classify_crash(self.result(1, stderr=panic("b"))))
+
     def test_stdout_is_not_searched_for_internal_errors(self):
         self.assertIsNone(ff.classify_crash(self.result(0, stdout=b"// Assertion x failed\n")))
 
@@ -196,6 +205,56 @@ class RunTest(unittest.TestCase):
         # The formatter prints its controlled internal errors to stdout and exits with 1
         self.assertTrue(self.signature("format", b"TOKENS").startswith("internal-"))
 
+    def test_panic_is_a_finding(self):
+        # A panic exits like a diagnostic
+        self.assertTrue(self.signature("parse", b"PANIC").startswith("internal-Program panicked at"))
+
+    def test_lsp_answers_are_compared_per_step(self):
+        def publish(*messages):
+            return {"method": "textDocument/publishDiagnostics", "params": {"uri": "file:///a", "diagnostics": list(messages)}}
+
+        def answers(*per_step):
+            return [message for index, step in enumerate(per_step) for message in (*step, {"id": f"sync-{index}"})]
+
+        same = [[publish("x")], [publish("x")], [publish()], [publish("x")], []]
+        self.assertIsNone(ff.compare_lsp_steps(answers(*same), 5))
+        changed = [[publish("x")], [publish("x")], [publish()], [publish("x", "y")], []]
+        self.assertEqual("lsp-diagnostics-changed", ff.compare_lsp_steps(answers(*changed), 5))
+        self.assertEqual("lsp-protocol", ff.compare_lsp_steps(answers(*same[:2]), 5))
+        self.assertEqual("lsp-protocol", ff.compare_lsp_steps(answers(*same), 5, ["format"]))
+        self.assertIsNone(ff.compare_lsp_steps(answers(*same) + [{"id": "format", "result": None}], 5, ["format"]))
+
+    def test_lsp_messages_end_at_an_incomplete_one(self):
+        output = ff.lsp_frame({"id": 1}) + ff.lsp_frame({"id": 2})[:-3]
+        self.assertEqual([1], [message["id"] for message in ff.lsp_messages(output)])
+
+    def test_imported_files_of_a_seed(self):
+        (self.tmp / "sub").mkdir()
+        (self.tmp / "source.spice").write_bytes(b'import "std/data/vector";\nimport "sub/a";\nimport "missing";\n')
+        (self.tmp / "sub" / "a.spice").write_bytes(b'public import "b" as b;\n')
+        (self.tmp / "sub" / "b.spice").write_bytes(b"")
+        self.assertEqual({"sub/a.spice", "sub/b.spice"}, set(ff.imported_files(self.tmp / "source.spice")))
+
+    def test_imported_platform_variants_and_main_relative_imports(self):
+        (self.tmp / "sub").mkdir()
+        (self.tmp / "source.spice").write_bytes(b'import "sub/a";\n')
+        (self.tmp / "sub" / "a_x86_64.spice").write_bytes(b'import "@/shared";\n')
+        (self.tmp / "sub" / "a_linux_aarch64.spice").write_bytes(b"")
+        (self.tmp / "sub" / "a_other.spice").write_bytes(b"")
+        (self.tmp / "shared.spice").write_bytes(b"")
+        self.assertEqual({"sub/a_x86_64.spice", "sub/a_linux_aarch64.spice", "shared.spice"},
+                         set(ff.imported_files(self.tmp / "source.spice")))
+
+    def test_identical_seeds_keep_their_own_imports(self):
+        for name in ("one", "two"):
+            (self.tmp / name).mkdir()
+            (self.tmp / name / "source.spice").write_bytes(b'import "dep";\n')
+            (self.tmp / name / "dep.spice").write_bytes(name.encode())
+        imports = {}
+        corpus = ff.load_corpus([self.tmp / "one" / "source.spice", self.tmp / "two" / "source.spice"], imports)
+        self.assertEqual(corpus[0], corpus[1])
+        self.assertEqual([b"one", b"two"], [imports[index]["dep.spice"] for index in (0, 1)])
+
     def test_format_target_token_check_is_optional(self):
         self.assertIsNone(self.signature("format", b"DROP drop_me"))
         self.assertEqual("format-changes-tokens", self.signature("format", b"DROP drop_me", check_tokens=True))
@@ -221,7 +280,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(2, len(saved), saved)
         self.assertTrue(any(name.startswith("parse-signal-11-") for name in saved))
         for directory in out.iterdir():
-            self.assertTrue((directory / "input.spice").is_file())
+            self.assertTrue((directory / "fuzz.spice").is_file())
             self.assertIn("occurrences:", (directory / "info.txt").read_text())
 
     def test_fuzz_saves_findings_before_minimizing(self):
@@ -233,7 +292,7 @@ class RunTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.object(ff, "minimize", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 ff.fuzz(args)
-        self.assertTrue(any((directory / "input.spice").is_file() for directory in out.iterdir()))
+        self.assertTrue(any((directory / "fuzz.spice").is_file() for directory in out.iterdir()))
 
     def test_fuzz_does_not_start_mutants_after_the_time_limit(self):
         seeds = self.tmp / "seeds"
@@ -380,7 +439,7 @@ class StressTest(unittest.TestCase):
         saved = [path for path in (self.tmp / "out").iterdir()]
         self.assertEqual(1, len(saved))
         self.assertTrue(saved[0].name.startswith("parse-stress-crashy-signal-11-"), saved[0].name)
-        self.assertEqual(b"SEGV", (saved[0] / "input.spice").read_bytes())
+        self.assertEqual(b"SEGV", (saved[0] / "fuzz.spice").read_bytes())
         info = (saved[0] / "info.txt").read_text()
         self.assertIn("shape: crashy", info)
         self.assertIn("size: 200", info)

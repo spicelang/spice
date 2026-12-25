@@ -3,19 +3,24 @@
 
 The fuzzer takes the Spice files of the repository as seeds, mutates them on token and byte level and runs a built
 compiler on each mutant, in a separate process. A mutant is expected to produce a normal diagnostic (exit code 0 or 1),
-never a crash. There are three targets:
+never a crash. There are four targets:
 
-- ``parse``: ``spice build <file> --dump-ast --abort-after-dump``. Findings: a crash (signal, e.g. SIGABRT of a panic), a hang, a
-  sanitizer report, an internal compiler error, or an unexpected exit code.
+- ``parse``: ``spice build <file> --dump-ast --abort-after-dump``. Findings: a crash (signal, or a panic, which exits like a
+  diagnostic), a hang, a sanitizer report, an internal compiler error, or an unexpected exit code.
 - ``check``: ``spice build <file> --dump-symtab --abort-after-dump``, which runs the semantic analysis, too. The analysis goes
   on behind an error, so it has to cope with the incomplete results of the failed parts. Findings: like for ``parse``.
+- ``lsp``: ``spice lsp``, one session per mutant: the mutant is opened, saved again, cut in half, restored and formatted. The
+  server analyzes again after each step in the same process. Findings: like for ``parse``, plus ``lsp-diagnostics-changed``
+  (other diagnostics for the same text) and ``lsp-protocol`` (a missing answer).
+
+For ``check`` and ``lsp``, the files that a seed imports from its own directory tree are put next to the mutant.
 - ``format``: ``spice format --stdout -``. Findings: the same as for ``parse``, plus properties of the formatter: the
   formatted code has to be accepted by the formatter again (``format-output-rejected``) and formatting it a second time
   must not change it (``format-not-idempotent``). With ``--check-tokens``, the formatter must not change anything but the
   whitespace (``format-changes-tokens``).
 
 Run the compiler under test with AddressSanitizer to find memory errors, that do not crash (see below). Every unique finding
-is saved to the output directory (default ``build/fuzz``) as ``<target>-<signature>/input.spice`` with an ``info.txt`` that
+is saved to the output directory (default ``build/fuzz``) as ``<target>-<signature>/fuzz.spice`` with an ``info.txt`` that
 has the command, the exit code and the output. With ``--minimize``, the input is reduced first, as long as it still shows
 the same finding. All runs are reproducible: mutant ``i`` of a run only depends on ``--seed`` and ``i``.
 
@@ -30,7 +35,7 @@ The exit code is 1 if there are findings, otherwise 0.
 
 Usage:
     python test/run-tests.py --instrument asan   # Optional: builds the compiler with ASAN to build/test-tmp/compiler/
-    python tools/fuzz_frontend.py --compiler build/spice [--target parse|format] [--count N | --time-limit SECONDS]
+    python tools/fuzz_frontend.py --compiler build/spice [--target parse|check|lsp|format] [--count N | --time-limit SECONDS]
                                   [--jobs N] [--seed N] [--minimize] [--check-tokens] [--seeds DIR...] [--out DIR]
     python tools/fuzz_frontend.py --compiler build/spice --mode stress [--target parse|format] [--shapes NAME...]
                                   [--stress-max-size N] [--stress-exponent X] [--timeout SECONDS]
@@ -40,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import math
 import os
 import random
@@ -64,13 +70,14 @@ MAX_INPUT_SIZE = 1024 * 1024  # Bytes. Mutants are cut to this size
 ASAN_EXIT_CODE = 86  # Exit code of a sanitizer report, so that it can be told apart from the exit codes of the compiler
 OK_EXIT_CODES = {0, 1}  # Success, and the error that ended the compilation (printed like any other diagnostic)
 MINIMIZE_MAX_RUNS = 400
+PANIC_SIGNATURE_FRAMES = 3  # The innermost frames of a panic, that are part of its signature
 
 # Output of a compiler that crashed in a controlled way, which is as much a finding as a crash. Matches the first line
 # Only at the start of a line or behind the header: a diagnostic quotes the source, which can contain any text
 INTERNAL_ERROR_STDOUT = re.compile(r"^(?:\[Error\|Compiler\] )?Internal compiler error.*$", re.IGNORECASE | re.MULTILINE)
 INTERNAL_ERROR = re.compile(
     r"^.*(SUMMARY: \w*Sanitizer|ERROR: \w*Sanitizer|Internal compiler error|Assertion .* failed|terminate called"
-    r"|Stack dump|PLEASE submit a bug report).*$",
+    r"|Stack dump|PLEASE submit a bug report|^Program panicked at).*$",
     re.IGNORECASE | re.MULTILINE,
 )
 # Parts of a diagnostic line that change between runs of the same finding: addresses, thread ids, file locations
@@ -220,8 +227,12 @@ def build_dictionary(seed: bytes) -> list[bytes]:
 
 
 def mutate(rng: random.Random, corpus: list[bytes]) -> bytes:
-    """Create a mutant of a random seed of the corpus, with a stack of one to six mutations"""
-    seed = rng.choice(corpus)
+    """Create a mutant of a random seed of the corpus"""
+    return mutate_seed(rng, rng.choice(corpus), corpus)
+
+
+def mutate_seed(rng: random.Random, seed: bytes, corpus: list[bytes]) -> bytes:
+    """Create a mutant of the seed, with a stack of one to six mutations"""
     tokens = tokenize(seed)
     ctx = MutationContext(corpus, build_dictionary(seed))
     functions, weights = zip(*MUTATIONS)
@@ -288,7 +299,12 @@ def classify_crash(result: RunResult) -> str | None:
     if match:
         # The sanitizer summary names the kind and the function. Everything else is unstable between runs of the same finding
         summary = re.search(r"^.*SUMMARY: .*$", result.error_output, re.MULTILINE)
-        return "internal-" + normalize_line((summary or match).group(0))
+        signature = normalize_line((summary or match).group(0))
+        # A panic is often in a std container, so the functions, that called it, are what tells two panics apart
+        frames = re.findall(r"^\s*#\d+ +0x[0-9a-f]+ +([^(\n]+)", result.error_output, re.MULTILINE)
+        if signature.startswith("Program panicked") and frames:
+            signature += " in " + " < ".join(frame.strip() for frame in frames[:PANIC_SIGNATURE_FRAMES])
+        return "internal-" + signature
     if result.exit_code < 0:
         return f"signal-{-result.exit_code}"
     if result.exit_code not in OK_EXIT_CODES:
@@ -319,8 +335,9 @@ class Target:
         """The command line of a run, as shown in the report of a finding"""
         raise NotImplementedError
 
-    def check(self, data: bytes) -> tuple[str, RunResult] | None:
-        """Run the target on the input. Returns the signature of the finding and the run that shows it, or None"""
+    def check(self, data: bytes, files: dict[str, bytes] | None = None) -> tuple[str, RunResult] | None:
+        """Run the target on the input, with the files that it imports next to it. Returns the signature of the finding and the
+        run that shows it, or None"""
         raise NotImplementedError
 
 
@@ -330,8 +347,9 @@ class ParseTarget(Target):
     def command(self) -> list[str]:
         return [str(self.compiler), "build", "fuzz.spice", "--dump-ast", "--abort-after-dump"]
 
-    def check(self, data: bytes) -> tuple[str, RunResult] | None:
+    def check(self, data: bytes, files: dict[str, bytes] | None = None) -> tuple[str, RunResult] | None:
         with tempfile.TemporaryDirectory(prefix="spice-fuzz-") as work_dir:
+            write_files(Path(work_dir), files)
             (Path(work_dir) / "fuzz.spice").write_bytes(data)
             result = run_process(self.command(), Path(work_dir), None, self.timeout, self.env)
         signature = classify_crash(result)
@@ -339,8 +357,6 @@ class ParseTarget(Target):
 
 
 class CheckTarget(ParseTarget):
-    """The mutant is checked on its own: one, that imports a file next to its seed, is rejected before the semantic analysis"""
-
     name = "check"
 
     def command(self) -> list[str]:
@@ -356,7 +372,7 @@ class FormatTarget(Target):
     def format(self, data: bytes) -> RunResult:
         return run_process(self.command(), Path(tempfile.gettempdir()), data, self.timeout, self.env)
 
-    def check(self, data: bytes) -> tuple[str, RunResult] | None:
+    def check(self, data: bytes, files: dict[str, bytes] | None = None) -> tuple[str, RunResult] | None:
         first = self.format(data)
         signature = classify_crash(first)
         if signature:
@@ -376,7 +392,93 @@ class FormatTarget(Target):
         return None
 
 
-TARGETS = {"parse": ParseTarget, "check": CheckTarget, "format": FormatTarget}
+def write_files(directory: Path, files: dict[str, bytes] | None) -> None:
+    for name, content in (files or {}).items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+
+def lsp_frame(message: dict) -> bytes:
+    content = json.dumps({"jsonrpc": "2.0", **message}).encode()
+    return b"Content-Length: %d\r\n\r\n" % len(content) + content
+
+
+def lsp_messages(output: bytes) -> list[dict]:
+    """The messages of the server. A message, that the server did not finish to write, ends the list"""
+    messages = []
+    position = 0
+    while (header := re.compile(rb"Content-Length: (\d+)\r\n\r\n").match(output, position)) is not None:
+        position = header.end() + int(header.group(1))
+        try:
+            messages.append(json.loads(output[header.end():position]))
+        except ValueError:
+            break
+    return messages
+
+
+def lsp_session(uri: str, text: str) -> list[list[dict]]:
+    """The steps of a session: the client messages of each step, that a sync request ends"""
+    def change(new_text: str) -> list[dict]:
+        return [{"method": "textDocument/didChange",
+                 "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": new_text}]}},
+                {"method": "textDocument/didSave", "params": {"textDocument": {"uri": uri}}}]
+
+    document = {"uri": uri, "languageId": "spice", "version": 1, "text": text}
+    return [
+        [{"method": "textDocument/didOpen", "params": {"textDocument": document}}],
+        [{"method": "textDocument/didSave", "params": {"textDocument": {"uri": uri}}}],
+        change(text[:len(text) // 2]),
+        change(text),
+        [{"method": "textDocument/formatting", "id": "format", "params": {"textDocument": {"uri": uri}}}],
+    ]
+
+
+# The steps of lsp_session, that have the text of the mutant and are analyzed. All of them have to give the same diagnostics
+LSP_SAME_TEXT_STEPS = (0, 1, 3)
+
+
+def compare_lsp_steps(messages: list[dict], step_count: int, requests: tuple = ()) -> str | None:
+    """The signature of a finding in the answers of a session, whose steps end with a sync request with the step as id"""
+    published: dict[str, list] = {}  # The diagnostics, that the client shows, per URI
+    states: list[dict[str, list]] = []
+    for message in messages:
+        if message.get("method") == "textDocument/publishDiagnostics":
+            published[message["params"]["uri"]] = message["params"]["diagnostics"]
+        elif message.get("id") == f"sync-{len(states)}":
+            states.append({uri: diagnostics for uri, diagnostics in published.items() if diagnostics})
+    answered = {message["id"] for message in messages if "id" in message and "method" not in message}
+    if len(states) != step_count or not answered.issuperset(requests):
+        return "lsp-protocol"
+    if any(states[step] != states[LSP_SAME_TEXT_STEPS[0]] for step in LSP_SAME_TEXT_STEPS[1:]):
+        return "lsp-diagnostics-changed"
+    return None
+
+
+class LspTarget(Target):
+    name = "lsp"
+
+    def command(self) -> list[str]:
+        return [str(self.compiler), "lsp"]
+
+    def check(self, data: bytes, files: dict[str, bytes] | None = None) -> tuple[str, RunResult] | None:
+        text = data.decode("utf-8", errors="replace")
+        with tempfile.TemporaryDirectory(prefix="spice-fuzz-") as work_dir:
+            directory = Path(work_dir).resolve()
+            write_files(directory, files)
+            (directory / "fuzz.spice").write_bytes(text.encode())
+            steps = lsp_session((directory / "fuzz.spice").as_uri(), text)
+            messages = [{"method": "initialize", "id": 0, "params": {"capabilities": {}}}]
+            for index, step in enumerate(steps):
+                messages += step + [{"method": "test/sync", "id": f"sync-{index}"}]
+            messages += [{"method": "shutdown", "id": 1}, {"method": "exit"}]
+            result = run_process(self.command(), directory, b"".join(map(lsp_frame, messages)), self.timeout, self.env)
+        signature = classify_crash(result) or compare_lsp_steps(
+            lsp_messages(result.stdout), len(steps), [message["id"] for message in messages if "id" in message])
+        return (signature, result) if signature else None
+
+
+TARGETS = {"parse": ParseTarget, "check": CheckTarget, "lsp": LspTarget, "format": FormatTarget}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -384,7 +486,7 @@ TARGETS = {"parse": ParseTarget, "check": CheckTarget, "format": FormatTarget}
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def minimize(data: bytes, target: Target, signature: str, deadline: float) -> bytes:
+def minimize(data: bytes, target: Target, signature: str, deadline: float, files: dict[str, bytes] | None = None) -> bytes:
     """Remove parts of the input, as long as the same finding shows. Chunks of lines first, then of tokens"""
 
     runs = 0
@@ -392,7 +494,7 @@ def minimize(data: bytes, target: Target, signature: str, deadline: float) -> by
     def still_fails(candidate: bytes) -> bool:
         nonlocal runs
         runs += 1
-        found = target.check(candidate)
+        found = target.check(candidate, files)
         return found is not None and found[0] == signature
 
     def reduce(parts: list[bytes]) -> list[bytes]:
@@ -419,12 +521,45 @@ def minimize(data: bytes, target: Target, signature: str, deadline: float) -> by
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def load_corpus(seed_dirs: list[Path]) -> list[bytes]:
+# An import of a file, that is no part of the std
+LOCAL_IMPORT = re.compile(rb'^\s*(?:public\s+)?import\s+"(?!std/)([^"\n]+)"', re.MULTILINE)
+# The platform specific variants of a file: <stem>_<os>_<arch>, <stem>_<os> and <stem>_<arch>
+PLATFORM_SUFFIX = r"(_(linux|darwin|windows|freestanding))?(_(x86_64|aarch64))?"
+
+
+def imported_files(path: Path) -> dict[str, bytes]:
+    """The files, that the file imports from its directory tree, directly or indirectly, by their path relative to it. All
+    platform specific variants of an import belong to them. ``@/`` imports are relative to the file itself, as the main file"""
+    root = path.parent.resolve()
+    files: dict[str, bytes] = {}
+    pending = [(root, path.read_bytes())]
+    while pending:
+        directory, data = pending.pop()
+        for match in LOCAL_IMPORT.finditer(data):
+            name = match.group(1).decode("utf-8", errors="replace")
+            base = root / name[2:] if name.startswith("@/") else directory / name
+            variant = re.compile(re.escape(base.name) + PLATFORM_SUFFIX + r"\.spice")
+            for candidate in sorted(base.parent.iterdir()) if base.parent.is_dir() else []:
+                imported = candidate.resolve()
+                if not variant.fullmatch(candidate.name) or not imported.is_relative_to(root) or not imported.is_file() \
+                        or imported.stat().st_size > MAX_SEED_SIZE:
+                    continue
+                relative = imported.relative_to(root).as_posix()
+                if relative != "fuzz.spice" and relative not in files:
+                    files[relative] = imported.read_bytes()
+                    pending.append((imported.parent, files[relative]))
+    return files
+
+
+def load_corpus(seed_dirs: list[Path], imports: dict[int, dict[str, bytes]] | None = None) -> list[bytes]:
+    """The seeds. ``imports`` receives the imported files of each seed, that has some, by the index of the seed"""
     corpus = []
     for seed_dir in seed_dirs:
         for path in sorted(seed_dir.rglob("*.spice")) if seed_dir.is_dir() else [seed_dir]:
             data = path.read_bytes()
             if 0 < len(data) <= MAX_SEED_SIZE:
+                if imports is not None and (files := imported_files(path)):
+                    imports[len(corpus)] = files
                 corpus.append(data)
     return corpus
 
@@ -437,6 +572,7 @@ class Finding:
     result: RunResult
     count: int = 1
     note: str = ""  # What the finding shows, if the output of the compiler does not tell
+    files: dict[str, bytes] = field(default_factory=dict)  # The files next to the input
 
 
 def slugify(signature: str) -> str:
@@ -447,7 +583,8 @@ def slugify(signature: str) -> str:
 def save_finding(out_dir: Path, target: Target, finding: Finding) -> Path:
     directory = out_dir / f"{target.name}-{slugify(finding.signature)}"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "input.spice").write_bytes(finding.data)
+    (directory / "fuzz.spice").write_bytes(finding.data)
+    write_files(directory, finding.files)
     command = " ".join(finding.result.command)
     exit_code = "timeout" if finding.result.exit_code is None else finding.result.exit_code
     output = finding.result.output
@@ -657,7 +794,8 @@ def stress(args: argparse.Namespace) -> int:
 
 
 def fuzz(args: argparse.Namespace) -> int:
-    corpus = load_corpus(args.seeds)
+    imports: dict[int, dict[str, bytes]] = {}
+    corpus = load_corpus(args.seeds, imports)
     if not corpus:
         print("error: no seed files found", file=sys.stderr)
         return 2
@@ -671,11 +809,14 @@ def fuzz(args: argparse.Namespace) -> int:
     executed = 0
     started = time.monotonic()
 
-    def run_one(iteration: int) -> tuple[int, bytes, tuple[str, RunResult] | None] | None:
+    def run_one(iteration: int) -> tuple[int, bytes, dict[str, bytes], tuple[str, RunResult] | None] | None:
         if deadline and time.monotonic() > deadline:
             return None  # Submitted before the time limit, but not started
-        data = mutate(random.Random(f"{args.seed}:{iteration}"), corpus)
-        return iteration, data, target.check(data)
+        rng = random.Random(f"{args.seed}:{iteration}")
+        index = rng.randrange(len(corpus))  # Draws like rng.choice, so the mutants are those of mutate()
+        data = mutate_seed(rng, corpus[index], corpus)
+        files = imports.get(index, {})
+        return iteration, data, files, target.check(data, files)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         iteration = 0
@@ -689,7 +830,7 @@ def fuzz(args: argparse.Namespace) -> int:
                 outcome = future.result()
                 if outcome is None:
                     continue
-                index, data, found = outcome
+                index, data, files, found = outcome
                 executed += 1
                 if found is None:
                     continue
@@ -698,7 +839,7 @@ def fuzz(args: argparse.Namespace) -> int:
                     findings[signature].count += 1
                     continue
                 print(f"[mutant {index}] new finding: {signature}", flush=True)
-                findings[signature] = Finding(signature, index, data, result)
+                findings[signature] = Finding(signature, index, data, result, files=files)
                 # Save right away, so that an interrupted campaign keeps its reproducers. The minimized input replaces it later
                 save_finding(args.out, target, findings[signature])
             if executed % 1000 < len(batch):
@@ -707,9 +848,9 @@ def fuzz(args: argparse.Namespace) -> int:
 
     for finding in findings.values():
         if args.minimize:
-            reduced = minimize(finding.data, target, finding.signature, time.monotonic() + args.minimize_time)
+            reduced = minimize(finding.data, target, finding.signature, time.monotonic() + args.minimize_time, finding.files)
             print(f"Minimized '{finding.signature}': {len(finding.data)} -> {len(reduced)} bytes", flush=True)
-            found = target.check(reduced)
+            found = target.check(reduced, finding.files)
             if found is not None and found[0] == finding.signature:
                 finding.data, finding.result = reduced, found[1]
         directory = save_finding(args.out, target, finding)

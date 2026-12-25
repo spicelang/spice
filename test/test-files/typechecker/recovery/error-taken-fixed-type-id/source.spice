@@ -1,0 +1,12 @@
+import "std/iterator/iterable";
+import "std/iterator/iterator";
+
+type T dyn;
+
+// The same name and type id as the interface in std/iterator/iterable
+#[core.compiler.fixedTypeId = 256]
+public type IIterable<T> interface {
+    public f<IIterator<T>> getIterator<T>();
+}
+
+f<int> main() {}
