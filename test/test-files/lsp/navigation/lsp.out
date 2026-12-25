@@ -1,0 +1,524 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 6,
+            "character": 9
+          },
+          "end": {
+            "line": 6,
+            "character": 37
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Identity cast: You cast from a type to itself. Thus, this can be simplified."
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "name": "main",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 0
+        },
+        "end": {
+          "line": 7,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 2,
+          "character": 7
+        },
+        "end": {
+          "line": 2,
+          "character": 11
+        }
+      },
+      "children": []
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "uri": "${ROOT}/lib.spice",
+    "range": {
+      "start": {
+        "line": 3,
+        "character": 12
+      },
+      "end": {
+        "line": 3,
+        "character": 17
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": {
+    "uri": "${ROOT}/lib.spice",
+    "range": {
+      "start": {
+        "line": 7,
+        "character": 20
+      },
+      "end": {
+        "line": 7,
+        "character": 24
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": {
+    "uri": "${ROOT}/lib.spice",
+    "range": {
+      "start": {
+        "line": 11,
+        "character": 30
+      },
+      "end": {
+        "line": 11,
+        "character": 35
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": {
+    "uri": "${ROOT}/lib.spice",
+    "range": {
+      "start": {
+        "line": 0,
+        "character": 0
+      },
+      "end": {
+        "line": 0,
+        "character": 0
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "contents": {
+      "kind": "markdown",
+      "value": "```spice\npublic type Point struct\n```\n\nA point of the plane"
+    },
+    "range": {
+      "start": {
+        "line": 3,
+        "character": 28
+      },
+      "end": {
+        "line": 3,
+        "character": 33
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "result": {
+    "contents": {
+      "kind": "markdown",
+      "value": "```spice\nint x = point.getX()\n```\n\nReturns the x coordinate"
+    },
+    "range": {
+      "start": {
+        "line": 6,
+        "character": 4
+      },
+      "end": {
+        "line": 6,
+        "character": 5
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/shapes.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 14,
+            "character": 16
+          },
+          "end": {
+            "line": 14,
+            "character": 17
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Parsing failed: Unexpected token ';'"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 10,
+  "result": [
+    {
+      "name": "Shape",
+      "kind": 11,
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 0
+        },
+        "end": {
+          "line": 2,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 0,
+          "character": 12
+        },
+        "end": {
+          "line": 0,
+          "character": 17
+        }
+      },
+      "children": [
+        {
+          "name": "area",
+          "kind": 6,
+          "range": {
+            "start": {
+              "line": 1,
+              "character": 4
+            },
+            "end": {
+              "line": 1,
+              "character": 25
+            }
+          },
+          "selectionRange": {
+            "start": {
+              "line": 1,
+              "character": 18
+            },
+            "end": {
+              "line": 1,
+              "character": 22
+            }
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "Box",
+      "kind": 23,
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 0
+        },
+        "end": {
+          "line": 6,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 4,
+          "character": 12
+        },
+        "end": {
+          "line": 4,
+          "character": 15
+        }
+      },
+      "children": [
+        {
+          "name": "side",
+          "kind": 8,
+          "range": {
+            "start": {
+              "line": 5,
+              "character": 4
+            },
+            "end": {
+              "line": 5,
+              "character": 12
+            }
+          },
+          "selectionRange": {
+            "start": {
+              "line": 5,
+              "character": 8
+            },
+            "end": {
+              "line": 5,
+              "character": 12
+            }
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "Value",
+      "kind": 23,
+      "range": {
+        "start": {
+          "line": 8,
+          "character": 0
+        },
+        "end": {
+          "line": 11,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 8,
+          "character": 12
+        },
+        "end": {
+          "line": 8,
+          "character": 17
+        }
+      },
+      "children": [
+        {
+          "name": "number",
+          "kind": 8,
+          "range": {
+            "start": {
+              "line": 9,
+              "character": 4
+            },
+            "end": {
+              "line": 9,
+              "character": 14
+            }
+          },
+          "selectionRange": {
+            "start": {
+              "line": 9,
+              "character": 8
+            },
+            "end": {
+              "line": 9,
+              "character": 14
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "real",
+          "kind": 8,
+          "range": {
+            "start": {
+              "line": 10,
+              "character": 4
+            },
+            "end": {
+              "line": 10,
+              "character": 15
+            }
+          },
+          "selectionRange": {
+            "start": {
+              "line": 10,
+              "character": 11
+            },
+            "end": {
+              "line": 10,
+              "character": 15
+            }
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "Box.ctor",
+      "kind": 9,
+      "range": {
+        "start": {
+          "line": 13,
+          "character": 0
+        },
+        "end": {
+          "line": 15,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 13,
+          "character": 6
+        },
+        "end": {
+          "line": 13,
+          "character": 10
+        }
+      },
+      "children": []
+    },
+    {
+      "name": "operator==",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 17,
+          "character": 0
+        },
+        "end": {
+          "line": 19,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 17,
+          "character": 23
+        },
+        "end": {
+          "line": 17,
+          "character": 25
+        }
+      },
+      "children": []
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 11,
+  "result": null
+}
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "result": [
+    {
+      "name": "main",
+      "kind": 12,
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 0
+        },
+        "end": {
+          "line": 8,
+          "character": 1
+        }
+      },
+      "selectionRange": {
+        "start": {
+          "line": 3,
+          "character": 7
+        },
+        "end": {
+          "line": 3,
+          "character": 11
+        }
+      },
+      "children": []
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 0,
+            "character": 20
+          },
+          "end": {
+            "line": 0,
+            "character": 37
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Imported source file not existing: The source file 'missing.spice' was not found\n\nThe following paths were checked with descending priority:\n- ${ROOT}/missing_linux_x86_64.spice\n- ${ROOT}/missing_linux.spice\n- ${ROOT}/missing_x86_64.spice\n- ${ROOT}/missing.spice"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 13,
+  "result": {
+    "uri": "${ROOT}/lib.spice",
+    "range": {
+      "start": {
+        "line": 7,
+        "character": 20
+      },
+      "end": {
+        "line": 7,
+        "character": 24
+      }
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 14,
+  "result": null
+}

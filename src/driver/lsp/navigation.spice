@@ -1,0 +1,71 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/driver/lsp/positions";
+import "@/driver/lsp/symbol-index";
+
+f<bool> isIdentifierChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+// The identifier that the offset is in or directly behind, empty if there is none
+f<String> getIdentifierAt(const String& text, unsigned long offset) {
+    unsigned long start = offset;
+    while start > 0ul && isIdentifierChar(text[start - 1ul]) {
+        start--;
+    }
+    unsigned long end = offset;
+    while end < text.getLength() && isIdentifierChar(text[end]) {
+        end++;
+    }
+    return text.getSubstring(start, cast<long>(end - start));
+}
+
+/**
+ * Find the definition of the name at a position of a document. The index is as old as its analysis, so a name that is not
+ * under the cursor anymore is not found
+ *
+ * @param index Index of an analysis that loaded the document
+ * @param path Canonical path of the document
+ * @param text Current text of the document
+ * @param position Position in it
+ * @param utf8 Position encoding
+ * @param range Receives the range of the name
+ * @return Index of the definition, -1 if there is none
+ */
+public f<long> findSymbolAt(SymbolIndex& index, const String& path, const String& text, const LspPosition& position, bool utf8, SymbolRange& range) {
+    const long found = index.findDefinition(path, position, range);
+    if found < 0l {
+        return -1l;
+    }
+    const SymbolDefinition& definition = index.definitions.get(cast<unsigned long>(found));
+    // The name of an import does not have to be the one of the module, and an operator is no identifier
+    if definition.kind == SymbolKind::MODULE || definition.name.isEmpty() || !isIdentifierChar(definition.name[0]) {
+        return found;
+    }
+    const LineIndex lines = LineIndex(text);
+    return getIdentifierAt(text, lines.getOffset(text, position, utf8)) == definition.name ? found : -1l;
+}
+
+/**
+ * @return What a hover shows of the definition, as Markdown
+ */
+public f<String> getHoverText(const SymbolIndex& index, const SymbolDefinition& definition) {
+    result = String("```spice\n");
+    if definition.kind == SymbolKind::MODULE {
+        result += "import \"";
+        result += definition.name;
+        result += "\"\n```\n\n";
+        result += index.paths.get(definition.file);
+        return result;
+    }
+    result += definition.signature;
+    result += "\n```";
+    if !definition.doc.isEmpty() {
+        result += "\n\n";
+        result += definition.doc;
+    }
+}

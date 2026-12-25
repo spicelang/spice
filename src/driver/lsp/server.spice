@@ -11,11 +11,14 @@ import "std/type/type-conversion";
 import "@/driver/host/real-file-system";
 import "@/driver/lsp/analysis";
 import "@/driver/lsp/channel";
+import "@/driver/lsp/document-symbols";
 import "@/driver/lsp/format-document";
 import "@/driver/lsp/json-util";
+import "@/driver/lsp/navigation";
 import "@/driver/lsp/overlay-file-system";
 import "@/driver/lsp/positions";
 import "@/driver/lsp/project";
+import "@/driver/lsp/symbol-index";
 import "@/driver/lsp/transport";
 import "@/driver/lsp/uri";
 import "@/modules/fs/file-system";
@@ -60,6 +63,14 @@ public type RootDiagnostics struct {
 }
 
 /**
+ * The names of the last analysis of a root, that loaded the whole program
+ */
+public type RootSymbols struct {
+    public String root
+    public SymbolIndex symbols
+}
+
+/**
  * The language server: it reads the messages of the client one after another and answers them
  */
 public type LspServer struct {
@@ -67,6 +78,7 @@ public type LspServer struct {
     Vector<LspDocument> documents
     Vector<PublishedFile> published
     Vector<RootDiagnostics> results
+    Vector<RootSymbols> indexes
     bool initialized
     bool shutdownRequested
     bool exitRequested
@@ -143,6 +155,12 @@ p LspServer.handleRequest(const String& method, const String& id, JsonValue* par
         this.sendResult(id, String("null"));
     } else if method == "textDocument/formatting" {
         this.format(id, params);
+    } else if method == "textDocument/documentSymbol" {
+        this.documentSymbols(id, params);
+    } else if method == "textDocument/definition" {
+        this.definition(id, params);
+    } else if method == "textDocument/hover" {
+        this.hover(id, params);
     } else {
         String message = String("Unknown method '");
         message += method;
@@ -183,7 +201,7 @@ p LspServer.initialize(const String& id, JsonValue* params) {
     String response = String("{\"capabilities\":{\"positionEncoding\":");
     response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
     // Full document sync, and a notification on every save
-    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true},";
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true},";
     response += "\"serverInfo\":{\"name\":\"spice\"}}";
     this.sendResult(id, response);
 }
@@ -251,6 +269,7 @@ p LspServer.closeDocument(JsonValue* params) {
         // No document of this program is open anymore
         Vector<String> affected;
         this.removeRoot(root, affected);
+        this.removeSymbols(root);
         this.publishFiles(affected);
     }
     if unsaved {
@@ -305,8 +324,10 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
     // The document may have moved to another root, e.g. because the entry of its project changed
     if !previousRoot.isEmpty() && previousRoot != root && !this.isRootInUse(previousRoot) {
         this.removeRoot(previousRoot, affected);
+        this.removeSymbols(previousRoot);
     }
     this.removeRoot(root, affected);
+    this.keepSymbols(root, analysis);
     this.dropOutdated(analysis, affected);
     this.results.pushBack(RootDiagnostics{root, analysis.diagnostics, analysis.files});
     foreach const LspDiagnostic& diagnostic : analysis.diagnostics {
@@ -359,6 +380,45 @@ p LspServer.dropOutdated(const AnalysisResult& analysis, Vector<String>& affecte
         }
         entry.diagnostics = current;
     }
+}
+
+// The names of an analysis replace the ones of the root. A program that could not be loaded keeps the previous ones, to navigate with
+p LspServer.keepSymbols(const String& root, const AnalysisResult& analysis) {
+    for unsigned long i = 0ul; i < this.indexes.getSize(); i++ {
+        RootSymbols& entry = this.indexes.get(i);
+        if entry.root == root {
+            if analysis.symbols.isComplete {
+                entry.symbols = analysis.symbols;
+            }
+            return;
+        }
+    }
+    this.indexes.pushBack(RootSymbols{root, analysis.symbols});
+}
+
+p LspServer.removeSymbols(const String& root) {
+    for unsigned long i = 0ul; i < this.indexes.getSize(); i++ {
+        if this.indexes.get(i).root == root {
+            this.indexes.removeAt(i);
+            return;
+        }
+    }
+}
+
+// The index to answer a request for a document: the one of its root, otherwise one that has names of the file. A std file is
+// not analyzed on its own, but is part of the programs that import it
+f<long> LspServer.findSymbols(const LspDocument& document) {
+    for unsigned long i = 0ul; i < this.indexes.getSize(); i++ {
+        if this.indexes.get(i).root == document.root {
+            return cast<long>(i);
+        }
+    }
+    for unsigned long i = 0ul; i < this.indexes.getSize(); i++ {
+        if containsPath(this.indexes.get(i).symbols.paths, document.path) {
+            return cast<long>(i);
+        }
+    }
+    return -1l;
 }
 
 // Publish all diagnostics of each file, an empty list for a file without any
@@ -456,6 +516,72 @@ p LspServer.format(const String& id, JsonValue* params) {
     this.sendResult(id, response);
 }
 
+p LspServer.documentSymbols(const String& id, JsonValue* params) {
+    const long index = this.findDocument(params);
+    if index < 0l {
+        this.sendError(id, INVALID_PARAMS, String("The document is not open"));
+        return;
+    }
+    const LspDocument& document = this.documents.get(cast<unsigned long>(index));
+    this.sendResult(id, formatDocumentSymbols(document.path, document.text, this.utf8));
+}
+
+p LspServer.definition(const String& id, JsonValue* params) {
+    long symbols;
+    SymbolRange range;
+    const long found = this.findSymbol(params, symbols, range);
+    if found < 0l {
+        this.sendResult(id, String("null"));
+        return;
+    }
+    const SymbolIndex& index = this.indexes.get(cast<unsigned long>(symbols)).symbols;
+    const SymbolDefinition& definition = index.definitions.get(cast<unsigned long>(found));
+    String response = String("{\"uri\":");
+    response += quoteJson(this.getUri(index.paths.get(definition.file)));
+    response += ",\"range\":";
+    response += formatRange(definition.nameRange.start, definition.nameRange.end);
+    response += "}";
+    this.sendResult(id, response);
+}
+
+p LspServer.hover(const String& id, JsonValue* params) {
+    long symbols;
+    SymbolRange range;
+    const long found = this.findSymbol(params, symbols, range);
+    if found < 0l {
+        this.sendResult(id, String("null"));
+        return;
+    }
+    const SymbolIndex& index = this.indexes.get(cast<unsigned long>(symbols)).symbols;
+    String response = String("{\"contents\":{\"kind\":\"markdown\",\"value\":");
+    response += quoteJson(getHoverText(index, index.definitions.get(cast<unsigned long>(found))));
+    response += "},\"range\":";
+    response += formatRange(range.start, range.end);
+    response += "}";
+    this.sendResult(id, response);
+}
+
+// The definition of the name at the position of the params, in the index of the returned number. -1 if there is none
+f<long> LspServer.findSymbol(JsonValue* params, long& symbols, SymbolRange& range) {
+    const long index = this.findDocument(params);
+    JsonValue* position = getMember(params, "position");
+    JsonValue* line = getMember(position, "line");
+    JsonValue* character = getMember(position, "character");
+    if index < 0l || !isPositionNumber(line) || !isPositionNumber(character) {
+        return -1l;
+    }
+    const LspDocument& document = this.documents.get(cast<unsigned long>(index));
+    symbols = this.findSymbols(document);
+    if symbols < 0l {
+        return -1l;
+    }
+    LspPosition cursor;
+    cursor.line = cast<unsigned long>(line.getNumber());
+    cursor.character = cast<unsigned long>(character.getNumber());
+    RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
+    return findSymbolAt(entry.symbols, document.path, document.text, cursor, this.utf8, range);
+}
+
 p LspServer.sendResult(const String& id, const String& resultJson) {
     String message = String("{\"jsonrpc\":\"2.0\",\"id\":");
     message += id;
@@ -481,6 +607,11 @@ p LspServer.send(const String& message) {
     if !this.transport.writeMessage(message) {
         this.exitRequested = true;
     }
+}
+
+// Whether the value is a number that a line or column can be. They are 32-bit in the protocol
+f<bool> isPositionNumber(JsonValue* value) {
+    return value != nil<JsonValue*> && value.isNumber() && value.getNumber() >= 0.0 && value.getNumber() <= 4294967295.0;
 }
 
 f<String> formatPosition(const LspPosition& position) {

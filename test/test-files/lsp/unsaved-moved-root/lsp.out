@@ -9,7 +9,10 @@
         "change": 1,
         "save": true
       },
-      "documentFormattingProvider": true
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true
     },
     "serverInfo": {
       "name": "spice"

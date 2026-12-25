@@ -3,7 +3,7 @@ title: LSP command
 ---
 
 With the `lsp` command you can start the Spice language server, which gives editors with support for the
-[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics and formatting for Spice.
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation and formatting for Spice.
 
 ## Usage
 You can use the lsp command like that:
@@ -22,9 +22,12 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
   files are included. Lint findings are not.
 - **Formatting:** Formats a document like the [format command](format.md), including unsaved changes. A document with a
   syntax error is left as it is.
+- **Outline:** The declarations of a file, including unsaved changes.
+- **Go to definition and hover:** Where a name is declared, and the declaration with its doc comment. Both know the
+  program as it was last checked, so save the file to find new or moved names.
 
-The server is at an early stage. It does not check while you type. Like the compiler, it reports all syntax errors of a
-file, but no other errors of a file with a syntax error.
+The server is at an early stage. It does not check while you type, and it has no completion, references or renaming
+yet. Names in a generic function or struct that is never used cannot be navigated.
 
 ## Which program is checked
 If the project of a file has a `spice.toml`, the server checks the program of its `entry`. A file that the entry does not

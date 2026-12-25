@@ -1,0 +1,12 @@
+/**
+ * A point of the plane
+ */
+public type Point struct {
+    public int x
+}
+
+public f<int> Point.getX() {
+    return this.x;
+}
+
+public type Color enum { RED, GREEN }

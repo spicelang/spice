@@ -169,6 +169,15 @@ Limitations:
 | `textDocument/completion`                           | scope at the cursor, members of the receiver type   | 4     |
 | `textDocument/references`, `rename`                 | symbol index of all files of the workspace          | 5     |
 
+Document symbols are parsed from the current text of the document, so they follow unsaved changes and work with syntax
+errors. Locals and parameters are left out.
+
+Definition and hover are answered from the index of the last analysis of the document's root. A program that could not
+be loaded keeps the previous index. As the index is as old as the analysis, a request is only answered if the name under
+the cursor is still the one of the definition. Until the server analyzes after changes, that means that names behind an
+unsaved change may not be found. A std file is not analyzed on its own, it is navigated with the index of a program that
+imports it.
+
 Completion after `foo.` needs a member access node with a missing member name, so that the type of `foo` is still known.
 
 References and rename must cover all files that can see a declaration, not only those reachable from one root. The server
@@ -219,9 +228,9 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Failed declarations: the preparation goes on behind them, and their uses are silent
     - [x] Partial trees, so that files with syntax errors are checked
     - [x] Fuzzing of recovery
-- [ ] Phase 3: navigation
+- [x] Phase 3: navigation
     - [x] Symbol index
-    - [ ] Document symbols, go to definition, hover
+    - [x] Document symbols, go to definition, hover
 - [ ] Phase 4: completion
     - [ ] Scope query at a position
     - [ ] Member completion on incomplete code

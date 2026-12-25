@@ -71,6 +71,36 @@ public const f<LspPosition> LineIndex.getPosition(const String& text, unsigned l
 }
 
 /**
+ * The inverse of `getPosition`
+ *
+ * @param text UTF-8 text, that the index was built from
+ * @param position Position of the protocol. A position behind the end of its line or of the text stands for that end
+ * @param utf8 Whether the column counts bytes, otherwise it counts UTF-16 code units
+ * @return Byte offset
+ */
+public const f<unsigned long> LineIndex.getOffset(const String& text, const LspPosition& position, bool utf8) {
+    const unsigned long length = text.getLength();
+    if position.line >= this.lineStarts.getSize() {
+        return length;
+    }
+    result = this.lineStarts.get(position.line);
+    unsigned long character = 0ul;
+    while result < length && character < position.character && text[result] != '\n' && text[result] != '\r' {
+        const int c = cast<int>(text[result]);
+        if utf8 {
+            character++;
+        } else if (c & 0xC0) != 0x80 {
+            character += c >= 0xF0 ? 2ul : 1ul;
+        }
+        result++;
+        // A position counts whole code points in UTF-16
+        while !utf8 && result < length && (cast<int>(text[result]) & 0xC0) == 0x80 {
+            result++;
+        }
+    }
+}
+
+/**
  * Convert a single offset. For several offsets of a text, build a `LineIndex` once
  */
 public f<LspPosition> getPosition(const String& text, unsigned long offset, bool utf8) {

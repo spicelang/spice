@@ -1,0 +1,20 @@
+public type Shape interface {
+    public f<int> area();
+}
+
+public type Box struct {
+    int side
+}
+
+public type Value union {
+    int number
+    double real
+}
+
+p Box.ctor() {
+    this.side = ;
+}
+
+public f<bool> operator==(const Box& a, const Box& b) {
+    return a.side == b.side;
+}
