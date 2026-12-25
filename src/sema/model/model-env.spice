@@ -41,12 +41,11 @@ public p ModelEnv.setCandidateParams(const Vector<GenericParam>* params) {
     this.candidateParams = params;
 }
 
-// The instance of a struct type, which has to exist
-f<StructInstanceId> ModelEnv.getStructInstance(TypeId structType) {
-    StructInstanceId id;
-    const bool found = this.instances.findStruct(structType, id);
-    assert found;
-    return id;
+// A struct or union whose declaration failed to prepare has no instance. The queries answer for it as for one without members, the error was reported already
+public f<bool> ModelEnv.hasMembers(TypeId aggregateType) {
+    StructInstanceId structId;
+    UnionInstanceId unionId;
+    return this.instances.findStruct(aggregateType, structId) || this.instances.findUnion(aggregateType, unionId);
 }
 
 public f<bool> ModelEnv.hasStructInstance(TypeId structType) {
@@ -55,7 +54,11 @@ public f<bool> ModelEnv.hasStructInstance(TypeId structType) {
 }
 
 public f<Vector<QualType>> ModelEnv.getInterfaceTypes(TypeId structType) {
-    return this.instances.structs.get(this.getStructInstance(structType)).interfaceTypes;
+    StructInstanceId id;
+    if !this.instances.findStruct(structType, id) {
+        return Vector<QualType>();
+    }
+    return this.instances.structs.get(id).interfaceTypes;
 }
 
 // The first of the explicit fields, not the first element of the LLVM struct
@@ -141,9 +144,12 @@ public f<bool> ModelEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
 }
 
 public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
-    const StructInstanceId id = this.getStructInstance(structType);
-    const StructInstance& instance = this.instances.structs.get(id);
     Vector<QualType> elements;
+    StructInstanceId id;
+    if !this.instances.findStruct(structType, id) {
+        return elements;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
     // The implicit fields of the interfaces, one per interface in the order of declaration, then the explicit fields. A field has the interface type of the
     // declaration (`IIterator<T>`), not the one of the manifestation, so all manifestations of a generic struct share the LLVM type of the interface
     // The implicit fields of a manifestation are not substituted (`%struct.NumberIterator.0` embeds the `%interface.IIterator` of `NumberIterator`)
@@ -159,12 +165,20 @@ public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
 
 // The vtable pointer of a struct without interfaces. A struct with interfaces has the pointers of its interfaces instead
 public f<bool> ModelEnv.hasVTablePtr(TypeId structType) {
-    const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
+    StructInstanceId id;
+    if !this.instances.findStruct(structType, id) {
+        return false;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
     return this.decls.structs.get(this.decls.get(instance.decl).slot).hasSynthesizedVTablePtr();
 }
 
 public f<bool> ModelEnv.isPacked(TypeId structType) {
-    const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
+    StructInstanceId id;
+    if !this.instances.findStruct(structType, id) {
+        return false;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
     return this.decls.structs.get(this.decls.get(instance.decl).slot).isPacked;
 }
 
@@ -186,7 +200,8 @@ public f<bool> ModelEnv.isArraySpan(TypeId structType) {
 
 public f<Vector<QualType>> ModelEnv.getUnionFields(TypeId unionType) {
     UnionInstanceId id;
-    const bool found = this.instances.findUnion(unionType, id);
-    assert found;
+    if !this.instances.findUnion(unionType, id) {
+        return Vector<QualType>();
+    }
     return this.instances.unions.get(id).fieldTypes;
 }

@@ -134,6 +134,10 @@ public p FunctionPreparer.prepare(NodeId def) {
             this.prepareFctOrProc(def, decl, node.paramLst, node.templateTypeLst, noNodeId(), node.attrs, node.qualifierLst);
         }
     }
+    // Every function that goes through has a type
+    if !this.sema.resolved.hasDeclType(decl) {
+        this.sema.resolved.addFailedDecl(decl);
+    }
 }
 
 // ─── parameters ───────────────────────────────────────────────────────────────

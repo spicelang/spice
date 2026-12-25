@@ -56,6 +56,10 @@ public f<unsigned long> TestShapes.indexOf(TypeId id) {
     return this.ids.getSize();
 }
 
+public f<bool> TestShapes.hasMembers(TypeId aggregateType) {
+    return true;
+}
+
 public f<Vector<QualType>> TestShapes.getStructElements(TypeId structType) {
     return this.elements.get(this.indexOf(structType));
 }

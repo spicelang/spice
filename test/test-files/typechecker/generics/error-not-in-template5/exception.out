@@ -6,9 +6,3 @@ Generic type not contained in template: Generic return type not included in the 
 
 3  f<T> test() {
      ^
-
-[Error|Semantic] ./source.spice:8:5:
-Referenced undefined function: Function/procedure 'test()' could not be found
-
-8  test();
-   ^^^^^^

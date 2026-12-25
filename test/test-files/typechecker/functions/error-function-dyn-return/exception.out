@@ -6,9 +6,3 @@ Unexpected dyn type: Dyn return types are not allowed
 
 1  f<dyn> test() {
    ^^^^^^^^^^^^^^^
-
-[Error|Semantic] ./source.spice:6:13:
-Referenced undefined function: Function/procedure 'test()' could not be found
-
-6  dyn t = test();
-           ^^^^^^

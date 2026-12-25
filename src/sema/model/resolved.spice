@@ -167,6 +167,7 @@ public type ResolvedTables struct {
     IdMap<DeclTag, GlobalInit> globalInits // The value of a global variable that has one: its literal, or the result of its initializer once it is evaluated
     IdMap<DeclTag, ComputedGlobalState> computedGlobals // The globals whose initializer is no literal
     public Vector<DeclId> computedGlobalOrder // Them, in the order of their preparation
+    public Vector<DeclId> failedDecls
     Vector<GenericTypeEntry> genericTypes
 }
 
@@ -184,6 +185,22 @@ f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
  */
 public p ResolvedTables.setNodeType(ModuleId module, NodeId node, const QualType& qualType) {
     this.nodeTypes.upsert(getNodeKey(module, node), qualType);
+}
+
+/**
+ * Note a function, procedure, external function or global variable whose preparation failed, so that its uses are not reported
+ */
+public p ResolvedTables.addFailedDecl(DeclId decl) {
+    this.failedDecls.pushBack(decl);
+}
+
+public const f<bool> ResolvedTables.isFailedDecl(DeclId decl) {
+    for unsigned long i = 0ul; i < this.failedDecls.getSize(); i++ {
+        if this.failedDecls.get(i) == decl {
+            return true;
+        }
+    }
+    return false;
 }
 
 public p ResolvedTables.setDeclType(DeclId decl, const QualType& qualType) {

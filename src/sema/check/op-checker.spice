@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/base/interner";
 import "@/diag/codes";
@@ -8,6 +11,8 @@ import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/ops/op-check";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rules";
 import "@/sema/types/type-kind";
@@ -15,6 +20,11 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
+
+// Whether an operand is a struct, which only an overloaded operator takes
+f<bool> isStructOperand(const TypeStore& store, const QualType& qualType) {
+    return is(store, getBase(store, qualType), TypeKind::STRUCT);
+}
 
 /**
  * The checks of the operators that have side effects and the raising of the diagnostics: the part of `OpRuleManager` that 5a.3 left to the
@@ -106,6 +116,10 @@ public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType&
     const OpInfo info = getOpInfo(op);
     rule = lookupOpRule(store, op, lhs, rhs);
     if rule == noOpRuleId() {
+        // The overload may be one whose preparation failed, which was reported already
+        if (isStructOperand(store, lhs) || isStructOperand(store, rhs)) && this.hasFailedOverload(info.overloadName) {
+            return this.getUnresolved();
+        }
         this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getBinaryOpErrorMessage(*this.printer, info.symbol, lhs, rhs, customPrefix));
         return this.getUnresolved();
     }
@@ -113,6 +127,18 @@ public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType&
         this.ensureUnsafeAllowedBinary(node, info.symbol, lhs, rhs);
     }
     return computeOpResult(store, rule, lhs, rhs);
+}
+
+// Whether the preparation of an operator function of the name failed
+f<bool> OpChecker.hasFailedOverload(const string name) {
+    const Vector<DeclId>& failedDecls = this.sema.resolved.failedDecls;
+    for unsigned long i = 0ul; i < failedDecls.getSize(); i++ {
+        const DeclHeader header = this.sema.decls.get(failedDecls.get(i));
+        if String(this.interner.get(header.name)) == String(name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**

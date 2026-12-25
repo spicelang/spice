@@ -36,8 +36,8 @@ import "@/syntax/ast/nodes-type";
 // list, the interfaces, the types of the fields or signatures, and the checks on them, in the order. The result is the instance of the
 // declaration (the preset, `InstanceTable`). A declaration that fails has no instance, which the resolver treats as "not manifested".
 //
-// Hard errors end the compilation at once (`resolver.fatal`), soft errors go to the sink. An unresolved field sets `aborted`, which is the
-// `checkForSoftErrors`: the stage ends and the soft errors are flushed.
+// Hard errors end the compilation at once (`resolver.fatal`), soft errors go to the sink. A struct or union with an unresolved field or interface has no
+// instance, so that uses of it are not checked, and the preparation goes on. All of its fields and interfaces are resolved, to report all errors.
 //
 // Differences that the model implies:
 // - The by-value check compares nominal types.
@@ -52,7 +52,6 @@ public type AggregatePreparer struct {
     IDiagnosticSink* sink
     TypeResolver* resolver
     ModuleId module
-    public bool aborted
 }
 
 public p AggregatePreparer.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, TypeResolver* resolver, ModuleId module) {
@@ -62,7 +61,6 @@ public p AggregatePreparer.ctor(const AstStore* store, SemaContext* sema, Intern
     this.sink = sink;
     this.resolver = resolver;
     this.module = module;
-    this.aborted = false;
 }
 
 /**
@@ -301,12 +299,13 @@ p AggregatePreparer.prepareStruct(NodeId def) {
     // Fields
     Vector<QualType> fieldTypes;
     Vector<TypeId> visited;
+    bool hasUnresolvedField = false;
     for unsigned int i = 0u; i < node.fields.count; i++ {
         const NodeId fieldId = this.store.getChild(node.fields, i);
         const QualType fieldType = this.prepareField(fieldId);
         if this.resolver.isUnresolved(fieldType) {
-            this.aborted = true;
-            return;
+            hasUnresolvedField = true;
+            continue;
         }
         if this.containsAggregateByValue(fieldType, typeId, visited) {
             this.resolver.abortWithError(SemanticErrorType::STRUCT_INFINITE_SIZE, this.getSpan(fieldId), String("Struct with infinite size detected"));
@@ -325,8 +324,8 @@ p AggregatePreparer.prepareStruct(NodeId def) {
         }
     }
 
-    // The members of the struct count every declared interface, so there is no instance without one of them
-    if hasUnresolvedInterface {
+    // The members of the struct count every declared interface and field, so there is no instance without one of them
+    if hasUnresolvedInterface || hasUnresolvedField {
         return;
     }
 
@@ -374,13 +373,14 @@ p AggregatePreparer.prepareUnion(NodeId def) {
     Vector<QualType> fieldTypes;
     Vector<TypeId> visited;
     unsigned long defaultFieldIndex = ULONG_MAX_VALUE;
+    bool hasUnresolvedField = false;
     for unsigned int i = 0u; i < node.fields.count; i++ {
         const NodeId fieldId = this.store.getChild(node.fields, i);
         const FieldNode& fieldNode = this.store.getField(fieldId);
         const QualType fieldType = this.prepareField(fieldId);
         if this.resolver.isUnresolved(fieldType) {
-            this.aborted = true;
-            return;
+            hasUnresolvedField = true;
+            continue;
         }
         if this.containsAggregateByValue(fieldType, typeId, visited) {
             this.resolver.abortWithError(SemanticErrorType::UNION_INFINITE_SIZE, this.getSpan(fieldId), String("Union with infinite size detected"));
@@ -410,6 +410,10 @@ p AggregatePreparer.prepareUnion(NodeId def) {
                 String("Generic field type not included in union template"));
             return;
         }
+    }
+
+    if hasUnresolvedField {
+        return;
     }
 
     const UnionInstanceId instanceId = this.sema.instances.addUnion(decl, typeId, templateTypes, true);
