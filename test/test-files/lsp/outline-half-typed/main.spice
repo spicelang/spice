@@ -1,0 +1,20 @@
+type  struct {
+    int width
+}
+
+type Box struct {
+    int
+    int height
+}
+
+f<bool> operator==(const Box& a, const Box& b) {
+    return true;
+}
+
+p Box.() {}
+
+f<int> (int a) {}
+
+type  alias int;
+
+type

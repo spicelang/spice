@@ -20,6 +20,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
@@ -45,6 +46,28 @@ f<unsigned int> getProtocolKind(SymbolKind kind, const String& name) {
         case SymbolKind::FIELD: { return 8u; }
         default: { return 12u; } // Function
     }
+}
+
+// Whether a declaration has a name. Where one is missing, the parser recovers with whatever token comes next
+f<bool> isNamed(const TokenStream& stream, const String& text, SymbolKind kind, const Span& nameSpan) {
+    foreach const Token& token : stream.getTokens() {
+        if token.span.start != nameSpan.start {
+            continue;
+        }
+        if token.tokenType == TokenType::IDENTIFIER || token.tokenType == TokenType::TYPE_IDENTIFIER || token.tokenType == TokenType::MAIN {
+            return true;
+        }
+        // An operator overload is named by its operator
+        if (kind != SymbolKind::FUNCTION && kind != SymbolKind::PROCEDURE) || token.tokenType == TokenType::EOF {
+            return false;
+        }
+        unsigned long end = cast<unsigned long>(nameSpan.start);
+        while end > 0ul && text[end - 1ul] == ' ' {
+            end--;
+        }
+        return end >= 8ul && text.getSubstring(end - 8ul, 8l) == String("operator");
+    }
+    return false;
 }
 
 // The name as the outline shows it: a method with its struct, an operator with the keyword
@@ -118,7 +141,7 @@ public f<String> formatDocumentSymbols(const String& path, const String& text, b
         if !getDeclaredName(store, node, kind, nameSpan) || !nameSpan.isValid() {
             continue;
         }
-        if kind == SymbolKind::VARIABLE || kind == SymbolKind::PARAMETER {
+        if kind == SymbolKind::VARIABLE || kind == SymbolKind::PARAMETER || !isNamed(stream, text, kind, nameSpan) {
             continue;
         }
         OutlineSymbol symbol;
