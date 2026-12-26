@@ -1,5 +1,9 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// The compiler recurses deeply, e.g. in the compile-time evaluation up to its call depth limit. Windows reserves only 1 MB for the main thread by default, so it
+// gets the 8 MB, that Linux and macOS have
+#![core.windows.linker.flag = "-Wl,--stack,8388608"]
+
 // Own imports. The builtin tests in the other source files are found by `spice test` and the test build mode
 import "@/diag/codes";
 import "@/driver/cli/cli-declaration";
