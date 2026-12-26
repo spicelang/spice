@@ -166,7 +166,7 @@ p LambdaChecker.checkParams(NodeId lambda, NodeId paramLst, Vector<QualType>& pa
     for unsigned int i = 0u; i < params.count; i++ {
         const NodeId param = this.ctx.ast.getChild(params, i);
         QualType paramType;
-        const SirId _ = this.stmts.checkParamDecl(param, paramType);
+        this.stmts.checkParamDecl(param, paramType);
         const asts::DeclStmtNode& decl = this.ctx.ast.getDeclStmt(param);
         if is(*this.ctx.types, paramType, TypeKind::DYN) {
             this.ctx.softError(SemanticErrorType::FCT_PARAM_IS_TYPE_DYN, paramLst, String("Type of parameter '") + this.interner.get(decl.varName) + "' is invalid");

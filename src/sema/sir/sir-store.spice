@@ -155,7 +155,7 @@ public const f<FieldIndex> SirStore.getFieldIndex(const IdRange& range, unsigned
 // Add a LOCAL_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLocalRef(LocalRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LOCAL_REF, cast<unsigned int>(this.localRefNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::LOCAL_REF, cast<unsigned int>(this.localRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -171,7 +171,7 @@ public const f<LocalRefNode&> SirStore.getLocalRef(SirId id) {
 // Add a GLOBAL_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addGlobalRef(GlobalRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::GLOBAL_REF, cast<unsigned int>(this.globalRefNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::GLOBAL_REF, cast<unsigned int>(this.globalRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -187,7 +187,7 @@ public const f<GlobalRefNode&> SirStore.getGlobalRef(SirId id) {
 // Add a CAPTURE_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCaptureRef(CaptureRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CAPTURE_REF, cast<unsigned int>(this.captureRefNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CAPTURE_REF, cast<unsigned int>(this.captureRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -203,7 +203,7 @@ public const f<CaptureRefNode&> SirStore.getCaptureRef(SirId id) {
 // Add a TEMP_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addTempRef(TempRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::TEMP_REF, cast<unsigned int>(this.tempRefNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::TEMP_REF, cast<unsigned int>(this.tempRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -219,7 +219,7 @@ public const f<TempRefNode&> SirStore.getTempRef(SirId id) {
 // Add a FIELD_ACCESS node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFieldAccess(FieldAccessNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FIELD_ACCESS, cast<unsigned int>(this.fieldAccessNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FIELD_ACCESS, cast<unsigned int>(this.fieldAccessNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -235,7 +235,7 @@ public const f<FieldAccessNode&> SirStore.getFieldAccess(SirId id) {
 // Add a UNION_FIELD_ACCESS node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addUnionFieldAccess(UnionFieldAccessNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::UNION_FIELD_ACCESS, cast<unsigned int>(this.unionFieldAccessNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::UNION_FIELD_ACCESS, cast<unsigned int>(this.unionFieldAccessNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -251,7 +251,7 @@ public const f<UnionFieldAccessNode&> SirStore.getUnionFieldAccess(SirId id) {
 // Add a DEREF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDeref(DerefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DEREF, cast<unsigned int>(this.derefNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::DEREF, cast<unsigned int>(this.derefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -267,7 +267,7 @@ public const f<DerefNode&> SirStore.getDeref(SirId id) {
 // Add a ADDR_OF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addAddrOf(AddrOfNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ADDR_OF, cast<unsigned int>(this.addrOfNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ADDR_OF, cast<unsigned int>(this.addrOfNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -283,7 +283,7 @@ public const f<AddrOfNode&> SirStore.getAddrOf(SirId id) {
 // Add a INDEX node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addIndex(IndexNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::INDEX, cast<unsigned int>(this.indexNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::INDEX, cast<unsigned int>(this.indexNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -299,7 +299,7 @@ public const f<IndexNode&> SirStore.getIndex(SirId id) {
 // Add a CONST node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addConst(ConstNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CONST, cast<unsigned int>(this.constNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CONST, cast<unsigned int>(this.constNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -315,7 +315,7 @@ public const f<ConstNode&> SirStore.getConst(SirId id) {
 // Add a STRING_LIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addStringLit(StringLitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::STRING_LIT, cast<unsigned int>(this.stringLitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::STRING_LIT, cast<unsigned int>(this.stringLitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -331,7 +331,7 @@ public const f<StringLitNode&> SirStore.getStringLit(SirId id) {
 // Add a NIL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addNil(NilNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::NIL, cast<unsigned int>(this.nilNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::NIL, cast<unsigned int>(this.nilNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -347,7 +347,7 @@ public const f<NilNode&> SirStore.getNil(SirId id) {
 // Add a ARRAY_LIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addArrayLit(ArrayLitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ARRAY_LIT, cast<unsigned int>(this.arrayLitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ARRAY_LIT, cast<unsigned int>(this.arrayLitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -363,7 +363,7 @@ public const f<ArrayLitNode&> SirStore.getArrayLit(SirId id) {
 // Add a FIELD_INIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFieldInit(FieldInitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FIELD_INIT, cast<unsigned int>(this.fieldInitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FIELD_INIT, cast<unsigned int>(this.fieldInitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -379,7 +379,7 @@ public const f<FieldInitNode&> SirStore.getFieldInit(SirId id) {
 // Add a STRUCT_LIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addStructLit(StructLitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::STRUCT_LIT, cast<unsigned int>(this.structLitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::STRUCT_LIT, cast<unsigned int>(this.structLitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -395,7 +395,7 @@ public const f<StructLitNode&> SirStore.getStructLit(SirId id) {
 // Add a PRIM_BINARY node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addPrimBinary(PrimBinaryNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::PRIM_BINARY, cast<unsigned int>(this.primBinaryNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::PRIM_BINARY, cast<unsigned int>(this.primBinaryNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -411,7 +411,7 @@ public const f<PrimBinaryNode&> SirStore.getPrimBinary(SirId id) {
 // Add a PRIM_UNARY node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addPrimUnary(PrimUnaryNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::PRIM_UNARY, cast<unsigned int>(this.primUnaryNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::PRIM_UNARY, cast<unsigned int>(this.primUnaryNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -427,7 +427,7 @@ public const f<PrimUnaryNode&> SirStore.getPrimUnary(SirId id) {
 // Add a INC_DEC node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addIncDec(IncDecNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::INC_DEC, cast<unsigned int>(this.incDecNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::INC_DEC, cast<unsigned int>(this.incDecNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -443,7 +443,7 @@ public const f<IncDecNode&> SirStore.getIncDec(SirId id) {
 // Add a LOGICAL_AND node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLogicalAnd(LogicalAndNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LOGICAL_AND, cast<unsigned int>(this.logicalAndNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::LOGICAL_AND, cast<unsigned int>(this.logicalAndNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -459,7 +459,7 @@ public const f<LogicalAndNode&> SirStore.getLogicalAnd(SirId id) {
 // Add a LOGICAL_OR node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLogicalOr(LogicalOrNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LOGICAL_OR, cast<unsigned int>(this.logicalOrNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::LOGICAL_OR, cast<unsigned int>(this.logicalOrNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -475,7 +475,7 @@ public const f<LogicalOrNode&> SirStore.getLogicalOr(SirId id) {
 // Add a TERNARY node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addTernary(TernaryNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::TERNARY, cast<unsigned int>(this.ternaryNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::TERNARY, cast<unsigned int>(this.ternaryNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -491,7 +491,7 @@ public const f<TernaryNode&> SirStore.getTernary(SirId id) {
 // Add a CAST node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCast(CastNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CAST, cast<unsigned int>(this.castNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CAST, cast<unsigned int>(this.castNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -507,7 +507,7 @@ public const f<CastNode&> SirStore.getCast(SirId id) {
 // Add a ASSIGN node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addAssign(AssignNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ASSIGN, cast<unsigned int>(this.assignNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ASSIGN, cast<unsigned int>(this.assignNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -523,7 +523,7 @@ public const f<AssignNode&> SirStore.getAssign(SirId id) {
 // Add a DECL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDecl(DeclNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DECL, cast<unsigned int>(this.declNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::DECL, cast<unsigned int>(this.declNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -539,7 +539,7 @@ public const f<DeclNode&> SirStore.getDecl(SirId id) {
 // Add a ARG node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addArg(ArgNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ARG, cast<unsigned int>(this.argNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ARG, cast<unsigned int>(this.argNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -555,7 +555,7 @@ public const f<ArgNode&> SirStore.getArg(SirId id) {
 // Add a CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCall(CallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CALL, cast<unsigned int>(this.callNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CALL, cast<unsigned int>(this.callNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -571,7 +571,7 @@ public const f<CallNode&> SirStore.getCall(SirId id) {
 // Add a FN_PTR_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFnPtrCall(FnPtrCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FN_PTR_CALL, cast<unsigned int>(this.fnPtrCallNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FN_PTR_CALL, cast<unsigned int>(this.fnPtrCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -587,7 +587,7 @@ public const f<FnPtrCallNode&> SirStore.getFnPtrCall(SirId id) {
 // Add a CTOR_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCtorCall(CtorCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CTOR_CALL, cast<unsigned int>(this.ctorCallNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CTOR_CALL, cast<unsigned int>(this.ctorCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -603,7 +603,7 @@ public const f<CtorCallNode&> SirStore.getCtorCall(SirId id) {
 // Add a NEW_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addNewCall(NewCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::NEW_CALL, cast<unsigned int>(this.newCallNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::NEW_CALL, cast<unsigned int>(this.newCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -619,7 +619,7 @@ public const f<NewCallNode&> SirStore.getNewCall(SirId id) {
 // Add a OP_OVERLOAD_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addOpOverloadCall(OpOverloadCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::OP_OVERLOAD_CALL, cast<unsigned int>(this.opOverloadCallNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::OP_OVERLOAD_CALL, cast<unsigned int>(this.opOverloadCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -635,7 +635,7 @@ public const f<OpOverloadCallNode&> SirStore.getOpOverloadCall(SirId id) {
 // Add a BUILTIN node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addBuiltin(BuiltinNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::BUILTIN, cast<unsigned int>(this.builtinNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::BUILTIN, cast<unsigned int>(this.builtinNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -651,7 +651,7 @@ public const f<BuiltinNode&> SirStore.getBuiltin(SirId id) {
 // Add a INLINE_ASM node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addInlineAsm(InlineAsmNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::INLINE_ASM, cast<unsigned int>(this.inlineAsmNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::INLINE_ASM, cast<unsigned int>(this.inlineAsmNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -667,7 +667,7 @@ public const f<InlineAsmNode&> SirStore.getInlineAsm(SirId id) {
 // Add a ERR_PROPAGATE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addErrPropagate(ErrPropagateNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ERR_PROPAGATE, cast<unsigned int>(this.errPropagateNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ERR_PROPAGATE, cast<unsigned int>(this.errPropagateNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -683,7 +683,7 @@ public const f<ErrPropagateNode&> SirStore.getErrPropagate(SirId id) {
 // Add a CAPTURE_INIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCaptureInit(CaptureInitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CAPTURE_INIT, cast<unsigned int>(this.captureInitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CAPTURE_INIT, cast<unsigned int>(this.captureInitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -699,7 +699,7 @@ public const f<CaptureInitNode&> SirStore.getCaptureInit(SirId id) {
 // Add a LAMBDA node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLambda(LambdaNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LAMBDA, cast<unsigned int>(this.lambdaNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::LAMBDA, cast<unsigned int>(this.lambdaNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -715,7 +715,7 @@ public const f<LambdaNode&> SirStore.getLambda(SirId id) {
 // Add a DROP node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDrop(DropNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DROP, cast<unsigned int>(this.dropNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::DROP, cast<unsigned int>(this.dropNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -731,7 +731,7 @@ public const f<DropNode&> SirStore.getDrop(SirId id) {
 // Add a FREE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFree(FreeNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FREE, cast<unsigned int>(this.freeNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FREE, cast<unsigned int>(this.freeNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -747,7 +747,7 @@ public const f<FreeNode&> SirStore.getFree(SirId id) {
 // Add a LIFETIME_END node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLifetimeEnd(LifetimeEndNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LIFETIME_END, cast<unsigned int>(this.lifetimeEndNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::LIFETIME_END, cast<unsigned int>(this.lifetimeEndNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -763,7 +763,7 @@ public const f<LifetimeEndNode&> SirStore.getLifetimeEnd(SirId id) {
 // Add a EXPR_SCOPE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addExprScope(ExprScopeNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::EXPR_SCOPE, cast<unsigned int>(this.exprScopeNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::EXPR_SCOPE, cast<unsigned int>(this.exprScopeNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -779,7 +779,7 @@ public const f<ExprScopeNode&> SirStore.getExprScope(SirId id) {
 // Add a BLOCK node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addBlock(BlockNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::BLOCK, cast<unsigned int>(this.blockNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::BLOCK, cast<unsigned int>(this.blockNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -795,7 +795,7 @@ public const f<BlockNode&> SirStore.getBlock(SirId id) {
 // Add a EXPR_STMT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addExprStmt(ExprStmtNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::EXPR_STMT, cast<unsigned int>(this.exprStmtNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::EXPR_STMT, cast<unsigned int>(this.exprStmtNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -811,7 +811,7 @@ public const f<ExprStmtNode&> SirStore.getExprStmt(SirId id) {
 // Add a IF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addIf(IfNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::IF, cast<unsigned int>(this.ifNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::IF, cast<unsigned int>(this.ifNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -827,7 +827,7 @@ public const f<IfNode&> SirStore.getIf(SirId id) {
 // Add a WHILE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addWhile(WhileNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::WHILE, cast<unsigned int>(this.whileNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::WHILE, cast<unsigned int>(this.whileNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -843,7 +843,7 @@ public const f<WhileNode&> SirStore.getWhile(SirId id) {
 // Add a DO_WHILE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDoWhile(DoWhileNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DO_WHILE, cast<unsigned int>(this.doWhileNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::DO_WHILE, cast<unsigned int>(this.doWhileNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -859,7 +859,7 @@ public const f<DoWhileNode&> SirStore.getDoWhile(SirId id) {
 // Add a FOR node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFor(ForNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FOR, cast<unsigned int>(this.forNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FOR, cast<unsigned int>(this.forNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -875,7 +875,7 @@ public const f<ForNode&> SirStore.getFor(SirId id) {
 // Add a FOREACH node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addForeach(ForeachNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FOREACH, cast<unsigned int>(this.foreachNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FOREACH, cast<unsigned int>(this.foreachNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -891,7 +891,7 @@ public const f<ForeachNode&> SirStore.getForeach(SirId id) {
 // Add a CASE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCase(CaseNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CASE, cast<unsigned int>(this.caseNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CASE, cast<unsigned int>(this.caseNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -907,7 +907,7 @@ public const f<CaseNode&> SirStore.getCase(SirId id) {
 // Add a SWITCH node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addSwitch(SwitchNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::SWITCH, cast<unsigned int>(this.switchNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::SWITCH, cast<unsigned int>(this.switchNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -923,7 +923,7 @@ public const f<SwitchNode&> SirStore.getSwitch(SirId id) {
 // Add a BREAK node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addBreak(BreakNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::BREAK, cast<unsigned int>(this.breakNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::BREAK, cast<unsigned int>(this.breakNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -939,7 +939,7 @@ public const f<BreakNode&> SirStore.getBreak(SirId id) {
 // Add a CONTINUE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addContinue(ContinueNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CONTINUE, cast<unsigned int>(this.continueNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::CONTINUE, cast<unsigned int>(this.continueNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -955,7 +955,7 @@ public const f<ContinueNode&> SirStore.getContinue(SirId id) {
 // Add a FALLTHROUGH node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFallthrough(FallthroughNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FALLTHROUGH, cast<unsigned int>(this.fallthroughNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::FALLTHROUGH, cast<unsigned int>(this.fallthroughNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -971,7 +971,7 @@ public const f<FallthroughNode&> SirStore.getFallthrough(SirId id) {
 // Add a RETURN node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addReturn(ReturnNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::RETURN, cast<unsigned int>(this.returnNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::RETURN, cast<unsigned int>(this.returnNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -987,7 +987,7 @@ public const f<ReturnNode&> SirStore.getReturn(SirId id) {
 // Add a ASSERT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addAssert(AssertNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ASSERT, cast<unsigned int>(this.assertNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ASSERT, cast<unsigned int>(this.assertNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -1003,7 +1003,7 @@ public const f<AssertNode&> SirStore.getAssert(SirId id) {
 // Add a STATIC_ASSERT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addStaticAssert(StaticAssertNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::STATIC_ASSERT, cast<unsigned int>(this.staticAssertNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::STATIC_ASSERT, cast<unsigned int>(this.staticAssertNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -1019,7 +1019,7 @@ public const f<StaticAssertNode&> SirStore.getStaticAssert(SirId id) {
 // Add a VTABLE_STORE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addVtableStore(VtableStoreNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::VTABLE_STORE, cast<unsigned int>(this.vtableStoreNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::VTABLE_STORE, cast<unsigned int>(this.vtableStoreNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -1035,7 +1035,7 @@ public const f<VtableStoreNode&> SirStore.getVtableStore(SirId id) {
 // Add a ZERO_INIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addZeroInit(ZeroInitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ZERO_INIT, cast<unsigned int>(this.zeroInitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::ZERO_INIT, cast<unsigned int>(this.zeroInitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -1051,7 +1051,7 @@ public const f<ZeroInitNode&> SirStore.getZeroInit(SirId id) {
 // Add a DEFAULT_VALUE_INIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDefaultValueInit(DefaultValueInitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DEFAULT_VALUE_INIT, cast<unsigned int>(this.defaultValueInitNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::DEFAULT_VALUE_INIT, cast<unsigned int>(this.defaultValueInitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
@@ -1067,7 +1067,7 @@ public const f<DefaultValueInitNode&> SirStore.getDefaultValueInit(SirId id) {
 // Add a HEAP_TRANSFER node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addHeapTransfer(HeapTransferNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::HEAP_TRANSFER, cast<unsigned int>(this.heapTransferNodes.size())));
+    this.nodes.push(SirNodeEntry(SirKind::HEAP_TRANSFER, cast<unsigned int>(this.heapTransferNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;

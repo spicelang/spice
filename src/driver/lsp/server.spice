@@ -743,7 +743,7 @@ p LspServer.findMemberNames(const String& path, const String& probeText, Vector<
         return;
     }
     AnalysisResult analysis;
-    const String _ = this.analyzeText(path, probeText, analysis, true);
+    this.analyzeText(path, probeText, analysis, true);
     foreach const VisibleName& member : analysis.symbols.members {
         const SymbolDefinition& definition = analysis.symbols.definitions.get(member.definition);
         ScopeName name;

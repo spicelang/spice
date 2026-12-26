@@ -58,7 +58,7 @@ f<bool> createPrivateOutputDir(ResolvedOptions& options) {
  */
 public f<bool> removePrivateOutputDir(const ResolvedOptions& options) {
     // There is no executable, if the compilation failed before it was linked
-    const bool _ = deleteFile(options.outputPath.toString());
+    deleteFile(options.outputPath.toString());
     return rmDir(options.outputDir.toString()) == 0;
 }
 

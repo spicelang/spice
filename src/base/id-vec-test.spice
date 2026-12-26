@@ -32,7 +32,7 @@ f<bool> testIdVecPushGetAndReallocation() {
     IdVec<Probe> probes;
     Id<Probe> first = probes.push(Probe(1));
     for int i = 2; i < 100; i++ {
-        const Id<Probe> _ = probes.push(Probe(i));
+        probes.push(Probe(i));
     }
     Id<Probe> last = Id<Probe>(99u - 1u);
     assert first.index == 0u;

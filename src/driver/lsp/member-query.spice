@@ -167,7 +167,7 @@ f<String> completeStatement(const String& path, const String& statementText) {
         if tokenType == TokenType::LPAREN || tokenType == TokenType::LBRACKET {
             open.pushBack(tokenType);
         } else if (tokenType == TokenType::RPAREN || tokenType == TokenType::RBRACKET) && !open.isEmpty() {
-            const TokenType _ = open.popBack();
+            open.popBack();
         }
     }
     result = String();

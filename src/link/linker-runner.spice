@@ -109,7 +109,7 @@ public p LinkerRunner.cleanup() {
  */
 p LinkerRunner.removeEmptyDirectories(const FilePath& directory) {
     // `rmDir` fails for a directory that is not empty, and for one that is gone already
-    const int _ = rmDir(directory.lexicallyNormal().toString());
+    rmDir(directory.lexicallyNormal().toString());
 }
 
 /**
@@ -310,7 +310,7 @@ f<bool> LinkerRunner.link(LinkFailure& failure) {
         Vector<String> responseArgs;
         responseArgs.pushBack("@" + responseFilePath);
         const bool linked = this.runTool(invoker.path, responseArgs, "Linker", "Linking", failure);
-        const bool _ = deleteFile(responseFilePath.getRaw());
+        deleteFile(responseFilePath.getRaw());
         return linked;
     }
     return this.runTool(invoker.path, args, "Linker", "Linking", failure);
