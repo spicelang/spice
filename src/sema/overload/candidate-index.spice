@@ -62,12 +62,16 @@ public type CandidateList struct {
 
 public p CandidateList.ctor() {}
 
+// Returned by `CandidateIndex.findModuleDeclaring`, if no further module declares the name. It is above every module index
+public const unsigned long NO_CANDIDATE_MODULE = 0xfffffffful;
+
 /**
  * The index of all callable declarations, by scope and name
  */
 public type CandidateIndex struct {
     UnorderedMap<unsigned long, unsigned int> byKey // The position in `lists`
     Vector<CandidateList> lists
+    UnorderedMap<unsigned int, Vector<unsigned int>> modulesByName // By the name symbol: the modules that have a list of the name, ascending
     public unsigned long version // Counts the builds, so that a cache can tell that the candidates changed
 }
 
@@ -90,6 +94,22 @@ p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, Dec
     list.decls.pushBack(decl);
     this.byKey.upsert(key, cast<unsigned int>(this.lists.getSize()));
     this.lists.pushBack(list);
+    if !isOwner {
+        this.addDeclaringModule(name, scope);
+    }
+}
+
+// The declarations are not in the order of their modules, so the module is inserted at its place. It comes once per name
+p CandidateIndex.addDeclaringModule(Symbol name, unsigned int module) {
+    if !this.modulesByName.contains(name.index) {
+        this.modulesByName.upsert(name.index, Vector<unsigned int>());
+    }
+    Vector<unsigned int>& modules = this.modulesByName.get(name.index);
+    modules.pushBack(module);
+    for unsigned long i = modules.getSize() - 1ul; i > 0ul && modules.get(i - 1ul) > module; i-- {
+        modules[i] = modules.get(i - 1ul);
+        modules[i - 1ul] = module;
+    }
 }
 
 /**
@@ -101,6 +121,7 @@ p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, Dec
  */
 public p CandidateIndex.build(const DeclTable& decls, IDeclLocations* locations) {
     this.byKey.clear();
+    this.modulesByName.clear();
     this.lists = Vector<CandidateList>();
     this.version++;
     for unsigned long i = 0ul; i < decls.size(); i++ {
@@ -133,6 +154,8 @@ public p CandidateIndex.build(const DeclTable& decls, IDeclLocations* locations)
 // lvalue source copy-constructs over the old item and leaks it with the stage0 compiler.
 p CandidateIndex.sortByLocation(CandidateList& list, IDeclLocations* locations) {
     const unsigned long size = list.decls.getSize();
+    // Most names are declared once. Spare the formatting of their locations
+    if size < 2ul { return; }
     Vector<String> texts;
     Vector<unsigned long> order;
     for unsigned long i = 0ul; i < size; i++ {
@@ -168,6 +191,23 @@ public const f<const CandidateList*> CandidateIndex.findInModule(ModuleId module
         return nil<const CandidateList*>;
     }
     return &this.lists[this.byKey.get(key)];
+}
+
+/**
+ * @param name Name of a free function, procedure or external function
+ * @param first Index of the first module to consider
+ * @return The index of the first module from `first` on, that declares the name, or `NO_CANDIDATE_MODULE` if there is none
+ */
+public const f<unsigned long> CandidateIndex.findModuleDeclaring(Symbol name, unsigned long first) {
+    if !this.modulesByName.contains(name.index) {
+        return NO_CANDIDATE_MODULE;
+    }
+    const Vector<unsigned int>& modules = this.modulesByName.get(name.index);
+    for unsigned long i = 0ul; i < modules.getSize(); i++ {
+        const unsigned long module = cast<unsigned long>(modules.get(i));
+        if module >= first { return module; }
+    }
+    return NO_CANDIDATE_MODULE;
 }
 
 /**

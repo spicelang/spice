@@ -228,6 +228,11 @@ f<bool> testIndexSeparatesModulesAndOwners() {
     const CandidateList* inOwner = run.index.findInOwner(ownerDecl, run.interner.intern("f"));
     assert inOwner != nil<const CandidateList*> && inOwner.decls.getSize() == 1ul && inOwner.decls.get(0ul) == method;
     assert run.index.getListCount() == 3ul;
+    // The modules that declare a name come in ascending order. A method does not add a module
+    assert run.index.findModuleDeclaring(run.interner.intern("f"), 0ul) == 0ul;
+    assert run.index.findModuleDeclaring(run.interner.intern("f"), 1ul) == 1ul;
+    assert run.index.findModuleDeclaring(run.interner.intern("f"), 2ul) == NO_CANDIDATE_MODULE;
+    assert run.index.findModuleDeclaring(run.interner.intern("g"), 0ul) == NO_CANDIDATE_MODULE;
     // Nothing is found for another name, and a method is no member of its module
     assert run.index.findInModule(makeModuleId(0u), run.interner.intern("g")) == nil<const CandidateList*>;
     assert run.index.findInOwner(ownerDecl, run.interner.intern("g")) == nil<const CandidateList*>;

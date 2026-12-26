@@ -7,7 +7,6 @@ import "std/math/hash";
 
 // Own imports
 import "@/base/interner";
-import "@/modules/graph/module-graph";
 import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -110,16 +109,16 @@ public p FunctionMatcher.invalidate() {
 }
 
 /**
- * @param module A module
  * @param name A function name
- * @return Whether the module declares a free function, procedure or external function of the name. The lookup of an overloaded operator asks it for every module
- * before it matches
+ * @param first Index of the first module to consider
+ * @return The index of the first module from `first` on, that declares a free function, procedure or external function of the name, or `NO_CANDIDATE_MODULE`.
+ * The lookup of an overloaded operator asks for these modules before it matches
  */
-public f<bool> FunctionMatcher.hasModuleCandidates(ModuleId module, Symbol name) {
+public f<unsigned long> FunctionMatcher.findModuleDeclaring(Symbol name, unsigned long first) {
     if this.source != nil<ICandidateSource*> {
         this.source.ensureFresh();
     }
-    return this.index.findInModule(module, name) != nil<const CandidateList*>;
+    return this.index.findModuleDeclaring(name, first);
 }
 
 /**

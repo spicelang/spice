@@ -8,6 +8,30 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/target/target-info";
 import "@/diag/codes";
 
+ext f<byte*> fopen(string /*path*/, string /*mode*/);
+ext f<unsigned long> fwrite(string /*data*/, unsigned long /*size*/, unsigned long /*count*/, byte* /*stream*/);
+ext f<int> fclose(byte* /*stream*/);
+
+/**
+ * Write the bytes of an object file in one piece
+ *
+ * @param path Where the file goes
+ * @param data First byte of the object, which is not null-terminated
+ * @param size Size of the object in bytes
+ * @param opened Receives whether the file could be opened
+ * @return Whether the whole file was written
+ */
+public f<bool> writeObjectFile(const String& path, string data, unsigned long size, bool& opened) {
+    byte* file = fopen(path.getRaw(), "wb");
+    opened = file != nil<byte*>;
+    if !opened {
+        return false;
+    }
+    const bool written = fwrite(data, 1ul, size, file) == size;
+    const bool closed = fclose(file) == 0;
+    return written && closed;
+}
+
 /**
  * What an object emitter reports: the warnings of the back end, and the error that made it fail
  */

@@ -54,9 +54,7 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
             const ExprResult& item = items.get(i);
             // Delete the constant global of a nested array that was created a layer below
             if item.constant.getType().isArrayTy() {
-                const String nestedGlobalName = item.ptr.getName();
-                llvm::Value nestedGlobal = ctx.unit.module.getNamedGlobal(nestedGlobalName.getRaw());
-                nestedGlobal.eraseGlobalFromParent();
+                ctx.unit.eraseGlobal(item.ptr.getName());
             }
             constants.pushBack(item.constant);
         }
