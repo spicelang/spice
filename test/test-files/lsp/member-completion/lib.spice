@@ -1,0 +1,12 @@
+public type Shape struct {
+    public int width
+    int secret
+}
+
+public f<int> Shape.area() {
+    return this.width * this.width;
+}
+
+p Shape.hide() {
+    this.secret = 0;
+}

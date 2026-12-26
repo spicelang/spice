@@ -9,6 +9,7 @@ import "std/io/filepath";
 import "@/diag/diagnostic";
 import "@/driver/context/compile-context";
 import "@/driver/host/real-environment";
+import "@/driver/lsp/member-query";
 import "@/driver/lsp/positions";
 import "@/driver/lsp/symbol-index";
 import "@/driver/options/host-queries";
@@ -17,6 +18,7 @@ import "@/driver/options/options-types";
 import "@/driver/pipeline/scheduler";
 import "@/driver/stats/stage-timers";
 import "@/modules/fs/file-system";
+import "@/sema/model/member-probe";
 import "@/sema/model/use-recorder";
 import "@/source/source-file";
 
@@ -91,8 +93,9 @@ public f<String> getCanonicalPath(const String& path) {
  * @param utf8 Whether the columns count bytes, otherwise UTF-16 code units
  * @param fileSystem File system to load the sources from
  * @param analysis Receives the result
+ * @param probesMembers Whether the file system holds a text with the placeholder of a member completion, whose members are collected
  */
-public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSystem, AnalysisResult& analysis) {
+public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSystem, AnalysisResult& analysis, bool probesMembers = false) {
     RealEnvironment environment;
     ITargetQueries* target = &environment;
     IHostEnvironment* host = &environment;
@@ -125,6 +128,10 @@ public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSys
     Vector<String> modulePaths;
     UseRecorder recorder;
     context.sema.uses = &recorder;
+    MemberProbe probe = MemberProbe(context.interner.intern(MEMBER_PLACEHOLDER));
+    if probesMembers {
+        context.sema.probe = &probe;
+    }
     SymbolIndexBuilder indexBuilder = SymbolIndexBuilder(&analysis.symbols, &context.sourceManager, &context.interner, &recorder, &context.sema, utf8);
     IAnalysisObserver* observer = &indexBuilder;
     scheduler.analyze(FilePath(request.importDir), diagnostics, modulePaths, observer);

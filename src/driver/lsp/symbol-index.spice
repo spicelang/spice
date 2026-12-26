@@ -13,6 +13,7 @@ import "@/driver/pipeline/scheduler";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/model/use-recorder";
+import "@/sema/model/member-probe";
 import "@/sema/names/name-tables";
 import "@/sema/names/name-registry";
 import "@/sema/model/decl-id";
@@ -99,6 +100,7 @@ public type SymbolIndex struct {
     public Vector<SymbolUse> uses
     public Vector<String> names // The texts of the visible names, each once
     public Vector<ModuleNameScope> scopes // Of the files that can be edited: no std and package files
+    public Vector<VisibleName> members // Answer to the probe of the analysis
 }
 
 public p SymbolIndex.ctor() {
@@ -202,6 +204,7 @@ public p SymbolIndexBuilder.analyzed(ModuleLoader* loader, bool loaded) {
         this.addImportUses(m);
         this.addScope(m);
     }
+    this.addMembers();
 }
 
 f<IndexedFile&> SymbolIndexBuilder.getFile(FileId file) {
@@ -486,16 +489,37 @@ p SymbolIndexBuilder.addScope(unsigned int module) {
         if !isNodeId(node) || name.find(".") != -1l || !this.definitionsByNode.contains(key) {
             continue;
         }
-        if !this.nameIndexes.contains(slot.name.index) {
-            this.nameIndexes.upsert(slot.name.index, cast<unsigned int>(this.index.names.getSize()));
-            this.index.names.pushBack(name);
-        }
-        VisibleName visible;
-        visible.name = this.nameIndexes.get(slot.name.index);
-        visible.definition = cast<unsigned int>(this.definitionsByNode.get(key));
-        scope.names.pushBack(visible);
+        scope.names.pushBack(this.makeVisibleName(slot.name, key));
     }
     this.index.scopes.pushBack(scope);
+}
+
+f<VisibleName> SymbolIndexBuilder.makeVisibleName(Symbol name, unsigned long definitionKey) {
+    if !this.nameIndexes.contains(name.index) {
+        this.nameIndexes.upsert(name.index, cast<unsigned int>(this.index.names.getSize()));
+        this.index.names.pushBack(String(this.interner.get(name)));
+    }
+    VisibleName visible;
+    visible.name = this.nameIndexes.get(name.index);
+    visible.definition = cast<unsigned int>(this.definitionsByNode.get(definitionKey));
+    return visible;
+}
+
+// The members that answer the probe of the analysis
+p SymbolIndexBuilder.addMembers() {
+    if this.sema.probe == nil<MemberProbe*> {
+        return;
+    }
+    foreach const ProbedMember& member : this.sema.probe.members {
+        NodeId node = member.declNode;
+        if member.field != noSymbol() {
+            node = findMember(this.loader.syntax.get(member.module.index).store, *this.interner, node, member.field);
+        }
+        const unsigned long key = getDefinitionKey(member.module.index, node);
+        if isNodeId(node) && this.definitionsByNode.contains(key) {
+            this.index.members.pushBack(this.makeVisibleName(member.name, key));
+        }
+    }
 }
 
 // The node of the item of an enum with the name

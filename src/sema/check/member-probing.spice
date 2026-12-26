@@ -1,0 +1,139 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-probe";
+import "@/sema/model/member-queries";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The members that can be written behind a value: the fields of a struct, with the ones of its composed fields, or of a union, and the methods of a
+// struct or interface itself. The members of a type of an imported module have to be public
+
+// Whether the name is taken, so an outer member shadows an inner one
+f<bool> hasMember(const MemberProbe& probe, Symbol name) {
+    foreach const ProbedMember& member : probe.members {
+        if member.name == name {
+            return true;
+        }
+    }
+    return false;
+}
+
+p addMember(MemberProbe& probe, Symbol name, const DeclHeader& header, Symbol field) {
+    if !hasMember(probe, name) {
+        probe.members.pushBack(ProbedMember{name, header.module, header.node, field});
+    }
+}
+
+f<bool> isForeign(const ModuleGraph* graph, ModuleId module, ModuleId declModule) {
+    return graph != nil<const ModuleGraph*> && graph.imports(module, declModule);
+}
+
+p probeStructMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* graph, Interner& interner, ModuleId module, StructInstanceId id,
+    bool isComposed) {
+    MemberProbe& probe = *sema.probe;
+    const StructInstance instance = sema.instances.structs.get(id);
+    const DeclHeader header = sema.decls.get(instance.decl);
+    const bool foreign = isForeign(graph, module, header.module);
+
+    const StructDecl& decl = sema.decls.getStruct(instance.decl);
+    Vector<QualType> composed;
+    for unsigned long i = 0ul; i < decl.fields.getSize() && i < instance.fieldTypes.getSize(); i++ {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        if !foreign || fieldType.quals.isPublic() {
+            const Symbol name = decl.fields.get(i).name;
+            addMember(probe, name, header, name);
+        }
+        if fieldType.quals.isComposition() {
+            composed.pushBack(fieldType);
+        }
+    }
+
+    MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
+    // The methods of a composed field cannot be called on the outer struct
+    Vector<FunctionInstanceId> methods;
+    if !isComposed {
+        methods = queries.getMethods(instance);
+    }
+    foreach const FunctionInstanceId methodId : methods {
+        const FunctionInstance& method = sema.instances.functions.get(methodId);
+        if method.implicitDefault || queries.isNamed(methodId, queries.ctorName) || queries.isNamed(methodId, queries.dtorName) {
+            continue;
+        }
+        // An inherited default method is declared by its interface
+        const DeclId methodDecl = isFunctionInstanceId(method.defaultMethod) ? sema.instances.functions.get(method.defaultMethod).decl : method.decl;
+        const DeclHeader methodHeader = sema.decls.get(methodDecl);
+        if !foreign || methodHeader.isPublic {
+            addMember(probe, methodHeader.name, methodHeader, noSymbol());
+        }
+    }
+
+    // Behind the own members, as they win
+    foreach const QualType& fieldType : composed {
+        StructInstanceId fieldStruct;
+        if sema.instances.findStruct(fieldType.id, fieldStruct) {
+            probeStructMembers(sema, store, graph, interner, module, fieldStruct, true);
+        }
+    }
+}
+
+p probeUnionMembers(SemaContext& sema, const ModuleGraph* graph, ModuleId module, UnionInstanceId id) {
+    const UnionInstance& instance = sema.instances.unions.get(id);
+    const DeclHeader header = sema.decls.get(instance.decl);
+    const bool foreign = isForeign(graph, module, header.module);
+    const UnionDecl& decl = sema.decls.getUnion(instance.decl);
+    for unsigned long i = 0ul; i < decl.fields.getSize() && i < instance.fieldTypes.getSize(); i++ {
+        const Symbol name = decl.fields.get(i).name;
+        if !foreign || instance.fieldTypes.get(i).quals.isPublic() {
+            addMember(*sema.probe, name, header, name);
+        }
+    }
+}
+
+p probeInterfaceMembers(SemaContext& sema, const ModuleGraph* graph, ModuleId module, InterfaceInstanceId id) {
+    const InterfaceInstance& instance = sema.instances.interfaces.get(id);
+    const DeclHeader header = sema.decls.get(instance.decl);
+    const bool foreign = isForeign(graph, module, header.module);
+    foreach const DeclId method : sema.decls.getInterface(instance.decl).methods {
+        const DeclHeader methodHeader = sema.decls.get(method);
+        if !foreign || methodHeader.isPublic {
+            addMember(*sema.probe, methodHeader.name, methodHeader, noSymbol());
+        }
+    }
+}
+
+/**
+ * Answer the probe of the language server with the members of a value. The first answer wins: the body of a generic is checked once per instance
+ *
+ * @param valueType Type of the value, pointers and references are looked through already
+ */
+#[core.compiler.cold]
+public p probeMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* graph, Interner& interner, ModuleId module, const QualType& valueType) {
+    if sema.probe.isAnswered {
+        return;
+    }
+    StructInstanceId structId;
+    UnionInstanceId unionId;
+    InterfaceInstanceId interfaceId;
+    const TypeId base = getBaseType(store, valueType.id);
+    if is(store, valueType, TypeKind::STRUCT) && sema.instances.findStruct(base, structId) {
+        probeStructMembers(sema, store, graph, interner, module, structId, false);
+    } else if is(store, valueType, TypeKind::UNION) && sema.instances.findUnion(base, unionId) {
+        probeUnionMembers(sema, graph, module, unionId);
+    } else if is(store, valueType, TypeKind::INTERFACE) && sema.instances.findInterface(base, interfaceId) {
+        probeInterfaceMembers(sema, graph, module, interfaceId);
+    } else {
+        return;
+    }
+    sema.probe.isAnswered = true;
+}

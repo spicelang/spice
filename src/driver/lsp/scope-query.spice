@@ -65,7 +65,7 @@ p NameCollector.add(const String& fullName, SymbolKind kind, const String& signa
 }
 
 // Whether the offset is inside of a comment or of a string or char literal, where no names are written
-f<bool> isInCommentOrLiteral(const String& text, unsigned long offset) {
+public f<bool> isInCommentOrLiteral(const String& text, unsigned long offset) {
     unsigned long i = 0ul;
     while i < offset {
         const char c = text[i];
@@ -103,7 +103,7 @@ f<bool> isInCommentOrLiteral(const String& text, unsigned long offset) {
     return false;
 }
 
-f<bool> isWordChar(char c) {
+public f<bool> isIdentifierChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
@@ -120,7 +120,7 @@ f<bool> spanContains(const Span& span, unsigned long offset) {
 }
 
 // Close the blocks that are still open, as it is normal while typing. Otherwise the whole function around the cursor is broken
-f<String> closeOpenBlocks(const String& path, const String& text) {
+public f<String> closeOpenBlocks(const String& path, const String& text) {
     SourceManager sourceManager;
     const FileId file = sourceManager.addString(path, text);
     DiagnosticEngine engine;
@@ -213,7 +213,7 @@ p addDocumentNames(NameCollector& collector, const String& path, const String& t
             continue;
         }
         String name = text.getSubstring(cast<unsigned long>(nameSpan.start), cast<long>(nameSpan.stop - nameSpan.start));
-        if name.isEmpty() || name == String("main") || !isWordChar(name[0]) {
+        if name.isEmpty() || name == String("main") || !isIdentifierChar(name[0]) {
             continue;
         }
         if kind == SymbolKind::ENUM_ITEM {
@@ -253,13 +253,13 @@ public p findScopeNames(const String& path, const String& text, const LspPositio
     }
     // The word in front of the cursor is the one that is being written. In front of it: the qualifiers
     unsigned long wordStart = offset;
-    while wordStart > 0ul && isWordChar(text[wordStart - 1ul]) {
+    while wordStart > 0ul && isIdentifierChar(text[wordStart - 1ul]) {
         wordStart--;
     }
     unsigned long qualifierStart = wordStart;
     while qualifierStart >= 2ul && text[qualifierStart - 1ul] == ':' && text[qualifierStart - 2ul] == ':' {
         qualifierStart -= 2ul;
-        while qualifierStart > 0ul && isWordChar(text[qualifierStart - 1ul]) {
+        while qualifierStart > 0ul && isIdentifierChar(text[qualifierStart - 1ul]) {
             qualifierStart--;
         }
     }

@@ -1,0 +1,291 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ".",
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 31,
+            "character": 0
+          },
+          "end": {
+            "line": 34,
+            "character": 1
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused union: The union 'Number' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 5,
+            "character": 4
+          },
+          "end": {
+            "line": 5,
+            "character": 13
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused field: The field 'depth' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 8,
+            "character": 0
+          },
+          "end": {
+            "line": 8,
+            "character": 17
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'p Inner.sink()' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 33,
+            "character": 4
+          },
+          "end": {
+            "line": 33,
+            "character": 15
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused field: The field 'real' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 32,
+            "character": 4
+          },
+          "end": {
+            "line": 32,
+            "character": 13
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused field: The field 'whole' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 36,
+            "character": 0
+          },
+          "end": {
+            "line": 36,
+            "character": 17
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'p Pair<T>.clear<T>()' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/lib.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 5,
+            "character": 0
+          },
+          "end": {
+            "line": 7,
+            "character": 1
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'f<int> Shape.area()' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 9,
+            "character": 0
+          },
+          "end": {
+            "line": 11,
+            "character": 1
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'p Shape.hide()' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "label": "first",
+      "kind": 5,
+      "detail": "T first"
+    },
+    {
+      "label": "inner",
+      "kind": 5,
+      "detail": "compose Inner inner"
+    },
+    {
+      "label": "shape",
+      "kind": 5,
+      "detail": "lib::Shape shape"
+    },
+    {
+      "label": "clear",
+      "kind": 2,
+      "detail": "p Pair.clear()"
+    },
+    {
+      "label": "depth",
+      "kind": 5,
+      "detail": "int depth"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": [
+    {
+      "label": "width",
+      "kind": 5,
+      "detail": "public int width"
+    },
+    {
+      "label": "area",
+      "kind": 2,
+      "detail": "public f<int> Shape.area()"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": [
+    {
+      "label": "whole",
+      "kind": 5,
+      "detail": "int whole"
+    },
+    {
+      "label": "real",
+      "kind": 5,
+      "detail": "double real"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": [
+    {
+      "label": "rank",
+      "kind": 2,
+      "detail": "public f<int> rank()"
+    },
+    {
+      "label": "twice",
+      "kind": 2,
+      "detail": "public f<int> twice()"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": [
+    {
+      "label": "depth",
+      "kind": 5,
+      "detail": "int depth"
+    },
+    {
+      "label": "sink",
+      "kind": 2,
+      "detail": "p Inner.sink()"
+    },
+    {
+      "label": "reset",
+      "kind": 2,
+      "detail": "p Inner.reset()"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": []
+}
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "result": [
+    {
+      "label": "rank",
+      "kind": 2,
+      "detail": "public f<int> Item.rank()"
+    },
+    {
+      "label": "twice",
+      "kind": 2,
+      "detail": "f<int> Ranked.twice()"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "result": null
+}

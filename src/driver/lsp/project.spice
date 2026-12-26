@@ -61,14 +61,15 @@ public f<bool> findProjectEntry(const String& documentPath, IFileSystem* fileSys
  * @param utf8 Position encoding
  * @param fileSystem File system to load the sources from
  * @param analysis Receives the result
+ * @param probesMembers Whether the members of a completion are collected, see `analyze`
  * @return The root that the result belongs to
  */
-public f<String> analyzeDocument(const String& documentPath, bool utf8, IFileSystem* fileSystem, AnalysisResult& analysis) {
+public f<String> analyzeDocument(const String& documentPath, bool utf8, IFileSystem* fileSystem, AnalysisResult& analysis, bool probesMembers = false) {
     AnalysisRequest project;
     const bool hasProject = findProjectEntry(documentPath, fileSystem, project);
     AnalysisResult projectAnalysis;
     if hasProject {
-        analyze(project, utf8, fileSystem, projectAnalysis);
+        analyze(project, utf8, fileSystem, projectAnalysis, probesMembers);
         if containsPath(projectAnalysis.files, documentPath) {
             analysis.diagnostics = projectAnalysis.diagnostics;
             analysis.files = projectAnalysis.files;
@@ -85,7 +86,7 @@ public f<String> analyzeDocument(const String& documentPath, bool utf8, IFileSys
         single.importDir = String(FilePath(documentPath).getParentDir());
     }
     single.requireMain = false;
-    analyze(single, utf8, fileSystem, analysis);
+    analyze(single, utf8, fileSystem, analysis, probesMembers);
     // An error may have kept the entry from loading the document, so it must not get lost
     if hasProject && projectAnalysis.hasErrors {
         foreach const LspDiagnostic& diagnostic : projectAnalysis.diagnostics {

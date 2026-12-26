@@ -9,12 +9,14 @@ import "@/diag/codes";
 import "@/modules/graph/module-graph";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/manifestation";
+import "@/sema/check/member-probing";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/model/member-probe";
 import "@/sema/model/member-queries";
 import "@/sema/model/place-entry";
 import "@/sema/sir/sir-nodes-place";
@@ -130,6 +132,11 @@ public f<TypedExpr> MemberChecker.checkMemberAccess(NodeId id) {
         return operand;
     }
     const QualType lhsBase = autoDereference(store, operand.valueType);
+    // The language server asks for the members of the value, the access itself has no result
+    if this.sema.probe != nil<MemberProbe*> && node.identifier == this.sema.probe.placeholder {
+        probeMembers(*this.sema, store, this.graph, *this.interner, this.module, lhsBase);
+        return this.unresolved();
+    }
     if is(store, lhsBase, TypeKind::UNION) {
         return this.checkUnionField(id, node, operand, lhsBase);
     }
