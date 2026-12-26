@@ -14,8 +14,8 @@ import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 
 // Tests of the lexer. The expectations come from the lexer (src/lexer/lexer.spice), the LexerTests of the test suite
-// and the quirks that the port has to keep. The error cases of the suite run in-process here, because the new binary has no
-// command that lexes a file yet. They joined the suite once the binary has `--dump-ast` (WP 2.5).
+// and the quirks that the port has to keep. The error cases of the LexerTests suite live in test/test-files/lexer and run
+// through the binary.
 
 /**
  * Everything a test needs to lex a text
