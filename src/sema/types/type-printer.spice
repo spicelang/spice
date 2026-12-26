@@ -23,14 +23,21 @@ import "@/sema/types/type-store";
  * structs of the same name). Here the names are claimed once when the declarations are collected, and `finalize` ranks the claims by type id:
  * the struct with the lowest id keeps its name, in every run and with every number of threads. A name that is printed without a claim is claimed
  * on the spot, behind the others.
+ *
+ * The back end prints names on several threads, and about every mangled name needs a suffix. So `finalize` freezes the ranked claims, which are
+ * read without a lock from then on. Only the claims that come later are guarded by the mutex.
  */
 public type NameDisambiguator struct {
-    UnorderedMap<unsigned int, Vector<unsigned long>> claimed // By the index of the name symbol: the claimed type ids
+    UnorderedMap<unsigned int, Vector<unsigned long>> claimed // By the index of the name symbol: the claimed type ids. Read-only once finalized
     Vector<unsigned int> names // The names with claims, in the order of their first claim
-    RecursiveMutex mutex // Names are printed on several threads in the back end, so a claim is locked there
+    bool finalized = false
+    UnorderedMap<unsigned int, Vector<unsigned long>> lateClaimed // The claims behind `finalize`, by the index of the name symbol
+    RecursiveMutex mutex // Guards the claims that can still change while several threads print names
 }
 
-public p NameDisambiguator.ctor() {}
+public p NameDisambiguator.ctor() {
+    this.finalized = false;
+}
 
 /**
  * Claim the name for a struct, interface or union type id. A second claim of the same type id changes nothing
@@ -39,6 +46,37 @@ public p NameDisambiguator.ctor() {}
  * @param typeId The custom type id of the type
  */
 public p NameDisambiguator.claim(Symbol name, unsigned long typeId) {
+    this.claimRank(name, typeId);
+}
+
+/**
+ * Claim the name, if the type id did not claim it yet
+ *
+ * @return The position of the type id among the claims of the name
+ */
+f<unsigned long> NameDisambiguator.claimRank(Symbol name, unsigned long typeId) {
+    if this.finalized {
+        // The ranked claims do not change anymore, so they are searched without the lock
+        unsigned long frozenCount = 0ul;
+        if this.claimed.contains(name.index) {
+            const Vector<unsigned long>& frozen = this.claimed.get(name.index);
+            frozenCount = frozen.getSize();
+            for unsigned long i = 0ul; i < frozenCount; i++ {
+                if frozen.get(i) == typeId { return i; }
+            }
+        }
+        ConditionalLock _lock = ConditionalLock(&this.mutex);
+        if !this.lateClaimed.contains(name.index) {
+            this.lateClaimed.upsert(name.index, Vector<unsigned long>());
+        }
+        Vector<unsigned long>& late = this.lateClaimed.get(name.index);
+        for unsigned long i = 0ul; i < late.getSize(); i++ {
+            if late.get(i) == typeId { return frozenCount + i; }
+        }
+        late.pushBack(typeId);
+        return frozenCount + late.getSize() - 1ul;
+    }
+
     ConditionalLock _lock = ConditionalLock(&this.mutex);
     if !this.claimed.contains(name.index) {
         this.claimed.upsert(name.index, Vector<unsigned long>());
@@ -46,16 +84,17 @@ public p NameDisambiguator.claim(Symbol name, unsigned long typeId) {
     }
     Vector<unsigned long>& ids = this.claimed.get(name.index);
     for unsigned long i = 0ul; i < ids.getSize(); i++ {
-        if ids.get(i) == typeId { return; }
+        if ids.get(i) == typeId { return i; }
     }
     ids.pushBack(typeId);
+    return ids.getSize() - 1ul;
 }
 
 /**
- * Rank the claims of every name by type id. Call it after all declarations are collected, before the first diagnostic prints a name
+ * Rank the claims of every name by type id and freeze them. Call it once, after all declarations are collected, before the first diagnostic
+ * prints a name and while no other thread uses the disambiguator
  */
 public p NameDisambiguator.finalize() {
-    ConditionalLock _lock = ConditionalLock(&this.mutex);
     for unsigned long n = 0ul; n < this.names.getSize(); n++ {
         Vector<unsigned long>& ids = this.claimed.get(this.names.get(n));
         // Insertion sort: there are few claims per name
@@ -69,6 +108,7 @@ public p NameDisambiguator.finalize() {
             ids[j] = value;
         }
     }
+    this.finalized = true;
 }
 
 /**
@@ -77,15 +117,8 @@ public p NameDisambiguator.finalize() {
  * @return The suffix that makes the name unique: empty for the first claim of the name, `.1` for the second, and so on
  */
 public f<String> NameDisambiguator.getSuffix(Symbol name, unsigned long typeId) {
-    this.claim(name, typeId);
-    ConditionalLock _lock = ConditionalLock(&this.mutex);
-    const Vector<unsigned long>& ids = this.claimed.get(name.index);
-    for unsigned long i = 0ul; i < ids.getSize(); i++ {
-        if ids.get(i) == typeId {
-            return i == 0ul ? String() : "." + toString(i);
-        }
-    }
-    return String();
+    const unsigned long rank = this.claimRank(name, typeId);
+    return rank == 0ul ? String() : "." + toString(rank);
 }
 
 /**
