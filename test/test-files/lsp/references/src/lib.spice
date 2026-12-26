@@ -1,0 +1,23 @@
+type T dyn;
+
+public type Box struct {
+    public int side
+}
+
+public f<int> Box.area() {
+    return this.side * this.side;
+}
+
+public type Color enum { RED, GREEN }
+
+public const int LIMIT = 3;
+
+public f<int> twice(int v) {
+    return v * 2;
+}
+
+public type Number alias int;
+
+public f<T> identity<T>(T value) {
+    return value;
+}

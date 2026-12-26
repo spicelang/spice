@@ -1,0 +1,207 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/io/filepath";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/strings";
+import "@/driver/lsp/analysis";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/project";
+import "@/driver/lsp/symbol-index";
+import "@/modules/fs/file-system";
+import "@/tools/format/format-files";
+
+/**
+ * A declaration, told apart from the others by where it is, so that it is the same in the index of every analysis
+ */
+public type ReferenceTarget struct {
+    public String path // Canonical path of its file
+    public String name
+    public SymbolKind kind
+    public LspPosition start // Of its name
+}
+
+/**
+ * A range of a file
+ */
+public type ReferenceLocation struct {
+    public String path
+    public SymbolRange range
+}
+
+public f<ReferenceTarget> makeReferenceTarget(const SymbolIndex& index, unsigned long definitionIndex) {
+    const SymbolDefinition& definition = index.definitions.get(definitionIndex);
+    // Assigned one by one: an initializer list would share the buffers of the strings with the index
+    result = ReferenceTarget();
+    result.path = index.paths.get(definition.file);
+    result.name = definition.name;
+    result.kind = definition.kind;
+    result.start = definition.nameRange.start;
+}
+
+f<bool> isSamePosition(const LspPosition& a, const LspPosition& b) {
+    return a.line == b.line && a.character == b.character;
+}
+
+f<bool> isBefore(const ReferenceLocation& a, const ReferenceLocation& b) {
+    if a.path != b.path {
+        return isStringLess(a.path, b.path);
+    }
+    const LspPosition& first = a.range.start;
+    const LspPosition& second = b.range.start;
+    return first.line < second.line || (first.line == second.line && first.character < second.character);
+}
+
+f<bool> containsWord(const String& text, const String& word) {
+    long found = text.find(word.getRaw());
+    while found >= 0l {
+        const unsigned long start = cast<unsigned long>(found);
+        const unsigned long end = start + word.getLength();
+        if (start == 0ul || !isWordPart(text[start - 1ul])) && (end >= text.getLength() || !isWordPart(text[end])) {
+            return true;
+        }
+        found = text.find(word.getRaw(), start + 1ul);
+    }
+    return false;
+}
+
+f<bool> isWordPart(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+/**
+ * Collects the uses of a declaration from the analyses of the programs of a workspace
+ */
+public type ReferenceSearch struct {
+    ReferenceTarget target
+    bool includesDeclaration
+    bool utf8
+    IFileSystem* fileSystem // With the texts of the open documents
+    UnorderedMap<String, bool> checkedFiles // Files that an analysis has checked
+    UnorderedMap<String, bool> analyzedRoots
+    UnorderedMap<String, bool> found // Keyed by file and position
+    public Vector<ReferenceLocation> locations // Sorted by file and position
+}
+
+public p ReferenceSearch.ctor(const ReferenceTarget& target, bool includesDeclaration, bool utf8, IFileSystem* fileSystem) {
+    this.target = target;
+    this.includesDeclaration = includesDeclaration;
+    this.utf8 = utf8;
+    this.fileSystem = fileSystem;
+}
+
+p ReferenceSearch.add(const String& path, const SymbolRange& range) {
+    String key = path;
+    key += ':';
+    key += toString(range.start.line);
+    key += ':';
+    key += toString(range.start.character);
+    if this.found.contains(key) {
+        return;
+    }
+    this.found.upsert(key, true);
+    ReferenceLocation location;
+    location.path = path;
+    location.range = range;
+    unsigned long i = 0ul;
+    while i < this.locations.getSize() && isBefore(this.locations.get(i), location) {
+        i++;
+    }
+    this.locations.insertAt(i, location);
+}
+
+/**
+ * Take the uses of the target from an analysis
+ *
+ * @param root Root of the analysis
+ * @param analysis Its result
+ */
+public p ReferenceSearch.addAnalysis(const String& root, const AnalysisResult& analysis) {
+    this.analyzedRoots.upsert(root, true);
+    // A program that could not be loaded has not been checked, another root may get further
+    if analysis.symbols.isComplete {
+        foreach const String& file : analysis.files {
+            this.checkedFiles.upsert(file, true);
+        }
+    }
+    const SymbolIndex& index = analysis.symbols;
+    for unsigned long i = 0ul; i < index.definitions.getSize(); i++ {
+        const SymbolDefinition& definition = index.definitions.get(i);
+        if definition.kind != this.target.kind || !isSamePosition(definition.nameRange.start, this.target.start) ||
+            index.paths.get(definition.file) != this.target.path {
+            continue;
+        }
+        // The module of a file is no name in it
+        if this.includesDeclaration && definition.kind != SymbolKind::MODULE {
+            this.add(this.target.path, definition.nameRange);
+        }
+        foreach const SymbolUse& use : index.uses {
+            if use.definition == i {
+                this.add(index.paths.get(use.file), use.range);
+            }
+        }
+    }
+}
+
+p ReferenceSearch.analyzeRoot(const AnalysisRequest& request) {
+    AnalysisResult analysis;
+    analyze(request, this.utf8, this.fileSystem, analysis);
+    this.addAnalysis(request.rootPath, analysis);
+}
+
+// Check a file, that may use the target: with the program of its project, on its own if that does not load it
+p ReferenceSearch.searchFile(const String& path) {
+    if this.checkedFiles.contains(path) || isStdFile(path) {
+        return;
+    }
+    const Result<String> text = this.fileSystem.readFile(FilePath(path));
+    if !text.isOk() || !containsWord(text.unwrap(), this.target.name) {
+        return;
+    }
+    AnalysisRequest project;
+    const bool hasProject = findProjectEntry(path, this.fileSystem, project);
+    if hasProject && !this.analyzedRoots.contains(project.rootPath) {
+        this.analyzeRoot(project);
+        if this.checkedFiles.contains(path) {
+            return;
+        }
+    }
+    if this.analyzedRoots.contains(path) {
+        return;
+    }
+    AnalysisRequest single;
+    single.rootPath = path;
+    single.importDir = hasProject ? project.importDir : String(FilePath(path).getParentDir());
+    single.requireMain = false;
+    this.analyzeRoot(single);
+}
+
+/**
+ * Search the source files of the folders. Hidden dirs and the dirs of installed packages are left out
+ *
+ * @param folders Canonical paths of the folders of the workspace
+ * @param openFiles Canonical paths of the open documents
+ */
+public p ReferenceSearch.searchWorkspace(const Vector<String>& folders, const Vector<String>& openFiles) {
+    // A local is only visible in its own file, which the analysis of its document has checked
+    if this.target.kind == SymbolKind::VARIABLE || this.target.kind == SymbolKind::PARAMETER {
+        return;
+    }
+    foreach const String& path : openFiles {
+        this.searchFile(path);
+    }
+    foreach const String& folder : folders {
+        Vector<FilePath> files;
+        String unreadablePath;
+        if !collectSourceFiles(FilePath(folder), files, unreadablePath) {
+            continue;
+        }
+        foreach const FilePath& file : files {
+            this.searchFile(getCanonicalPath(String(file.toString())));
+        }
+    }
+}

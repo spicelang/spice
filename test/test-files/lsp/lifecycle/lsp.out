@@ -21,6 +21,7 @@
       "documentSymbolProvider": true,
       "definitionProvider": true,
       "hoverProvider": true,
+      "referencesProvider": true,
       "completionProvider": {
         "triggerCharacters": [
           ".",

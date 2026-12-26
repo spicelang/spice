@@ -1,0 +1,7 @@
+f<int> twice(int v) {
+    return v;
+}
+
+f<int> main() {
+    int x = twice(1);
+}
