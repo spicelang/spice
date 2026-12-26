@@ -1,7 +1,7 @@
 # SHA-256 checksums of the archives of the stage0 release, that .github/stage0-version pins: '<version> <sha256> <archive>'.
 # fetch-stage0.py checks the download against them. Written by 'python fetch-stage0.py --pin-checksums' after a bump of the
 # version, do not edit by hand.
-0.31.3 bb3581950bf902cf427cd52a292200579c865ec098d5798e2958d5ab1b30ec3e spice_darwin_arm64.tar.gz
-0.31.3 854d0cd41b6b67b396fd044b8c640245f8fd42a0aaeff6b283542ec2a6186231 spice_linux_amd64.tar.gz
-0.31.3 cb43943ab01c1d128237236a63a3164be151e9fd7f21d2c7508cf796cc01d905 spice_linux_arm64.tar.gz
-0.31.3 1f1ce262fc44b6a9ca534212203298a5d35509984c1c9915da9ba7cf7c947497 spice_windows_amd64.zip
+0.31.4 a36381e297b8035d9ec7244e92ab60b6f9e2cb25b84b619c2e6d71b0ceb5c5a8 spice_darwin_arm64.tar.gz
+0.31.4 441a9d884d4d334a010f993a18e75aa909016bfcf7300aca29674c9d96bacc45 spice_linux_amd64.tar.gz
+0.31.4 9863e0617809bf559a3398d12c7d6a3a6fa9b212e32c651144d9495f28d5c4b5 spice_linux_arm64.tar.gz
+0.31.4 8285d254530f47c3dc7babe9986fb5833becba3fd37c2096224d8431cf9022c9 spice_windows_amd64.zip

@@ -148,6 +148,7 @@ public const f<String> SourceManager.getRootSourceDir() {
 /**
  * @return Path of the root source file, or an empty string, if the driver did not set it
  */
+#[testOnly]
 public const f<String> SourceManager.getRootSourceFilePath() {
     return this.rootSourceFilePath;
 }
