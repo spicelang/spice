@@ -389,13 +389,6 @@ public type Capture struct {
     public CapturePassMode mode
 }
 
-#[testOnly]
-public p Capture.ctor() {
-    this.name = noSymbol();
-    this.accessType = CaptureAccessType::READ_ONLY;
-    this.mode = CapturePassMode::BY_VALUE;
-}
-
 /**
  * Capture a variable. Types that can be bigger than 64 bit (structs, interfaces and unions) are captured by reference, all others by value. The decision is taken
  * for the type that the variable has when it is captured, and it is not looked at again

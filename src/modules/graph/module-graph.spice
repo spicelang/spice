@@ -177,7 +177,7 @@ public p ModuleGraph.addDependency(ModuleId importer, ModuleId imported, const S
 /**
  * @return Whether the importer has a direct dependency on the module, under any name
  */
-public f<bool> ModuleGraph.imports(ModuleId importer, ModuleId imported) {
+public const f<bool> ModuleGraph.imports(ModuleId importer, ModuleId imported) {
     foreach dyn dependency : this.modules.get(importer).dependencies {
         if dependency.getSecond() == imported {
             return true;

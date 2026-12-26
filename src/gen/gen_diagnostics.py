@@ -70,6 +70,6 @@ def generate(root: Path) -> dict[str, str]:
     return {
         OUT_PATH: render("diagnostics-codes.spice.j2", GENERATOR, DEF_PATH, families=context),
         TEST_OUT_PATH: render("diagnostics-codes-test.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/codes"', '"@/diag/codes-test-util"'], families=context),
-        TEST_UTIL_OUT_PATH: render("diagnostics-codes-test-util.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/codes"', '"@/diag/diagnostic"'],
+        TEST_UTIL_OUT_PATH: render("diagnostics-codes-test-util.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/diagnostic"'],
                                    families=context),
     }

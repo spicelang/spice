@@ -257,6 +257,6 @@ public f<Vector<TempId>> LifetimeTracker.getTrackedTemps(unsigned int scope) {
 /**
  * @return All temporaries of the body, the ones that were taken over included
  */
-public f<const Vector<TempInfo>&> LifetimeTracker.getTemps() {
+public const f<const Vector<TempInfo>&> LifetimeTracker.getTemps() {
     return this.temps;
 }

@@ -183,7 +183,7 @@ public f<QualType> TestBodyBuilder.addInterface(string name, unsigned long typeI
     InterfaceDecl interfaceDecl;
     interfaceDecl.customTypeId = typeId;
     const DeclId decl = this.ownDecls.addInterface(interfaceName, makeModuleId(0u), makeNodeId(cast<unsigned int>(typeId)), false, interfaceDecl);
-    this.instances.addInterface(decl, id, Vector<QualType>(), true);
+    const InterfaceInstanceId _ = this.instances.addInterface(decl, id, Vector<QualType>(), true);
     return QualType(id, getDefaultQualifiers(TypeKind::INTERFACE));
 }
 
@@ -1088,10 +1088,10 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
         assert optimizer.optimizeDefault(unit.module, optimizeError);
     }
     if !builder.objectPath.isEmpty() {
-        LlvmObjectEmitter emitter = LlvmObjectEmitter(unit.context, &unit.module, &target);
+        LlvmObjectEmitter objectEmitter = LlvmObjectEmitter(unit.context, &unit.module, &target);
         EmitResult emitResult;
-        if emitter.emit(builder.objectPath, emitResult) {
-            emitter.getAssembly(builder.assemblyText, emitResult);
+        if objectEmitter.emit(builder.objectPath, emitResult) {
+            const bool _ = objectEmitter.getAssembly(builder.assemblyText, emitResult);
         }
         builder.emitError = emitResult.error;
     }

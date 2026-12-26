@@ -230,7 +230,7 @@ def emit_children(d: Definition) -> str:
 
 
 def emit_visitor(d: Definition) -> str:
-    imports = ['"std/data/vector"', own("ast-enums"), own("ast-node")] + all_node_files() + [own("ast-store"), own("ast-children")]
+    imports = ['"std/data/vector"', own("ast-enums"), own("ast-node"), own("ast-store"), own("ast-children")]
     return render("ast-visitor.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 

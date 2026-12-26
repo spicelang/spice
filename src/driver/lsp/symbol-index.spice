@@ -14,7 +14,6 @@ import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/model/use-recorder";
 import "@/sema/model/member-probe";
-import "@/sema/names/name-tables";
 import "@/sema/names/name-registry";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -141,6 +140,7 @@ public f<long> SymbolIndex.findDefinition(const String& path, const LspPosition&
     return -1l;
 }
 
+#[testOnly]
 public f<long> SymbolIndex.findDefinition(const String& path, const LspPosition& position) {
     SymbolRange range;
     return this.findDefinition(path, position, range);
@@ -210,9 +210,9 @@ public p SymbolIndexBuilder.analyzed(ModuleLoader* loader, bool loaded) {
 f<IndexedFile&> SymbolIndexBuilder.getFile(FileId file) {
     if !this.files.contains(file.index) {
         const SourceFile& source = this.sourceManager.getFile(file);
-        const unsigned int index = cast<unsigned int>(this.index.paths.getSize());
+        const unsigned int pathIndex = cast<unsigned int>(this.index.paths.getSize());
         this.index.paths.pushBack(getCanonicalPath(source.path));
-        this.files.upsert(file.index, IndexedFile(index, &source.text));
+        this.files.upsert(file.index, IndexedFile(pathIndex, &source.text));
     }
     return this.files.get(file.index);
 }
@@ -349,7 +349,7 @@ public f<bool> getDeclaredName(const AstStore& store, NodeId node, SymbolKind& k
 }
 
 // The node of a field or enum item of a declaration
-f<NodeId> findMember(const AstStore& store, const Interner& interner, NodeId owner, Symbol member) {
+f<NodeId> findMember(const AstStore& store, NodeId owner, Symbol member) {
     switch store.getKind(owner) {
         case AstNodeKind::STRUCT_DEF: {
             const ChildRange fields = store.getStructDef(owner).fields;
@@ -454,7 +454,7 @@ p SymbolIndexBuilder.addUse(const NameUse& use) {
     NodeId node = use.declNode;
     if use.member != noSymbol() {
         const ModuleSyntax& syntax = this.loader.syntax.get(use.module.index);
-        node = findMember(syntax.store, *this.interner, node, use.member);
+        node = findMember(syntax.store, node, use.member);
     }
     if isNodeId(node) {
         this.addUseOf(use.span, getDefinitionKey(use.module.index, node));
@@ -513,7 +513,7 @@ p SymbolIndexBuilder.addMembers() {
     foreach const ProbedMember& member : this.sema.probe.members {
         NodeId node = member.declNode;
         if member.field != noSymbol() {
-            node = findMember(this.loader.syntax.get(member.module.index).store, *this.interner, node, member.field);
+            node = findMember(this.loader.syntax.get(member.module.index).store, node, member.field);
         }
         const unsigned long key = getDefinitionKey(member.module.index, node);
         if isNodeId(node) && this.definitionsByNode.contains(key) {

@@ -124,7 +124,7 @@ f<bool> DeclParser.isTypeDef(unsigned long count, const Vector<NodeId>& topLevel
     if topLevelDefs.getSize() <= count {
         return false;
     }
-    const AstNodeKind kind = this.state.store.getKind(topLevelDefs.back());
+    const AstNodeKind kind = this.state.store.getKind(topLevelDefs.get(topLevelDefs.getSize() - 1ul));
     return kind == AstNodeKind::STRUCT_DEF || kind == AstNodeKind::INTERFACE_DEF || kind == AstNodeKind::UNION_DEF;
 }
 

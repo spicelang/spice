@@ -326,12 +326,9 @@ public f<EvalStatus> Evaluator.evaluateInitializer(SirBody* body, const QualType
 /**
  * @return The bytes of the live allocations, which are the ones of the frames that run and the heap memory that nobody freed
  */
+#[testOnly]
 public const f<unsigned long> Evaluator.getLiveBytes() {
     return this.memory.getLiveBytes();
-}
-
-public const f<unsigned long> Evaluator.getSteps() {
-    return this.steps;
 }
 
 /**
@@ -845,9 +842,9 @@ f<bool> Evaluator.getStringLiteral(StringId stringId, const Span& span, ConstVal
         }
         bytes.pushBack(cast<byte>(0));
         ConstPointer allocated;
-        const MemResult status = this.memory.allocateWith(AllocKind::STRING, bytes, allocated);
-        if status != MemResult::OK {
-            return this.failMemory(status, span);
+        const MemResult memStatus = this.memory.allocateWith(AllocKind::STRING, bytes, allocated);
+        if memStatus != MemResult::OK {
+            return this.failMemory(memStatus, span);
         }
         this.stringAllocations[index] = allocated.allocation;
     }
@@ -2054,9 +2051,9 @@ f<bool> Evaluator.evalExtCall(Frame& frame, const CallNode& node, ConstValue& ou
         args.pushBack(cast<unsigned long>(value.bits));
     }
     unsigned long bits = 0ul;
-    const MemResult status = runIntrinsic(this.memory, intrinsic, args, bits);
-    if status != MemResult::OK {
-        return this.failMemory(status, node.header.span);
+    const MemResult memStatus = runIntrinsic(this.memory, intrinsic, args, bits);
+    if memStatus != MemResult::OK {
+        return this.failMemory(memStatus, node.header.span);
     }
     out = ConstValue();
     switch intrinsic {
@@ -2082,9 +2079,9 @@ f<bool> Evaluator.evalBuiltin(Frame& frame, SirId id, ConstValue& out) {
     if text.bits != 0l {
         Vector<unsigned long> args;
         args.pushBack(cast<unsigned long>(text.bits));
-        const MemResult status = runIntrinsic(this.memory, IntrinsicKind::STRLEN, args, length);
-        if status != MemResult::OK {
-            return this.failMemory(status, node.header.span);
+        const MemResult memStatus = runIntrinsic(this.memory, IntrinsicKind::STRLEN, args, length);
+        if memStatus != MemResult::OK {
+            return this.failMemory(memStatus, node.header.span);
         }
     }
     out = ConstValue(getFoldType(*this.env.types, node.header.valueType).kind, cast<long>(length));

@@ -19,7 +19,6 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
-import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-stmt";
 import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token";
