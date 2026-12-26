@@ -1,0 +1,7 @@
+f<int> main() {
+    int unused = 1;
+}
+
+f<int> idle() {
+    return 0;
+}

@@ -100,6 +100,7 @@ public type Scheduler struct : IFrontEndObserver {
     IFileSystem* fileSystem
     bool stdoutIsTerminal
     CompileStatsCounters backEndCounters // The size of the emitted module
+    Vector<CompilerWarningType> ignoredWarnings // Turned off by the manifest of the project
 }
 
 /**
@@ -205,6 +206,9 @@ public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagno
         return;
     }
     loaderOptions.roots.mainSourceDir = importDir;
+    // With an invalid manifest all warnings are reported. A build reports the error of the manifest
+    String warningError;
+    this.readWarningSettings(warningError);
 
     IDiagnosticSink* sink = &this.context.engine;
     AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &this.context.sourceManager, &options, sink);
@@ -244,6 +248,13 @@ public p Scheduler.analyze(const FilePath& importDir, Vector<Diagnostic>& diagno
 public f<int> Scheduler.runFrontEnd(bool& aborted) {
     const ResolvedOptions& options = *this.context.options;
     this.context.totalTimer.start();
+    // Upfront, like the rules of the linter: an invalid manifest fails fast
+    String warningError;
+    this.readWarningSettings(warningError);
+    if !warningError.isEmpty() {
+        this.printManifestError(warningError);
+        return EXIT_CODE_ERROR;
+    }
     LintConfig lintConfig;
     if options.lintOnly && !this.readLintConfigOfProject(lintConfig) {
         return EXIT_CODE_ERROR;
@@ -478,9 +489,32 @@ p Scheduler.collectWarnings(ModuleLoader& loader, Vector<Diagnostic>& warnings) 
         unused.collect(sink);
         const Vector<Diagnostic> moduleWarnings = this.context.engine.collectWarnings(this.context.sourceManager, syntax.file);
         foreach const Diagnostic& warning : moduleWarnings {
-            warnings.pushBack(warning);
+            if !this.isIgnoredWarning(warning.code) {
+                warnings.pushBack(warning);
+            }
         }
     }
+}
+
+// The settings of the project, which the manifest of the main source file has. The ones of packages do not count
+p Scheduler.readWarningSettings(String& error) {
+    const ResolvedOptions& options = *this.context.options;
+    const FilePath mainSourceDir = FilePath(options.mainSourceFile.getParentDir());
+    this.ignoredWarnings = readIgnoredWarnings(findManifest(options.mainSourceFile), mainSourceDir, error);
+}
+
+f<bool> Scheduler.isIgnoredWarning(unsigned int code) {
+    foreach const CompilerWarningType ignored : this.ignoredWarnings {
+        if cast<unsigned int>(ignored) == code {
+            return true;
+        }
+    }
+    return false;
+}
+
+p Scheduler.printManifestError(const String& error) {
+    const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::INVALID_MANIFEST), Span(), error);
+    printf("%s\n", renderDiagnostic(this.context.sourceManager, diagnostic).getRaw());
 }
 
 /**
@@ -498,8 +532,7 @@ f<bool> Scheduler.readLintConfigOfProject(LintConfig& config) {
     if manifestError.isEmpty() {
         return true;
     }
-    const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::INVALID_MANIFEST), Span(), manifestError);
-    printf("%s\n", renderDiagnostic(this.context.sourceManager, diagnostic).getRaw());
+    this.printManifestError(manifestError);
     return false;
 }
 

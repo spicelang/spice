@@ -17,6 +17,7 @@ import "@/syntax/ast/ast-store";
 import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
+import "@/diag/codes";
 import "@/tools/lint/lint-config";
 import "@/tools/lint/lint-pass";
 import "@/tools/lint/lint-rules";
@@ -132,5 +133,29 @@ f<bool> testReadLintConfig() {
     assert severityError == "./spice.toml: 'lint.rules.cyclomatic-complexity.severity' has to be one of \"info\", \"warning\" or \"error\"";
     assert maxError == "./spice.toml: Unknown key 'lint.rules.naming-convention.max'";
     assert keyError == "./spice.toml: Unknown key 'lint.rules2'";
+    return true;
+}
+
+#[test]
+f<bool> testReadIgnoredWarnings() {
+    const FilePath testDir = makeUniqueTestDir("spice-warning-config-test");
+    createTestDirs(testDir);
+    writeTestFile(testDir / "spice.toml", "[lint.warnings]\nshadowed-variable = \"ignore\"\nunused-import = \"warn\"\n");
+    String validError;
+    const Vector<CompilerWarningType> ignored = readIgnoredWarnings(testDir / "spice.toml", testDir, validError);
+    // The linter leaves the table to the reader of the warnings
+    String lintError;
+    readLintConfig(testDir / "spice.toml", testDir, lintError);
+    writeTestFile(testDir / "spice.toml", "[lint.warnings]\nshadowing = \"ignore\"\n");
+    String nameError;
+    const Vector<CompilerWarningType> none = readIgnoredWarnings(testDir / "spice.toml", testDir, nameError);
+    writeTestFile(testDir / "spice.toml", "[lint.warnings]\nunused-import = \"off\"\n");
+    String valueError;
+    readIgnoredWarnings(testDir / "spice.toml", testDir, valueError);
+    removeTestDir(testDir);
+    assert validError.isEmpty() && lintError.isEmpty();
+    assert ignored.getSize() == 1ul && ignored.get(0ul) == CompilerWarningType::SHADOWED_VARIABLE;
+    assert none.isEmpty() && nameError.find("Unknown compiler warning 'shadowing'") >= 0l;
+    assert valueError.find("\"warn\" or \"ignore\"") >= 0l;
     return true;
 }

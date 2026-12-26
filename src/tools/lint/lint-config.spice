@@ -7,6 +7,7 @@ import "std/text/toml/toml-value";
 
 // Own imports
 import "@/base/manifest";
+import "@/diag/codes";
 import "@/diag/diagnostic";
 
 // Ids of the lint rules. They are the keys of the rules in the [lint.rules] table of the manifest
@@ -22,6 +23,7 @@ const long DEFAULT_MAX_CYCLOMATIC_COMPLEXITY = 10l;
 // Names of the tables of the manifest, that hold the configuration of the linter
 const string TABLE_LINT = "lint";
 const string LINT_RULES_TABLE_NAME = "rules";
+const string WARNINGS_TABLE_NAME = "warnings"; // Settings of the compiler warnings, see `readIgnoredWarnings`
 
 /**
  * Configuration of a single lint rule. It can be adjusted in the [lint.rules] table of the manifest (spice.toml)
@@ -166,6 +168,10 @@ public f<LintConfig> readLintConfig(const FilePath& manifestPath, const FilePath
     if lintTable != nil<TomlValue*> && reader.expectTable(lintTable, String(TABLE_LINT)) {
         for unsigned long i = 0l; i < lintTable.getTableSize() && !reader.hasError(); i++ {
             const String& key = lintTable.getTableKey(i);
+            // The warnings have a reader of their own, because a build needs them without the rules
+            if key == WARNINGS_TABLE_NAME {
+                continue;
+            }
             if key != LINT_RULES_TABLE_NAME {
                 reader.reportUnknownKey(String(TABLE_LINT) + "." + key);
                 break;
@@ -179,4 +185,104 @@ public f<LintConfig> readLintConfig(const FilePath& manifestPath, const FilePath
         return LintConfig();
     }
     return config;
+}
+
+/**
+ * @return The name of a warning in the [lint.warnings] table of the manifest, empty for the ones that cannot be turned off. The names are part of the manifest
+ * format, so they must not change
+ */
+public f<string> getWarningName(const CompilerWarningType code) {
+    switch code {
+        case CompilerWarningType::UNUSED_FUNCTION: { return "unused-function"; }
+        case CompilerWarningType::UNUSED_PROCEDURE: { return "unused-procedure"; }
+        case CompilerWarningType::UNUSED_METHOD: { return "unused-method"; }
+        case CompilerWarningType::UNUSED_STRUCT: { return "unused-struct"; }
+        case CompilerWarningType::UNUSED_INTERFACE: { return "unused-interface"; }
+        case CompilerWarningType::UNUSED_UNION: { return "unused-union"; }
+        case CompilerWarningType::UNUSED_IMPORT: { return "unused-import"; }
+        case CompilerWarningType::UNUSED_FIELD: { return "unused-field"; }
+        case CompilerWarningType::UNUSED_ENUM_ITEM: { return "unused-enum-item"; }
+        case CompilerWarningType::UNUSED_ALIAS: { return "unused-alias"; }
+        case CompilerWarningType::UNUSED_VARIABLE: { return "unused-variable"; }
+        case CompilerWarningType::UNUSED_RETURN_VALUE: { return "unused-return-value"; }
+        case CompilerWarningType::UNREACHABLE_CODE: { return "unreachable-code"; }
+        case CompilerWarningType::SHADOWED_VARIABLE: { return "shadowed-variable"; }
+        case CompilerWarningType::IDENTITY_CAST: { return "identity-cast"; }
+        case CompilerWarningType::SINGLE_GENERIC_TYPE_CONDITION: { return "single-generic-type-condition"; }
+        case CompilerWarningType::INEFFECTIVE_GENERIC_TYPE_CONDITION: { return "ineffective-generic-type-condition"; }
+        case CompilerWarningType::BOOL_ASSIGN_AS_CONDITION: { return "bool-assign-as-condition"; }
+        case CompilerWarningType::NON_TRIVIAL_TYPE_PASSED_BY_VALUE: { return "non-trivial-type-passed-by-value"; }
+        case CompilerWarningType::RETURN_OF_LOCAL_ADDRESS: { return "return-of-local-address"; }
+        case CompilerWarningType::CONST_VIOLATION: { return "const-violation"; }
+        // Not about the source code of the project
+        default: { return ""; }
+    }
+}
+
+f<bool> findWarning(const String& name, CompilerWarningType& code) {
+    for unsigned int i = 0u; i <= cast<unsigned int>(CompilerWarningType::CONST_VIOLATION); i++ {
+        const CompilerWarningType candidate = cast<CompilerWarningType>(i);
+        if !name.isEmpty() && name == getWarningName(candidate) {
+            code = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+p readWarningsTable(ManifestReader& reader, TomlValue* warningsTable, Vector<CompilerWarningType>& ignored) {
+    const String tableName = String(TABLE_LINT) + "." + WARNINGS_TABLE_NAME;
+    if !reader.expectTable(warningsTable, tableName) {
+        return;
+    }
+    Vector<String> settings;
+    settings.pushBack(String("warn"));
+    settings.pushBack(String("ignore"));
+    for unsigned long i = 0ul; i < warningsTable.getTableSize() && !reader.hasError(); i++ {
+        const String& name = warningsTable.getTableKey(i);
+        CompilerWarningType code = CompilerWarningType::UNUSED_FUNCTION;
+        if !findWarning(name, code) {
+            reader.setError("Unknown compiler warning '" + name + "'");
+            return;
+        }
+        unsigned long setting = 0ul;
+        if reader.readOneOf(warningsTable.getTableValue(i), tableName + "." + name, settings, setting) && setting == 1ul {
+            ignored.pushBack(code);
+        }
+    }
+}
+
+/**
+ * Read the compiler warnings, that the [lint.warnings] table of the manifest turns off
+ *
+ * @param manifestPath Path of the manifest. Empty if there is none
+ * @param displayBaseDir Dir, that the path of the manifest is printed relative to in error messages
+ * @param error Receives the message of the first error, like the one of `readLintConfig`
+ * @return The warnings that are turned off. None, if there was an error
+ */
+public f<Vector<CompilerWarningType>> readIgnoredWarnings(const FilePath& manifestPath, const FilePath& displayBaseDir, String& error) {
+    Vector<CompilerWarningType> ignored;
+    error = String("");
+    if manifestPath.isEmpty() {
+        return ignored;
+    }
+    ManifestReader reader = ManifestReader(manifestPath, displayBaseDir);
+    TomlValue* root = reader.parse();
+    if root == nil<TomlValue*> {
+        error = reader.getError();
+        return ignored;
+    }
+    TomlValue* lintTable = root.getFieldOrNil(TABLE_LINT);
+    if lintTable != nil<TomlValue*> && reader.expectTable(lintTable, String(TABLE_LINT)) {
+        TomlValue* warningsTable = lintTable.getFieldOrNil(WARNINGS_TABLE_NAME);
+        if warningsTable != nil<TomlValue*> {
+            readWarningsTable(reader, warningsTable, ignored);
+        }
+    }
+    deleteTomlValue(root);
+    if reader.hasError() {
+        error = reader.getError();
+        return Vector<CompilerWarningType>();
+    }
+    return ignored;
 }

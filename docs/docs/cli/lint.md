@@ -96,6 +96,23 @@ Each rule accepts the following keys. Rules and keys, that you leave out, keep t
 | `severity` | `"warning"` | Severity of the findings: `"info"`, `"warning"` or `"error"`. Findings with `"error"` fail the subcommand           |
 | `max`      | see rules   | Threshold of `too-many-parameters` (default: 6) and `cyclomatic-complexity` (default: 10). An integer of at least 1 |
 
+### Compiler warnings
+Individual warnings of the compiler are turned off for the whole project in the `[lint.warnings]` table. It applies to `build`,
+`run`, `test`, `lint` and the language server:
+
+```toml
+[lint.warnings]
+shadowed-variable = "ignore"
+unused-import = "ignore"
+```
+
+A warning is `"warn"` (default) or `"ignore"`. The names are `unused-function`, `unused-procedure`, `unused-method`,
+`unused-struct`, `unused-interface`, `unused-union`, `unused-import`, `unused-field`, `unused-enum-item`, `unused-alias`,
+`unused-variable`, `unused-return-value`, `unreachable-code`, `shadowed-variable`, `identity-cast`,
+`single-generic-type-condition`, `ineffective-generic-type-condition`, `bool-assign-as-condition`,
+`non-trivial-type-passed-by-value`, `return-of-local-address` and `const-violation`. Warnings of the backend cannot be turned
+off. The language server ignores the table while it has an error, and a build reports it.
+
 The compiler rejects unknown rules and keys, so that a typo does not go unnoticed. It only reads the `[lint]` and `[format]`
 tables of the manifest and leaves the other ones to Spice Shaker.
 
