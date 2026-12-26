@@ -39,6 +39,7 @@ public type CodegenUnit struct {
     public bool requestsLibMath = false // The module needs libm: LLVM turns a double `%` into a call to fmod on Linux. The driver passes it on to the link step
     UnorderedMap<unsigned int, llvm::Value> globals // The global variables of the module by the `DeclId` of their declaration
     UnorderedMap<unsigned int, llvm::Value> globalInitializers // The initial values of the global variables, by the `DeclId`: the compile-time values of the `case` labels
+    UnorderedMap<String, unsigned int> nextGlobalSuffixes // By base name: all suffixes below are taken, so the search for a free one starts there
 }
 
 /**
@@ -115,11 +116,11 @@ public f<llvm::Value> CodegenUnit.getGlobal(DeclId decl) {
 
 /**
  * Probe `<baseName>0`, `<baseName>1`, ... for the first name that no global of the module has. All globals share one namespace, so a name that is taken by a
- * global of another kind counts
+ * global of another kind counts. The search starts behind the last name of the base name, since the names before are taken until a global is erased
  */
 public f<String> CodegenUnit.getUnusedGlobalName(const String& baseName) {
     String globalName;
-    unsigned int suffixNumber = 0u;
+    unsigned int suffixNumber = this.nextGlobalSuffixes.contains(baseName) ? this.nextGlobalSuffixes.get(baseName) : 0u;
     while true {
         globalName = baseName + toString(suffixNumber);
         suffixNumber++;
@@ -128,7 +129,20 @@ public f<String> CodegenUnit.getUnusedGlobalName(const String& baseName) {
             break;
         }
     }
+    // The name is still free until the caller creates the global, so it is the next one to check
+    this.nextGlobalSuffixes.upsert(baseName, suffixNumber - 1u);
     return globalName;
+}
+
+/**
+ * Erase a global that nothing uses. This frees its name, which `getUnusedGlobalName` hands out again
+ *
+ * @param name Name of a global of the module
+ */
+public p CodegenUnit.eraseGlobal(const String& name) {
+    llvm::Value global = this.module.getNamedGlobal(name.getRaw());
+    global.eraseGlobalFromParent();
+    this.nextGlobalSuffixes.clear();
 }
 
 /**

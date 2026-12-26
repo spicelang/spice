@@ -7,6 +7,7 @@ import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/emit/object-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/opt/ir-optimizer";
 import "@/codegen/opt/thin-lto-symbols";
@@ -34,10 +35,6 @@ import "@/sema/types/target-layout";
 // LLVM (`llvm::ThinLTOCodeGenerator`) does the rest in one step on its own pool of threads: it builds the combined index of all modules, imports the functions that a module
 // calls into it, optimizes the modules with the post-link pipeline and emits the object file of every module. The back end writes the objects to the planned paths of the
 // modules, so the link step sees one object file per module, like without LTO.
-
-ext f<byte*> fopen(string /*path*/, string /*mode*/);
-ext f<unsigned long> fwrite(string /*data*/, unsigned long /*size*/, unsigned long /*count*/, byte* /*stream*/);
-ext f<int> fclose(byte* /*stream*/);
 
 /**
  * What the job of a module hands to the ThinLTO code generator
@@ -136,24 +133,6 @@ p runThinModuleJob(const BackEndInputs& inputs, ModuleId module, BackEndResult& 
     }
     jobResult.bitcodeLinkerMicros = cast<unsigned long>(inputs.clock.getMicros() - serializeStart);
     jobResult.requestsLibMath = unit.requestsLibMath;
-}
-
-/**
- * Write the bytes of an object file
- *
- * @param path Where the file goes
- * @param data First byte of the object, which is not null-terminated
- * @param size Size of the object in bytes
- * @return Whether the whole file was written
- */
-f<bool> writeObjectFile(const String& path, string data, unsigned long size) {
-    byte* file = fopen(path.getRaw(), "wb");
-    if file == nil<byte*> {
-        return false;
-    }
-    const bool written = fwrite(data, 1ul, size, file) == size;
-    const bool closed = fclose(file) == 0;
-    return written && closed;
 }
 
 /**
@@ -262,7 +241,8 @@ f<bool> runThinLtoCodeGenerator(BackEndInputs& inputs, const ModuleGraph& graph,
     bool requestsLibMath = false;
     for unsigned long i = 0ul; i < worklist.getSize(); i++ {
         const FilePath& objectPath = plan.paths.get(cast<unsigned long>(worklist.get(i).index));
-        if !writeObjectFile(String(objectPath.toString()), generator.getObjectStart(i), generator.getObjectSize(i)) {
+        bool opened;
+        if !writeObjectFile(String(objectPath.toString()), generator.getObjectStart(i), generator.getObjectSize(i), opened) {
             reportIoError(sink, "File '" + String(objectPath.toString()) + "' could not be written");
             return false;
         }

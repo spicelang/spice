@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/io/file";
 import "@/spice_packages/llvm/llvm" as llvm;
 import "@/spice_packages/tpde/tpde" as tpde;
 
@@ -46,24 +45,14 @@ public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult
         return false;
     }
     // Write to the requested path
-    Result<File> fileResult = openFile(path, "wb");
-    if !fileResult.isOk() {
-        emitResult.errorType = CompilerErrorType::CANT_OPEN_OUTPUT_FILE;
-        emitResult.error = "File '" + path + "' could not be opened";
-        return false;
+    string objStart;
+    unsafe {
+        objStart = cast<string>(objBytes.getDataPtr());
     }
-    File file = fileResult.unwrap();
-    bool writeFailed = false;
-    foreach byte objByte : objBytes {
-        if !file.write(cast<char>(objByte)) {
-            writeFailed = true;
-            break;
-        }
-    }
-    const bool closeFailed = !file.close();
-    if writeFailed || closeFailed {
+    bool opened;
+    if !writeObjectFile(path, objStart, objBytes.getSize(), opened) {
         emitResult.errorType = CompilerErrorType::CANT_OPEN_OUTPUT_FILE;
-        emitResult.error = "File '" + path + "' could not be written";
+        emitResult.error = "File '" + path + "' could not be " + (opened ? "written" : "opened");
         return false;
     }
     return true;

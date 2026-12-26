@@ -95,14 +95,13 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     for unsigned long i = 0ul; i < operands.getSize(); i++ {
         request.args.pushBack(RequestedArg(operands.get(i).valueType, operands.get(i).isTemporary));
     }
-    const unsigned long moduleCount = this.graph == nil<ModuleGraph*> ? 1ul : this.graph.size();
+    // Only the modules that declare the operator are matched, in the order of the graph. Without a graph, the own module is the only one
+    const unsigned long firstModule = this.graph == nil<ModuleGraph*> ? cast<unsigned long>(this.module.index) : 0ul;
+    const unsigned long moduleEnd = this.graph == nil<ModuleGraph*> ? firstModule + 1ul : this.graph.size();
     OverloadResult answer;
     bool found = false;
-    for unsigned long i = 0ul; i < moduleCount && !found; i++ {
-        const ModuleId candidate = this.graph == nil<ModuleGraph*> ? this.module : makeModuleId(cast<unsigned int>(i));
-        if !this.matcher.hasModuleCandidates(candidate, symbol) {
-            continue;
-        }
+    for unsigned long i = this.matcher.findModuleDeclaring(symbol, firstModule); i < moduleEnd && !found; i = this.matcher.findModuleDeclaring(symbol, i + 1ul) {
+        const ModuleId candidate = makeModuleId(cast<unsigned int>(i));
         request.module = candidate;
         answer = this.matcher.match(request);
         found = answer.isFound();
