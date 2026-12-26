@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/io/file";
+import "std/io/filepath";
 import "std/type/types";
 
 // Own imports
@@ -34,6 +35,7 @@ public type SourceManager struct {
     // Path of the root source file of the compilation. The pretty file paths are relative to its directory. It stays empty
     // as long as the driver did not set it
     String rootSourceFilePath
+    String rootSourceDir // The canonical dir of the root source file, or an empty string, if it cannot be resolved
 }
 
 /**
@@ -70,6 +72,9 @@ public f<Result<FileId>> SourceManager.addFile(const String& path) {
 public f<FileId> SourceManager.addString(const String& path, const String& text) {
     SourceFile file;
     file.path = path;
+    // Resolved here once, because the pretty path of a file is asked for all the time, e.g. for every panic message
+    const FilePath canonicalPath = FilePath(path).canonical();
+    file.canonicalPath = String(canonicalPath.toString());
     file.text = text;
     file.lineStarts.pushBack(0u);
     const unsigned long length = text.getLength();
@@ -122,6 +127,22 @@ public const f<unsigned long> SourceManager.getFileCount() {
  */
 public p SourceManager.setRootSourceFilePath(const String& path) {
     this.rootSourceFilePath = path;
+    // The path may have no dir component (e.g. 'main.spice'), so its dir is taken from its canonical form
+    const FilePath canonicalPath = FilePath(path).canonical();
+    this.rootSourceDir = String();
+    if !canonicalPath.isEmpty() {
+        this.rootSourceDir = canonicalPath.getParentDir();
+        if this.rootSourceDir.isEmpty() {
+            this.rootSourceDir = String("/"); // The root source file lives in the file system root
+        }
+    }
+}
+
+/**
+ * @return The canonical dir of the root source file, or an empty string, if there is none
+ */
+public const f<String> SourceManager.getRootSourceDir() {
+    return this.rootSourceDir;
 }
 
 /**
