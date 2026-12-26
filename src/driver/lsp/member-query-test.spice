@@ -24,8 +24,14 @@ f<bool> testMemberProbeClosesTheStatement() {
     assert probeTextAt("p f() {\n    a.b@c(1, (2));\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
     assert probeTextAt("p f() {\n    g([a.@\n}\n") == String("p f() {\n    g([a.__spiceCompletion]);\n}\n");
     assert probeTextAt("p f() {\n    if a.@\n}\n") == String("p f() {\n    if a.__spiceCompletion {}\n}\n");
-    assert probeTextAt("p f() {\n    x = a.@ // Why\n}\n") == String("p f() {\n    x = a.__spiceCompletion ;\n}\n");
+    assert probeTextAt("p f() {\n    x = a.@ // Why\n}\n") == String("p f() {\n    x = a.__spiceCompletion ;// Why\n}\n");
     assert probeTextAt("p f() {\n    a.b@(1,\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    // The members that are chained on are left out, as are the arguments, whatever they hold
+    assert probeTextAt("p f() {\n    a.@\n        .b();\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    assert probeTextAt("p f() {\n    a.b@ (\")\").c();\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    assert probeTextAt("p f() {\n    a.b@<int> (1);\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    assert probeTextAt("p f() { a.@ }\n") == String("p f() { a.__spiceCompletion ;}\n");
+    assert probeTextAt("p f() {\n    for int i = 0; i < 3; a.@\n}\n") == String("p f() {\n    for int i = 0; i < 3; a.__spiceCompletion {}\n}\n");
     // Open blocks are closed
     assert probeTextAt("p f() {\n    a.@") == String("p f() {\n    a.__spiceCompletion;\n}");
     return true;
@@ -35,7 +41,6 @@ f<bool> testMemberProbeClosesTheStatement() {
 f<bool> testMemberProbeKeepsWhatGoesOn() {
     assert probeTextAt("p f() {\n    g(a.@, 1);\n}\n") == String("p f() {\n    g(a.__spiceCompletion, 1);\n}\n");
     assert probeTextAt("p f() {\n    if a.@ {\n    }\n}\n") == String("p f() {\n    if a.__spiceCompletion {\n    }\n}\n");
-    assert probeTextAt("p f() {\n    a.@\n        .b();\n}\n") == String("p f() {\n    a.__spiceCompletion\n        .b();\n}\n");
     return true;
 }
 

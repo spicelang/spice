@@ -17,7 +17,7 @@
         "uri": "${ROOT}/main.spice",
         "languageId": "spice",
         "version": 1,
-        "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n}\n"
+        "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n}\n"
       }
     }
   },
@@ -29,7 +29,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Pair<int> pair;\n    Pair<int>* ptr = &pair;\n    ptr.\n}\n"
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Pair<int> pair;\n    Pair<int>* ptr = &pair;\n    ptr.\n}\n"
         }
       ]
     }
@@ -42,7 +42,7 @@
         "uri": "${ROOT}/main.spice"
       },
       "position": {
-        "line": 28,
+        "line": 41,
         "character": 8
       }
     }
@@ -55,7 +55,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Pair<int> pair;\n    int area = pair.shape.ar(\n}\n"
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Pair<int> pair;\n    int area = pair.shape.ar(\n}\n"
         }
       ]
     }
@@ -68,7 +68,7 @@
         "uri": "${ROOT}/main.spice"
       },
       "position": {
-        "line": 27,
+        "line": 40,
         "character": 28
       }
     }
@@ -81,7 +81,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Number number;\n    if number.\n}\n"
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Number number;\n    if number.\n}\n"
         }
       ]
     }
@@ -94,7 +94,7 @@
         "uri": "${ROOT}/main.spice"
       },
       "position": {
-        "line": 27,
+        "line": 40,
         "character": 14
       }
     }
@@ -107,7 +107,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n}\n\np use(Ranked* ranked) {\n    ranked.\n}\n"
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n}\n\np use(Ranked* ranked) {\n    ranked.\n}\n"
         }
       ]
     }
@@ -120,7 +120,7 @@
         "uri": "${ROOT}/main.spice"
       },
       "position": {
-        "line": 29,
+        "line": 42,
         "character": 11
       }
     }
@@ -133,7 +133,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n}\n\np Inner.reset() {\n    this.\n"
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n}\n\np Inner.reset() {\n    this.\n"
         }
       ]
     }
@@ -146,7 +146,7 @@
         "uri": "${ROOT}/main.spice"
       },
       "position": {
-        "line": 29,
+        "line": 42,
         "character": 9
       }
     }
@@ -159,7 +159,7 @@
       },
       "contentChanges": [
         {
-          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    unknown.\n}\n"
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    unknown.\n}\n"
         }
       ]
     }
@@ -172,14 +172,40 @@
         "uri": "${ROOT}/main.spice"
       },
       "position": {
-        "line": 26,
+        "line": 39,
         "character": 12
       }
     }
   },
   {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\" as lib;\n\ntype T dyn;\n\ntype Inner struct {\n    int depth\n}\n\np Inner.sink() {}\n\ntype Pair<T> struct {\n    T first\n    compose Inner inner\n    lib::Shape shape\n}\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> twice();\n}\n\nf<int> Ranked.twice() {\n    return this.rank() * 2;\n}\n\ntype Item struct : Ranked {}\n\npublic f<int> Item.rank() {\n    return 1;\n}\n\ntype Number union {\n    int whole\n    double real\n}\n\np Pair.clear() {}\n\nf<int> main() {\n    Item item;\n    item.\n        .rank();\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/completion",
+    "id": 8,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 40,
+        "character": 9
+      }
+    }
+  },
+  {
     "method": "shutdown",
-    "id": 8
+    "id": 9
   },
   {
     "method": "exit"

@@ -17,7 +17,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 // The members that can be written behind a value: the fields of a struct, with the ones of its composed fields, or of a union, and the methods of a
-// struct or interface. The members of a type of an imported module have to be public
+// struct or interface itself. The members of a type of an imported module have to be public
 
 // Whether the name is taken, so an outer member shadows an inner one
 f<bool> hasMember(const MemberProbe& probe, Symbol name) {
@@ -39,7 +39,8 @@ f<bool> isForeign(const ModuleGraph* graph, ModuleId module, ModuleId declModule
     return graph != nil<const ModuleGraph*> && graph.imports(module, declModule);
 }
 
-p probeStructMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* graph, Interner& interner, ModuleId module, StructInstanceId id) {
+p probeStructMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* graph, Interner& interner, ModuleId module, StructInstanceId id,
+    bool isComposed) {
     MemberProbe& probe = *sema.probe;
     const StructInstance instance = sema.instances.structs.get(id);
     const DeclHeader header = sema.decls.get(instance.decl);
@@ -59,13 +60,19 @@ p probeStructMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* gra
     }
 
     MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
-    const Vector<FunctionInstanceId> methods = queries.getMethods(instance);
+    // The methods of a composed field cannot be called on the outer struct
+    Vector<FunctionInstanceId> methods;
+    if !isComposed {
+        methods = queries.getMethods(instance);
+    }
     foreach const FunctionInstanceId methodId : methods {
         const FunctionInstance& method = sema.instances.functions.get(methodId);
         if method.implicitDefault || queries.isNamed(methodId, queries.ctorName) || queries.isNamed(methodId, queries.dtorName) {
             continue;
         }
-        const DeclHeader methodHeader = sema.decls.get(method.decl);
+        // An inherited default method is declared by its interface
+        const DeclId methodDecl = isFunctionInstanceId(method.defaultMethod) ? sema.instances.functions.get(method.defaultMethod).decl : method.decl;
+        const DeclHeader methodHeader = sema.decls.get(methodDecl);
         if !foreign || methodHeader.isPublic {
             addMember(probe, methodHeader.name, methodHeader, noSymbol());
         }
@@ -75,7 +82,7 @@ p probeStructMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* gra
     foreach const QualType& fieldType : composed {
         StructInstanceId fieldStruct;
         if sema.instances.findStruct(fieldType.id, fieldStruct) {
-            probeStructMembers(sema, store, graph, interner, module, fieldStruct);
+            probeStructMembers(sema, store, graph, interner, module, fieldStruct, true);
         }
     }
 }
@@ -120,7 +127,7 @@ public p probeMembers(SemaContext& sema, TypeStore& store, const ModuleGraph* gr
     InterfaceInstanceId interfaceId;
     const TypeId base = getBaseType(store, valueType.id);
     if is(store, valueType, TypeKind::STRUCT) && sema.instances.findStruct(base, structId) {
-        probeStructMembers(sema, store, graph, interner, module, structId);
+        probeStructMembers(sema, store, graph, interner, module, structId, false);
     } else if is(store, valueType, TypeKind::UNION) && sema.instances.findUnion(base, unionId) {
         probeUnionMembers(sema, graph, module, unionId);
     } else if is(store, valueType, TypeKind::INTERFACE) && sema.instances.findInterface(base, interfaceId) {

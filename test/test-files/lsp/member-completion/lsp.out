@@ -34,32 +34,17 @@
       {
         "range": {
           "start": {
-            "line": 18,
+            "line": 31,
             "character": 0
           },
           "end": {
-            "line": 21,
+            "line": 34,
             "character": 1
           }
         },
         "severity": 2,
         "source": "spice",
         "message": "Unused union: The union 'Number' is unused"
-      },
-      {
-        "range": {
-          "start": {
-            "line": 14,
-            "character": 0
-          },
-          "end": {
-            "line": 16,
-            "character": 1
-          }
-        },
-        "severity": 2,
-        "source": "spice",
-        "message": "Unused interface: The interface 'Ranked' is unused"
       },
       {
         "range": {
@@ -79,11 +64,26 @@
       {
         "range": {
           "start": {
-            "line": 20,
+            "line": 8,
+            "character": 0
+          },
+          "end": {
+            "line": 8,
+            "character": 17
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'p Inner.sink()' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 33,
             "character": 4
           },
           "end": {
-            "line": 20,
+            "line": 33,
             "character": 15
           }
         },
@@ -94,11 +94,11 @@
       {
         "range": {
           "start": {
-            "line": 19,
+            "line": 32,
             "character": 4
           },
           "end": {
-            "line": 19,
+            "line": 32,
             "character": 13
           }
         },
@@ -109,11 +109,11 @@
       {
         "range": {
           "start": {
-            "line": 23,
+            "line": 36,
             "character": 0
           },
           "end": {
-            "line": 23,
+            "line": 36,
             "character": 17
           }
         },
@@ -234,6 +234,11 @@
       "label": "rank",
       "kind": 2,
       "detail": "public f<int> rank()"
+    },
+    {
+      "label": "twice",
+      "kind": 2,
+      "detail": "public f<int> twice()"
     }
   ]
 }
@@ -245,6 +250,11 @@
       "label": "depth",
       "kind": 5,
       "detail": "int depth"
+    },
+    {
+      "label": "sink",
+      "kind": 2,
+      "detail": "p Inner.sink()"
     },
     {
       "label": "reset",
@@ -261,5 +271,21 @@
 {
   "jsonrpc": "2.0",
   "id": 8,
+  "result": [
+    {
+      "label": "rank",
+      "kind": 2,
+      "detail": "public f<int> Item.rank()"
+    },
+    {
+      "label": "twice",
+      "kind": 2,
+      "detail": "f<int> Ranked.twice()"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 9,
   "result": null
 }

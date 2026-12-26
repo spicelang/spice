@@ -19,12 +19,53 @@ import "@/syntax/lexer/token-stream";
  */
 public const string MEMBER_PLACEHOLDER = "__spiceCompletion";
 
-// Skip the arguments of a call of the member: the placeholder is checked as a field. Returns the offset behind them, or the start if there is no call
-f<unsigned long> skipCall(const String& text, unsigned long start) {
-    unsigned long i = start;
-    while i < text.getLength() && text[i] == ' ' {
+// The offset behind the comment that starts at the offset, or the offset if there is none
+f<unsigned long> skipComment(const String& text, unsigned long start) {
+    if start + 1ul >= text.getLength() || text[start] != '/' {
+        return start;
+    }
+    unsigned long i = start + 2ul;
+    if text[start + 1ul] == '/' {
+        while i < text.getLength() && text[i] != '\n' {
+            i++;
+        }
+        return i;
+    }
+    if text[start + 1ul] != '*' {
+        return start;
+    }
+    while i + 1ul < text.getLength() && !(text[i] == '*' && text[i + 1ul] == '/') {
         i++;
     }
+    return i + 1ul < text.getLength() ? i + 2ul : text.getLength();
+}
+
+f<unsigned long> skipSpaces(const String& text, unsigned long i) {
+    while i < text.getLength() && (text[i] == ' ' || text[i] == '\t') {
+        i++;
+    }
+    return i;
+}
+
+// Spaces, line breaks and comments
+f<unsigned long> skipBlank(const String& text, unsigned long start) {
+    unsigned long i = start;
+    while i < text.getLength() {
+        const unsigned long behindComment = skipComment(text, i);
+        if behindComment != i {
+            i = behindComment;
+        } else if text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n' {
+            i++;
+        } else {
+            break;
+        }
+    }
+    return i;
+}
+
+// Skip the arguments of a call. Returns the offset behind them, or the start if there is no call
+f<unsigned long> skipCall(const String& text, unsigned long start) {
+    unsigned long i = skipSpaces(text, start);
     // Template arguments
     if i < text.getLength() && text[i] == '<' {
         unsigned long angles = 0ul;
@@ -37,6 +78,7 @@ f<unsigned long> skipCall(const String& text, unsigned long start) {
             }
             i++;
         }
+        i = skipSpaces(text, i);
     }
     if i >= text.getLength() || text[i] != '(' {
         return start;
@@ -44,40 +86,61 @@ f<unsigned long> skipCall(const String& text, unsigned long start) {
     unsigned long open = 0ul;
     unsigned long lineEnd = 0ul; // Behind the line of the `(`
     while i < text.getLength() {
-        if text[i] == '(' {
+        const char c = text[i];
+        const unsigned long behindComment = skipComment(text, i);
+        if behindComment != i {
+            i = behindComment;
+            continue;
+        }
+        if c == '"' || c == '\'' {
+            // A literal ends at the end of its line at the latest
+            i++;
+            while i < text.getLength() && text[i] != c && text[i] != '\n' {
+                i += text[i] == '\\' ? 2ul : 1ul;
+            }
+        } else if c == '(' {
             open++;
-        } else if text[i] == ')' && --open == 0ul {
+        } else if c == ')' && --open == 0ul {
             return i + 1ul;
-        } else if text[i] == '\n' && lineEnd == 0ul {
+        }
+        if i < text.getLength() && text[i] == '\n' && lineEnd == 0ul {
             lineEnd = i;
         }
         i++;
     }
     // A call that is still being written ends with its line
-    return lineEnd == 0ul ? i : lineEnd;
+    return lineEnd == 0ul ? text.getLength() : lineEnd;
 }
 
-// Whether the rest of a line only closes what is open, a comment left aside
-f<bool> endsStatement(const String& rest) {
+// Skip the call of the member and the members that are chained on it. The placeholder is checked as a field, which a dotted call would not do
+f<unsigned long> skipChain(const String& text, unsigned long start) {
+    unsigned long end = skipCall(text, start);
+    while true {
+        unsigned long i = skipBlank(text, end);
+        if i + 1ul >= text.getLength() || text[i] != '.' || !isIdentifierChar(text[i + 1ul]) {
+            break;
+        }
+        i++;
+        while i < text.getLength() && isIdentifierChar(text[i]) {
+            i++;
+        }
+        end = skipCall(text, i);
+    }
+    return end;
+}
+
+// Where the statement ends in the rest of a line, that only closes what is open: in front of a `}` or a comment. -1 if the statement goes on
+f<long> findStatementEnd(const String& rest) {
     for unsigned long i = 0ul; i < rest.getLength(); i++ {
         const char c = rest[i];
-        if c == '/' && i + 1ul < rest.getLength() && rest[i + 1ul] == '/' {
-            return true;
+        if c == '}' || (c == '/' && i + 1ul < rest.getLength() && rest[i + 1ul] == '/') {
+            return cast<long>(i);
         }
         if c != ' ' && c != '\t' && c != '\r' && c != ')' && c != ']' {
-            return false;
+            return -1l;
         }
     }
-    return true;
-}
-
-// Whether the next line goes on with the chain of members
-f<bool> isChainedOn(const String& text, unsigned long lineEnd) {
-    unsigned long i = lineEnd;
-    while i < text.getLength() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n') {
-        i++;
-    }
-    return i < text.getLength() && text[i] == '.';
+    return cast<long>(rest.getLength());
 }
 
 // The brackets and the block that the statement at the end of the text still needs
@@ -91,7 +154,9 @@ f<String> completeStatement(const String& path, const String& statementText) {
     TokenType first = TokenType::SEMICOLON; // First token of the statement, `;` while there is none
     foreach const Token& token : stream.getTokens() {
         const TokenType tokenType = token.tokenType;
-        if tokenType == TokenType::SEMICOLON || tokenType == TokenType::LBRACE || tokenType == TokenType::RBRACE {
+        // The head of a `for` loop has semicolons of its own
+        const bool endsHere = tokenType == TokenType::SEMICOLON && first != TokenType::FOR;
+        if endsHere || tokenType == TokenType::LBRACE || tokenType == TokenType::RBRACE {
             open.clear();
             first = TokenType::SEMICOLON;
             continue;
@@ -150,7 +215,7 @@ public f<bool> buildMemberProbeText(const String& path, const String& text, cons
     while wordEnd < text.getLength() && isIdentifierChar(text[wordEnd]) {
         wordEnd++;
     }
-    const unsigned long restStart = skipCall(text, wordEnd);
+    const unsigned long restStart = skipChain(text, wordEnd);
     unsigned long lineEnd = restStart;
     while lineEnd < text.getLength() && text[lineEnd] != '\n' {
         lineEnd++;
@@ -159,14 +224,13 @@ public f<bool> buildMemberProbeText(const String& path, const String& text, cons
 
     probeText = text.getSubstring(0ul, cast<long>(wordStart));
     probeText += MEMBER_PLACEHOLDER;
-    probeText += rest;
-    if endsStatement(rest) && !isChainedOn(text, lineEnd) {
-        // In front of a comment, that would swallow it
-        const long comment = rest.find("//");
-        if comment >= 0l {
-            probeText = probeText.getSubstring(0ul, cast<long>(probeText.getLength() - rest.getLength()) + comment);
-        }
+    const long statementEnd = findStatementEnd(rest);
+    if statementEnd < 0l {
+        probeText += rest;
+    } else {
+        probeText += rest.getSubstring(0ul, statementEnd);
         probeText += completeStatement(path, probeText);
+        probeText += rest.getSubstring(cast<unsigned long>(statementEnd));
     }
     probeText += text.getSubstring(lineEnd);
     probeText = closeOpenBlocks(path, probeText);
