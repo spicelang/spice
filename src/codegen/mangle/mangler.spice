@@ -231,60 +231,60 @@ public f<String> Mangler.mangleMainName(const Vector<QualType>& paramTypes) {
 /**
  * Mangle a fully qualified name like e.g. test::s1::calledMethod
  *
+ * The fragments of the name end at ':', at '/' or at the end of the name. An empty fragment only counts in front of a '/'.
+ *
  * @param out Output string
  * @param name Input name
  * @return Whether the name is a nested name. The caller has to emit the end marker `E` then
  */
 public f<bool> mangleName(String& out, const String& name) {
-    Vector<String> fragments;
-    const Vector<String> tokens = splitLikeGetline(name, ':');
-    for unsigned long i = 0ul; i < tokens.getSize(); i++ {
-        const Vector<String> subTokens = splitLikeGetline(tokens.get(i), '/');
-        for unsigned long j = 0ul; j < subTokens.getSize(); j++ {
-            fragments.pushBack(subTokens.get(j));
-        }
-    }
-
     // Start a nested type if needed. The caller needs to emit the end marker.
-    bool nestedType = false;
-    if fragments.getSize() > 1ul {
+    const bool nestedType = countNameFragments(name) > 1ul;
+    if nestedType {
         out += "N";
-        nestedType = true;
     }
 
-    // Process each fragment and append it to the result
-    for unsigned long i = 0ul; i < fragments.getSize(); i++ {
-        out += toString(fragments.get(i).getLength());
-        out += fragments.get(i);
+    // Append each fragment with its length, without copying the fragments out of the name
+    const unsigned long length = name.getLength();
+    unsigned long start = 0ul;
+    for unsigned long i = 0ul; i <= length; i++ {
+        if !isFragmentEnd(name, i) {
+            continue;
+        }
+        if isFragment(name, start, i) {
+            out += toString(i - start);
+            for unsigned long j = start; j < i; j++ {
+                out += name[j];
+            }
+        }
+        start = i + 1ul;
     }
     return nestedType;
 }
 
-/**
- * Split a string at the given delimiter with the semantics of repeated std::getline calls: empty tokens between two delimiters are kept, but there is no
- * trailing empty token (and none at all for an empty input)
- *
- * @param input Input string
- * @param delimiter Delimiter char
- * @return Tokens
- */
-public f<Vector<String>> splitLikeGetline(const String& input, char delimiter) {
-    Vector<String> tokens;
-    String token;
-    const unsigned long length = input.getLength();
-    for unsigned long i = 0ul; i < length; i++ {
-        const char c = input[i];
-        if c == delimiter {
-            tokens.pushBack(token);
-            token.clear();
-        } else {
-            token += c;
+f<bool> isFragmentEnd(const String& name, unsigned long position) {
+    return position == name.getLength() || name[position] == ':' || name[position] == '/';
+}
+
+// Whether the text between the two positions is a fragment of the name
+f<bool> isFragment(const String& name, unsigned long start, unsigned long stop) {
+    return stop > start || stop < name.getLength() && name[stop] == '/';
+}
+
+f<unsigned long> countNameFragments(const String& name) {
+    const unsigned long length = name.getLength();
+    unsigned long count = 0ul;
+    unsigned long start = 0ul;
+    for unsigned long i = 0ul; i <= length; i++ {
+        if !isFragmentEnd(name, i) {
+            continue;
         }
+        if isFragment(name, start, i) {
+            count++;
+        }
+        start = i + 1ul;
     }
-    if !token.isEmpty() {
-        tokens.pushBack(token);
-    }
-    return tokens;
+    return count;
 }
 
 /**

@@ -15,13 +15,21 @@ public type RealFileSystem struct : IFileSystem {
     // The canonical paths that were resolved already. The resolution of the imports asks for the same files and dirs over and over. An instance serves one
     // compilation, so the files do not move meanwhile
     UnorderedMap<String, String> canonicalPaths
+    // Whether the paths that were asked for exist. An import asks for every platform variant of a file, and many modules import the same file
+    UnorderedMap<String, bool> existingPaths
 }
 
 // A struct that implements an interface has to have a ctor
 public p RealFileSystem.ctor() {}
 
 public f<bool> RealFileSystem.exists(const FilePath& path) {
-    return path.exists();
+    const String key = String(path.toString());
+    if this.existingPaths.contains(key) {
+        return this.existingPaths.get(key);
+    }
+    const bool exists = path.exists();
+    this.existingPaths.upsert(key, exists);
+    return exists;
 }
 
 public f<FilePath> RealFileSystem.canonical(const FilePath& path) {
