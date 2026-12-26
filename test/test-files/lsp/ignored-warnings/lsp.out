@@ -1,0 +1,59 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "referencesProvider": true,
+      "renameProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ".",
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 1,
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 4,
+            "character": 0
+          },
+          "end": {
+            "line": 6,
+            "character": 1
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused function: 'f<int> idle()' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": null
+}

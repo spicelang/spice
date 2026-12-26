@@ -1,0 +1,7 @@
+[package]
+name = "ignored-warnings"
+version = "0.1.0"
+entry = "main.spice"
+
+[lint.warnings]
+unused-variable = "ignore"
