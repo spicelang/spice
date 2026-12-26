@@ -74,7 +74,7 @@ public f<FileId> SourceManager.addString(const String& path, const String& text)
     file.path = path;
     // Resolved here once, because the pretty path of a file is asked for all the time, e.g. for every panic message
     const FilePath canonicalPath = FilePath(path).canonical();
-    file.canonicalPath = String(canonicalPath.toString());
+    file.canonicalPath = String(canonicalPath.toGenericString()); // makeRelative splits at '/'
     file.text = text;
     file.lineStarts.pushBack(0u);
     const unsigned long length = text.getLength();
