@@ -3,7 +3,7 @@ title: LSP command
 ---
 
 With the `lsp` command you can start the Spice language server, which gives editors with support for the
-[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation, references, completion and formatting for Spice.
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation, references, renaming, completion and formatting for Spice.
 
 ## Usage
 You can use the lsp command like that:
@@ -28,12 +28,17 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
 - **References:** All uses of a name in the source files of the workspace, also of programs that are not open. Hidden
   folders and installed packages are left out. The server checks the programs for each request, so a name that many files
   use in a large project takes some seconds.
+- **Rename:** Renames a name everywhere in the workspace. The server checks the renamed programs before it answers, and
+  refuses, if that would add an error or change what a name refers to. It also refuses, if the program has errors, for
+  declarations of the standard library and of packages, for interface signatures, for methods that may implement one, and
+  for names in generic code that stand for different declarations in different instances.
 - **Completion:** The names that are visible at the cursor, also behind `::`. Behind a `.`, the fields and methods of the
   value, of which an imported type only offers the public ones. The server checks the current text for this, so it also
   works with unsaved changes, but takes as long as a check of the program.
 
-The server is at an early stage. It does not check while you type, and it has no renaming yet. Names in a
-generic function or struct that is never used cannot be navigated or found, and members behind a `.` in it are not offered.
+The server is at an early stage. It does not check while you type, and it has no lint quick fixes yet. Names in a
+generic function or struct that is never used cannot be navigated or found, and members behind a `.` in it are not offered. A rename does not change
+the names in such a body, or in code of other targets.
 
 ## Which program is checked
 If the project of a file has a `spice.toml`, the server checks the program of its `entry`. A file that the entry does not

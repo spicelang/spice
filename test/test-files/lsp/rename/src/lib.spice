@@ -1,0 +1,58 @@
+type T dyn;
+
+public type Box struct {
+    public int side
+}
+
+public f<int> Box.area() { return this.side * this.side; }
+
+public type Color enum { RED, GREEN }
+
+public const int LIMIT = 3;
+
+public f<int> twice(int v) { return v * 2; }
+
+public f<int> pick2(double v) { return 1; }
+public f<int> other(int v) { return 2; }
+
+public type Ranked interface {
+    public f<int> rank();
+    public f<int> score();
+}
+
+public f<int> Ranked.score() { return this.rank() + 1; }
+
+public type Item struct : Ranked {
+    public int id
+}
+
+public f<int> Item.rank() { return this.id; }
+public f<int> Item.score() { return 7; }
+
+public f<int> shadowed(int a) {
+    int total = a;
+    for int i = 0; i < 2; i++ {
+        int b = i;
+        total += a + b;
+    }
+    return total;
+}
+
+public type A struct {
+    public int x
+}
+
+public type B struct {
+    public int x
+    public int y
+}
+
+f<int> read<T>(T& t) {
+    return t.x;
+}
+
+public f<int> generic() {
+    A a;
+    B b;
+    return read(a) + read(b);
+}

@@ -1,0 +1,10 @@
+import "lib" as lib;
+
+f<int> main() {
+    lib::Box box = lib::Box{2};
+    int n = lib::twice(box.area() + box.side); int m = lib::twice(lib::twice(1));
+    lib::Item item;
+    item.id = 1;
+    String s = String("x");
+    printf("%d %d %d %d %d %d %d", n, m, lib::Color::RED, lib::LIMIT, item.rank() + item.score(), s.getLength(), lib::pick2(2.0) + lib::other(3) + lib::shadowed(1));
+}

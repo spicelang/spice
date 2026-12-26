@@ -14,6 +14,7 @@
       "definitionProvider": true,
       "hoverProvider": true,
       "referencesProvider": true,
+      "renameProvider": true,
       "completionProvider": {
         "triggerCharacters": [
           ".",
