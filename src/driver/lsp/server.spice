@@ -20,6 +20,7 @@ import "@/driver/lsp/overlay-file-system";
 import "@/driver/lsp/positions";
 import "@/driver/lsp/project";
 import "@/driver/lsp/references";
+import "@/driver/lsp/rename";
 import "@/driver/lsp/scope-query";
 import "@/driver/lsp/symbol-index";
 import "@/driver/lsp/transport";
@@ -32,6 +33,7 @@ const int INVALID_REQUEST = -32600;
 const int METHOD_NOT_FOUND = -32601;
 const int INVALID_PARAMS = -32602;
 const int SERVER_NOT_INITIALIZED = -32002;
+const int REQUEST_FAILED = -32803;
 
 const int SEVERITY_ERROR = 1;
 const int SEVERITY_WARNING = 2;
@@ -167,6 +169,8 @@ p LspServer.handleRequest(const String& method, const String& id, JsonValue* par
         this.hover(id, params);
     } else if method == "textDocument/references" {
         this.references(id, params);
+    } else if method == "textDocument/rename" {
+        this.rename(id, params);
     } else if method == "textDocument/completion" {
         this.completion(id, params);
     } else {
@@ -210,7 +214,7 @@ p LspServer.initialize(const String& id, JsonValue* params) {
     String response = String("{\"capabilities\":{\"positionEncoding\":");
     response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
     // Full document sync, and a notification on every save
-    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"referencesProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"referencesProvider\":true,\"renameProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
     response += "\"serverInfo\":{\"name\":\"spice\"}}";
     this.sendResult(id, response);
 }
@@ -649,6 +653,22 @@ p LspServer.findMemberNames(const String& path, const String& probeText, Vector<
 
 // The uses of the name at the position of the params, in the whole workspace
 p LspServer.references(const String& id, JsonValue* params) {
+    JsonValue* declaration = getMember(getMember(params, "context"), "includeDeclaration");
+    const bool includesDeclaration = declaration != nil<JsonValue*> && declaration.isBool() && declaration.getBool();
+    this.searchReferences(id, params, includesDeclaration, String());
+}
+
+p LspServer.rename(const String& id, JsonValue* params) {
+    String newName;
+    if !getStringMember(params, "newName", newName) || newName.isEmpty() {
+        this.sendError(id, INVALID_PARAMS, String("No new name"));
+        return;
+    }
+    this.searchReferences(id, params, true, newName);
+}
+
+// Answer a references request, or a rename request if there is a new name
+p LspServer.searchReferences(const String& id, JsonValue* params, bool includesDeclaration, const String& newName) {
     const long documentIndex = this.findDocument(params);
     LspPosition cursor;
     if documentIndex < 0l || !getPositionParam(params, cursor) {
@@ -657,8 +677,7 @@ p LspServer.references(const String& id, JsonValue* params) {
     }
     const String path = this.documents.get(cast<unsigned long>(documentIndex)).path;
     const String text = this.documents.get(cast<unsigned long>(documentIndex)).text;
-    JsonValue* declaration = getMember(getMember(params, "context"), "includeDeclaration");
-    const bool includesDeclaration = declaration != nil<JsonValue*> && declaration.isBool() && declaration.getBool();
+    const bool isRename = !newName.isEmpty();
 
     RealFileSystem realFileSystem;
     IFileSystem* base = &realFileSystem;
@@ -687,16 +706,41 @@ p LspServer.references(const String& id, JsonValue* params) {
     SymbolRange range;
     const long found = findSymbolAt(analysis.symbols, path, text, cursor, this.utf8, range);
     if found < 0l {
-        this.sendResult(id, String("[]"));
+        if isRename {
+            this.sendError(id, REQUEST_FAILED, String("There is no name that can be renamed"));
+        } else {
+            this.sendResult(id, String("[]"));
+        }
         return;
     }
 
-    ReferenceSearch search = ReferenceSearch(makeReferenceTarget(analysis.symbols, cast<unsigned long>(found)), includesDeclaration, this.utf8, fileSystem);
+    const ReferenceTarget target = makeReferenceTarget(analysis.symbols, cast<unsigned long>(found));
+    if isRename {
+        const String refusal = checkRenameRequest(target, newName);
+        if !refusal.isEmpty() {
+            this.sendError(id, REQUEST_FAILED, refusal);
+            return;
+        }
+    }
+    ReferenceSearch search = ReferenceSearch(target, includesDeclaration, this.utf8, fileSystem);
     search.addAnalysis(root, analysis);
     search.searchWorkspace(this.folders, openFiles);
+    if !isRename {
+        this.sendLocations(id, search.locations);
+        return;
+    }
+    const String refusal = verifyRename(search, target, newName, path, this.utf8, overlay);
+    if !refusal.isEmpty() {
+        this.sendError(id, REQUEST_FAILED, refusal);
+        return;
+    }
+    this.sendEdits(id, search.locations, newName);
+}
+
+p LspServer.sendLocations(const String& id, const Vector<ReferenceLocation>& locations) {
     String response = String("[");
     bool first = true;
-    foreach const ReferenceLocation& location : search.locations {
+    foreach const ReferenceLocation& location : locations {
         response += first ? "{\"uri\":" : ",{\"uri\":";
         response += quoteJson(this.getUri(location.path));
         response += ",\"range\":";
@@ -705,6 +749,28 @@ p LspServer.references(const String& id, JsonValue* params) {
         first = false;
     }
     response += "]";
+    this.sendResult(id, response);
+}
+
+// A workspace edit that writes the new name to all locations, which are sorted by their file
+p LspServer.sendEdits(const String& id, const Vector<ReferenceLocation>& locations, const String& newName) {
+    String response = String("{\"changes\":{");
+    for unsigned long i = 0ul; i < locations.getSize(); i++ {
+        const ReferenceLocation& location = locations.get(i);
+        if i == 0ul || locations.get(i - 1ul).path != location.path {
+            response += i == 0ul ? "" : "],";
+            response += quoteJson(this.getUri(location.path));
+            response += ":[";
+        } else {
+            response += ",";
+        }
+        response += "{\"range\":";
+        response += formatRange(location.range.start, location.range.end);
+        response += ",\"newText\":";
+        response += quoteJson(newName);
+        response += "}";
+    }
+    response += locations.isEmpty() ? "}}" : "]}}";
     this.sendResult(id, response);
 }
 

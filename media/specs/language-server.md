@@ -204,7 +204,18 @@ searches the workspace for each request, so there is no index to keep up to date
 Uses in a generic body are only found, if one of these analyses instantiates it first. A method of a struct and the
 signature of the interface that it implements are different declarations.
 
-Rename rejects declarations in std and package files.
+Rename writes the new name to the declaration and its uses. It is only answered, if the compiler cannot tell the renamed
+program apart from the old one:
+
+- The request is refused for declarations in std and package files, for names that are no identifier or have a special
+  meaning (`main`, `ctor`, `dtor`, operators), for module, generic type and external names, and if a program with the
+  declaration has errors, as they may hide uses.
+- A method that has the name of an interface signature is not renamed: a rename could silently make its struct inherit the
+  default method instead.
+- The same programs are analyzed again with the edited texts. The request is refused, if that adds errors, or if the uses
+  of the declaration are not exactly the edits, e.g. because the new name shadows another one.
+
+Code that no analysis checks is not renamed: generic bodies that are never instantiated, and files of other targets.
 
 ## Robustness
 
@@ -257,7 +268,7 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
 - [x] Phase 4: completion
     - [x] Scope query at a position
     - [x] Member completion on incomplete code
-- [ ] Phase 5: references and rename
+- [x] Phase 5: references and rename
     - [x] Workspace-wide index
     - [x] Find references
-    - [ ] Rename
+    - [x] Rename

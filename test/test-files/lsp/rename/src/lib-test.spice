@@ -1,0 +1,7 @@
+import "lib" as lib;
+
+#[test]
+f<bool> testTwice() {
+    lib::Box b = lib::Box{1};
+    return lib::twice(b.area()) == 2 && lib::Color::RED != lib::Color::GREEN;
+}

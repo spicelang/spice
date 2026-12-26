@@ -43,7 +43,7 @@ public f<ReferenceTarget> makeReferenceTarget(const SymbolIndex& index, unsigned
     result.start = definition.nameRange.start;
 }
 
-f<bool> isSamePosition(const LspPosition& a, const LspPosition& b) {
+public f<bool> isSamePosition(const LspPosition& a, const LspPosition& b) {
     return a.line == b.line && a.character == b.character;
 }
 
@@ -74,6 +74,15 @@ f<bool> isWordPart(char c) {
 }
 
 /**
+ * An analysis of the search, so that it can be repeated with other texts
+ */
+public type SearchedAnalysis struct {
+    public AnalysisRequest request // Its root path is empty for the analysis of the document, which `analyzeDocument` repeats
+    public bool hasErrors
+    public bool loadsTarget // The file of the declaration belongs to the program
+}
+
+/**
  * Collects the uses of a declaration from the analyses of the programs of a workspace
  */
 public type ReferenceSearch struct {
@@ -85,6 +94,9 @@ public type ReferenceSearch struct {
     UnorderedMap<String, bool> analyzedRoots
     UnorderedMap<String, bool> found // Keyed by file and position
     public Vector<ReferenceLocation> locations // Sorted by file and position
+    public Vector<SearchedAnalysis> analyses // In the order in which they ran
+    public UnorderedMap<String, bool> signatureNames // The names of the interface signatures of all analyses
+    public String unreadableFolder // A folder of the workspace that could not be searched, empty if there is none
 }
 
 public p ReferenceSearch.ctor(const ReferenceTarget& target, bool includesDeclaration, bool utf8, IFileSystem* fileSystem) {
@@ -120,7 +132,12 @@ p ReferenceSearch.add(const String& path, const SymbolRange& range) {
  * @param root Root of the analysis
  * @param analysis Its result
  */
-public p ReferenceSearch.addAnalysis(const String& root, const AnalysisResult& analysis) {
+public p ReferenceSearch.addAnalysis(const String& root, const AnalysisResult& analysis, const AnalysisRequest& request = AnalysisRequest()) {
+    SearchedAnalysis searched;
+    searched.request = request;
+    searched.hasErrors = analysis.hasErrors;
+    searched.loadsTarget = containsPath(analysis.files, this.target.path);
+    this.analyses.pushBack(searched);
     this.analyzedRoots.upsert(root, true);
     // A program that could not be loaded has not been checked, another root may get further
     if analysis.symbols.isComplete {
@@ -131,6 +148,9 @@ public p ReferenceSearch.addAnalysis(const String& root, const AnalysisResult& a
     const SymbolIndex& index = analysis.symbols;
     for unsigned long i = 0ul; i < index.definitions.getSize(); i++ {
         const SymbolDefinition& definition = index.definitions.get(i);
+        if definition.kind == SymbolKind::SIGNATURE {
+            this.signatureNames.upsert(definition.name, true);
+        }
         if definition.kind != this.target.kind || !isSamePosition(definition.nameRange.start, this.target.start) ||
             index.paths.get(definition.file) != this.target.path {
             continue;
@@ -147,10 +167,10 @@ public p ReferenceSearch.addAnalysis(const String& root, const AnalysisResult& a
     }
 }
 
-p ReferenceSearch.analyzeRoot(const AnalysisRequest& request) {
+public p ReferenceSearch.analyzeRoot(const AnalysisRequest& request) {
     AnalysisResult analysis;
     analyze(request, this.utf8, this.fileSystem, analysis);
-    this.addAnalysis(request.rootPath, analysis);
+    this.addAnalysis(request.rootPath, analysis, request);
 }
 
 // Check a file, that may use the target: with the program of its project, on its own if that does not load it
@@ -198,6 +218,7 @@ public p ReferenceSearch.searchWorkspace(const Vector<String>& folders, const Ve
         Vector<FilePath> files;
         String unreadablePath;
         if !collectSourceFiles(FilePath(folder), files, unreadablePath) {
+            this.unreadableFolder = folder;
             continue;
         }
         foreach const FilePath& file : files {

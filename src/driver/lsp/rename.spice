@@ -1,0 +1,218 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/driver/lsp/analysis";
+import "@/driver/lsp/overlay-file-system";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/project";
+import "@/driver/lsp/references";
+import "@/driver/lsp/symbol-index";
+import "@/modules/fs/file-system";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser-state";
+
+// A rename is only answered, if it keeps the meaning of the program as far as the compiler can tell: the edited programs are checked again
+
+// Files that do not belong to the user
+f<bool> isForeignFile(const String& path) {
+    return isStdFile(path) || path.find("/spice_packages/") != -1l;
+}
+
+// Whether the text is exactly one identifier. Receives its token type
+f<bool> isIdentifier(const String& text, TokenType& tokenType) {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("name"), text);
+    DiagnosticEngine engine;
+    IDiagnosticSink* sink = &engine;
+    const TokenStream stream = lex(sourceManager, file, *sink);
+    unsigned long count = 0ul;
+    foreach const Token& token : stream.getTokens() {
+        if token.tokenType == TokenType::EOF {
+            continue;
+        }
+        tokenType = token.tokenType;
+        if cast<unsigned long>(token.span.stop - token.span.start) != text.getLength() {
+            return false;
+        }
+        count++;
+    }
+    return count == 1ul && (tokenType == TokenType::IDENTIFIER || tokenType == TokenType::TYPE_IDENTIFIER);
+}
+
+f<bool> isTypeKind(SymbolKind kind) {
+    return kind == SymbolKind::STRUCT || kind == SymbolKind::INTERFACE || kind == SymbolKind::UNION || kind == SymbolKind::ENUM || kind == SymbolKind::ALIAS;
+}
+
+/**
+ * @return Why the declaration cannot get the name, empty if nothing speaks against trying it
+ */
+public f<String> checkRenameRequest(const ReferenceTarget& target, const String& newName) {
+    TokenType tokenType;
+    if target.kind == SymbolKind::MODULE {
+        return String("Files and import names cannot be renamed");
+    }
+    if target.kind == SymbolKind::GENERIC_TYPE {
+        return String("Generic types cannot be renamed, as their uses are not known");
+    }
+    if target.kind == SymbolKind::EXTERNAL {
+        return String("An external declaration has the name of the symbol that is linked");
+    }
+    if !isIdentifier(target.name, tokenType) || target.name == String("ctor") || target.name == String("dtor") || target.name == String("main") {
+        String message = String("'");
+        message += target.name;
+        message += "' has a special meaning and cannot be renamed";
+        return message;
+    }
+    if isForeignFile(target.path) {
+        return String("Declarations of the standard library and of packages cannot be renamed");
+    }
+    if !isIdentifier(newName, tokenType) || isReservedKeyword(newName) || (isTypeKind(target.kind) && isReservedTypeName(newName)) {
+        String message = String("'");
+        message += newName;
+        message += "' is no valid name";
+        return message;
+    }
+    if isTypeKind(target.kind) && tokenType != TokenType::TYPE_IDENTIFIER {
+        return String("The name of a type starts with an upper case letter");
+    }
+    return String();
+}
+
+// The text with the new name at all locations of the file. The locations are sorted
+f<String> applyEdits(const String& text, const String& path, const Vector<ReferenceLocation>& locations, const String& newName, bool utf8) {
+    const LineIndex lines = LineIndex(text);
+    unsigned long copied = 0ul;
+    String edited;
+    foreach const ReferenceLocation& location : locations {
+        if location.path != path {
+            continue;
+        }
+        const unsigned long start = lines.getOffset(text, location.range.start, utf8);
+        edited += text.getSubstring(copied, cast<long>(start - copied));
+        edited += newName;
+        copied = lines.getOffset(text, location.range.end, utf8);
+    }
+    edited += text.getSubstring(copied);
+    return edited;
+}
+
+// Where the edits are in the edited texts: the ones in front on the same line move the following ones. Names are ASCII
+f<Vector<ReferenceLocation>> getEditedLocations(const Vector<ReferenceLocation>& locations, const String& oldName, const String& newName) {
+    const long growth = cast<long>(newName.getLength()) - cast<long>(oldName.getLength());
+    long shift = 0l;
+    Vector<ReferenceLocation> edited;
+    for unsigned long i = 0ul; i < locations.getSize(); i++ {
+        ReferenceLocation location = locations.get(i);
+        const bool sameLine = i > 0ul && locations.get(i - 1ul).path == location.path && locations.get(i - 1ul).range.start.line == location.range.start.line;
+        shift = sameLine ? shift + growth : 0l;
+        location.range.start.character = cast<unsigned long>(cast<long>(location.range.start.character) + shift);
+        location.range.end.line = location.range.start.line;
+        location.range.end.character = location.range.start.character + newName.getLength();
+        edited.pushBack(location);
+    }
+    return edited;
+}
+
+/**
+ * Check the result of a reference search, that includes the declaration, as the edits of a rename. The overlay gets the edited texts
+ *
+ * @param search The finished search for the declaration
+ * @param target The declaration
+ * @param newName Its new name
+ * @param documentPath Document that the rename was asked in
+ * @param utf8 Position encoding
+ * @param overlay File system of the search
+ * @return Why the rename is refused, empty if the locations of the search can be renamed
+ */
+public f<String> verifyRename(const ReferenceSearch& search, const ReferenceTarget& target, const String& newName, const String& documentPath, bool utf8,
+    OverlayFileSystem& overlay) {
+    if !search.unreadableFolder.isEmpty() {
+        String message = String("Cannot search all files, this folder cannot be read: ");
+        message += search.unreadableFolder;
+        return message;
+    }
+    // Uses in erroneous code may be unknown
+    foreach const SearchedAnalysis& analysis : search.analyses {
+        if analysis.loadsTarget && analysis.hasErrors {
+            return String("Fix the errors of the program first, so that all uses of the name are known");
+        }
+    }
+    // Renaming a method that implements a signature would silently fall back to the default method of the interface
+    if target.kind == SymbolKind::METHOD && (search.signatureNames.contains(target.name) || search.signatureNames.contains(newName)) {
+        return String("The method may implement the signature of an interface, which cannot be renamed along with it");
+    }
+
+    Vector<String> texts; // By the index of the first location of the file
+    Vector<String> paths;
+    foreach const ReferenceLocation& location : search.locations {
+        if !paths.isEmpty() && paths.back() == location.path {
+            continue;
+        }
+        if isForeignFile(location.path) {
+            return String("The name is used in the standard library or in a package, which cannot be changed");
+        }
+        const Result<String> text = overlay.readFile(FilePath(location.path));
+        if !text.isOk() {
+            return String("A file with a use of the name cannot be read");
+        }
+        const String content = text.unwrap();
+        // Every edit has to replace the name
+        const LineIndex lines = LineIndex(content);
+        foreach const ReferenceLocation& other : search.locations {
+            if other.path != location.path {
+                continue;
+            }
+            const unsigned long start = lines.getOffset(content, other.range.start, utf8);
+            const unsigned long end = lines.getOffset(content, other.range.end, utf8);
+            if content.getSubstring(start, cast<long>(end - start)) != target.name {
+                return String("A use of the declaration does not spell its name, so it cannot be renamed");
+            }
+        }
+        paths.pushBack(location.path);
+        texts.pushBack(applyEdits(content, location.path, search.locations, newName, utf8));
+    }
+    for unsigned long i = 0ul; i < paths.getSize(); i++ {
+        overlay.addDocument(paths.get(i), texts.get(i));
+    }
+
+    // Check the same programs again. The declaration has to have exactly the edited uses then
+    const Vector<ReferenceLocation> expected = getEditedLocations(search.locations, target.name, newName);
+    ReferenceTarget renamed = target;
+    renamed.name = newName;
+    for unsigned long i = 0ul; i < expected.getSize(); i++ {
+        if search.locations.get(i).path == target.path && isSamePosition(search.locations.get(i).range.start, target.start) {
+            renamed.start = expected.get(i).range.start;
+        }
+    }
+    IFileSystem* fileSystem = &overlay;
+    ReferenceSearch check = ReferenceSearch(renamed, true, utf8, fileSystem);
+    foreach const SearchedAnalysis& analysis : search.analyses {
+        if analysis.request.rootPath.isEmpty() {
+            AnalysisResult documentAnalysis;
+            const String root = analyzeDocument(documentPath, utf8, fileSystem, documentAnalysis);
+            check.addAnalysis(root, documentAnalysis);
+        } else {
+            check.analyzeRoot(analysis.request);
+        }
+    }
+    for unsigned long i = 0ul; i < search.analyses.getSize(); i++ {
+        if check.analyses.get(i).hasErrors && !search.analyses.get(i).hasErrors {
+            return String("The new name would cause errors, e.g. because it is taken");
+        }
+    }
+    bool sameUses = check.locations.getSize() == expected.getSize();
+    for unsigned long i = 0ul; sameUses && i < expected.getSize(); i++ {
+        sameUses = check.locations.get(i).path == expected.get(i).path && isSamePosition(check.locations.get(i).range.start, expected.get(i).range.start);
+    }
+    return sameUses ? String() : String("The new name would change what names refer to, e.g. because it shadows another one");
+}
