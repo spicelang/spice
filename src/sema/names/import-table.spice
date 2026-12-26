@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/type/types";
 
 // Own imports
@@ -50,6 +51,7 @@ public inline f<bool> isImportId(ImportId id) {
  */
 public type ImportTable struct {
     IdVec<ImportRecord> records
+    UnorderedMap<unsigned long, unsigned int> byName // The first record of an importer and an import name
 }
 
 public p ImportTable.ctor() {}
@@ -64,7 +66,12 @@ public p ImportTable.ctor() {}
  */
 #[ignoreUnusedReturnValue]
 public f<ImportId> ImportTable.add(ModuleId importer, Symbol name, const String& path, NodeId node = noNodeId()) {
-    return this.records.push(ImportRecord(importer, name, path, node));
+    const ImportId id = this.records.push(ImportRecord(importer, name, path, node));
+    const unsigned long key = getImportKey(importer, name);
+    if !this.byName.contains(key) {
+        this.byName.upsert(key, id.index);
+    }
+    return id;
 }
 
 public const f<ImportRecord&> ImportTable.get(ImportId id) {
@@ -77,13 +84,12 @@ public const f<ImportRecord&> ImportTable.get(ImportId id) {
  * @return The import of the module under this name, or `noImportId()`
  */
 public f<ImportId> ImportTable.find(ModuleId importer, Symbol name) {
-    for unsigned int i = 0u; i < this.records.size(); i++ {
-        const ImportRecord& record = this.records.get(Id<ImportRecord>(i));
-        if record.importer == importer && record.name == name {
-            return Id<ImportRecord>(i);
-        }
-    }
-    return noImportId();
+    const unsigned long key = getImportKey(importer, name);
+    return this.byName.contains(key) ? Id<ImportRecord>(this.byName.get(key)) : noImportId();
+}
+
+f<unsigned long> getImportKey(ModuleId importer, Symbol name) {
+    return (cast<unsigned long>(importer.index) << 32ul) | cast<unsigned long>(name.index);
 }
 
 public const f<unsigned long> ImportTable.size() {
