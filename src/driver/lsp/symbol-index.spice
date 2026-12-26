@@ -13,6 +13,11 @@ import "@/driver/pipeline/scheduler";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/model/use-recorder";
+import "@/sema/names/name-tables";
+import "@/sema/names/name-registry";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/collect/sema-context";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
@@ -69,6 +74,22 @@ public type SymbolUse struct {
 }
 
 /**
+ * A name that a file sees without a declaration of its own, and the definition that it stands for
+ */
+public type VisibleName struct {
+    public unsigned int name // Index into the names
+    public unsigned int definition // Index into the definitions
+}
+
+/**
+ * The top-level names that a file sees, its own and imported ones, also in their qualified forms
+ */
+public type ModuleNameScope struct {
+    public unsigned int file // Index into the paths
+    public Vector<VisibleName> names
+}
+
+/**
  * The names of an analysis. It holds its own data only
  */
 public type SymbolIndex struct {
@@ -76,6 +97,8 @@ public type SymbolIndex struct {
     public Vector<String> paths // Canonical paths of the files with names
     public Vector<SymbolDefinition> definitions
     public Vector<SymbolUse> uses
+    public Vector<String> names // The texts of the visible names, each once
+    public Vector<ModuleNameScope> scopes // Of the files that can be edited: no std and package files
 }
 
 public p SymbolIndex.ctor() {
@@ -142,6 +165,8 @@ public type SymbolIndexBuilder struct : IAnalysisObserver {
     const SourceManager* sourceManager
     const Interner* interner
     const UseRecorder* recorder
+    SemaContext* sema
+    UnorderedMap<unsigned int, unsigned int> nameIndexes // Keyed by symbol
     bool utf8
     UnorderedMap<unsigned long, unsigned long> definitionsByNode // Keyed by module and node
     UnorderedMap<unsigned int, IndexedFile> files // Keyed by file id
@@ -149,7 +174,8 @@ public type SymbolIndexBuilder struct : IAnalysisObserver {
     ModuleLoader* loader
 }
 
-public p SymbolIndexBuilder.ctor(SymbolIndex* index, const SourceManager* sourceManager, const Interner* interner, const UseRecorder* recorder, bool utf8) {
+public p SymbolIndexBuilder.ctor(SymbolIndex* index, const SourceManager* sourceManager, const Interner* interner, const UseRecorder* recorder, SemaContext* sema, bool utf8) {
+    this.sema = sema;
     this.index = index;
     this.sourceManager = sourceManager;
     this.interner = interner;
@@ -174,6 +200,7 @@ public p SymbolIndexBuilder.analyzed(ModuleLoader* loader, bool loaded) {
     }
     for unsigned int m = 0u; m < cast<unsigned int>(moduleCount); m++ {
         this.addImportUses(m);
+        this.addScope(m);
     }
 }
 
@@ -429,6 +456,61 @@ p SymbolIndexBuilder.addUse(const NameUse& use) {
     if isNodeId(node) {
         this.addUseOf(use.span, getDefinitionKey(use.module.index, node));
     }
+}
+
+// The registry of a module has all names that it sees, the private ones of its imports, too
+p SymbolIndexBuilder.addScope(unsigned int module) {
+    const ModuleId moduleId = makeModuleId(module);
+    const Module& info = this.loader.graph.get(moduleId);
+    const ModuleSyntax& syntax = this.loader.syntax.get(module);
+    if info.isStd || info.isPackageFile || !isNodeId(syntax.entry) {
+        return;
+    }
+    ModuleNameScope scope;
+    scope.file = this.getFile(syntax.file).index;
+    const Vector<NameSlot>& slots = this.sema.names.get(moduleId).registry.slots;
+    foreach const NameSlot& slot : slots {
+        const DeclHeader header = this.sema.decls.get(slot.entry.decl);
+        if slot.entry.owner != moduleId && !header.isPublic {
+            continue;
+        }
+        const String name = String(this.interner.get(slot.name));
+        NodeId node = header.node;
+        if slot.entry.kind == DeclKind::ENUM_ITEM {
+            const long separator = name.rfind("::");
+            const ModuleSyntax& declSyntax = this.loader.syntax.get(header.module.index);
+            node = separator < 0l ? noNodeId() : findEnumItem(declSyntax.store, *this.interner, node, name.getSubstring(cast<unsigned long>(separator) + 2ul));
+        }
+        const unsigned long key = getDefinitionKey(header.module.index, node);
+        // Methods are members of their struct
+        if !isNodeId(node) || name.find(".") != -1l || !this.definitionsByNode.contains(key) {
+            continue;
+        }
+        if !this.nameIndexes.contains(slot.name.index) {
+            this.nameIndexes.upsert(slot.name.index, cast<unsigned int>(this.index.names.getSize()));
+            this.index.names.pushBack(name);
+        }
+        VisibleName visible;
+        visible.name = this.nameIndexes.get(slot.name.index);
+        visible.definition = cast<unsigned int>(this.definitionsByNode.get(key));
+        scope.names.pushBack(visible);
+    }
+    this.index.scopes.pushBack(scope);
+}
+
+// The node of the item of an enum with the name
+f<NodeId> findEnumItem(const AstStore& store, const Interner& interner, NodeId enumDef, const String& name) {
+    if !isNodeId(enumDef) || store.getKind(enumDef) != AstNodeKind::ENUM_DEF {
+        return noNodeId();
+    }
+    const ChildRange items = store.getEnumItemLst(store.getEnumDef(enumDef).itemLst).items;
+    for unsigned int i = 0u; i < items.count; i++ {
+        const NodeId item = store.getChild(items, i);
+        if String(interner.get(store.getEnumItem(item).itemName)) == name {
+            return item;
+        }
+    }
+    return noNodeId();
 }
 
 // The name of an import stands for the imported file

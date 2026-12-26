@@ -1,0 +1,109 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"lib\" as lib;\n\ntype Box struct {\n    int side\n}\n\np Box.grow(int amount) {\n    this.side += amount;\n}\n\nf<int> main() {\n    int first = lib::LIMIT;\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\" as lib;\n\ntype Box struct {\n    int side\n}\n\np Box.grow(int amount) {\n    this.side += amount;\n}\n\nf<int> main() {\n    int first = lib::LIMIT;\n    fi\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/completion",
+    "id": 2,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 12,
+        "character": 6
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\" as lib;\n\ntype Box struct {\n    int side\n}\n\np Box.grow(int amount) {\n    this.side += amount;\n}\n\nf<int> main() {\n    int first = lib::LIMIT;\n    lib::\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/completion",
+    "id": 3,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 12,
+        "character": 9
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\" as lib;\n\ntype Box struct {\n    int side\n}\n\np Box.grow(int amount) {\n    this.side += amount;\n}\n\nf<int> main() {\n    int first = lib::LIMIT;\n    lib::Color::\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/completion",
+    "id": 4,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 12,
+        "character": 16
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 5
+  },
+  {
+    "method": "exit"
+  }
+]

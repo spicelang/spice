@@ -1,0 +1,170 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 6,
+            "character": 0
+          },
+          "end": {
+            "line": 8,
+            "character": 1
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'p Box.grow(int)' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 11,
+            "character": 4
+          },
+          "end": {
+            "line": 11,
+            "character": 26
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused variable: The variable 'first' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/lib.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 1,
+            "character": 0
+          },
+          "end": {
+            "line": 1,
+            "character": 21
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused variable: The variable 'HIDDEN' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "label": "first",
+      "kind": 6,
+      "detail": "int first = lib::LIMIT"
+    },
+    {
+      "label": "lib",
+      "kind": 9
+    },
+    {
+      "label": "Box",
+      "kind": 22,
+      "detail": "type Box struct"
+    },
+    {
+      "label": "result",
+      "kind": 6
+    },
+    {
+      "label": "LIMIT",
+      "kind": 6,
+      "detail": "public const int LIMIT = 1"
+    },
+    {
+      "label": "Color",
+      "kind": 13,
+      "detail": "public type Color enum"
+    },
+    {
+      "label": "twice",
+      "kind": 3,
+      "detail": "public f<int> twice(int v)"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": [
+    {
+      "label": "LIMIT",
+      "kind": 6,
+      "detail": "public const int LIMIT = 1"
+    },
+    {
+      "label": "Color",
+      "kind": 13,
+      "detail": "public type Color enum"
+    },
+    {
+      "label": "twice",
+      "kind": 3,
+      "detail": "public f<int> twice(int v)"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": [
+    {
+      "label": "RED",
+      "kind": 20,
+      "detail": "RED"
+    },
+    {
+      "label": "GREEN",
+      "kind": 20,
+      "detail": "GREEN"
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": null
+}

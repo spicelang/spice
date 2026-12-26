@@ -1,0 +1,4 @@
+public const int LIMIT = 1;
+const int HIDDEN = 2;
+public type Color enum { RED, GREEN }
+public f<int> twice(int v) { return v * 2; }

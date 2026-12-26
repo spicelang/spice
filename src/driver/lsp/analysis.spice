@@ -125,7 +125,7 @@ public p analyze(const AnalysisRequest& request, bool utf8, IFileSystem* fileSys
     Vector<String> modulePaths;
     UseRecorder recorder;
     context.sema.uses = &recorder;
-    SymbolIndexBuilder indexBuilder = SymbolIndexBuilder(&analysis.symbols, &context.sourceManager, &context.interner, &recorder, utf8);
+    SymbolIndexBuilder indexBuilder = SymbolIndexBuilder(&analysis.symbols, &context.sourceManager, &context.interner, &recorder, &context.sema, utf8);
     IAnalysisObserver* observer = &indexBuilder;
     scheduler.analyze(FilePath(request.importDir), diagnostics, modulePaths, observer);
 

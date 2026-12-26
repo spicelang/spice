@@ -178,6 +178,12 @@ the cursor is still the one of the definition. Until the server analyzes after c
 unsaved change may not be found. A std file is not analyzed on its own, it is navigated with the index of a program that
 imports it.
 
+Completion offers the names that are in scope at the cursor, behind a `::` qualifier the ones below it. Locals and the
+declarations of the document are read from its current text, where open blocks are closed and the unfinished word is left
+out, so that the statement around it does not break the rest. What the document sees of imported files comes from the name
+registry of its module, stored in the index of the last analysis. Builtin functions and keywords are not offered, and std
+and package files only offer their own names.
+
 Completion after `foo.` needs a member access node with a missing member name, so that the type of `foo` is still known.
 
 References and rename must cover all files that can see a declaration, not only those reachable from one root. The server
@@ -232,7 +238,7 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Symbol index
     - [x] Document symbols, go to definition, hover
 - [ ] Phase 4: completion
-    - [ ] Scope query at a position
+    - [x] Scope query at a position
     - [ ] Member completion on incomplete code
 - [ ] Phase 5: references and rename
     - [ ] Workspace-wide index

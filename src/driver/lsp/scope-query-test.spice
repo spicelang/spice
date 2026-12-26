@@ -1,0 +1,53 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/driver/lsp/positions";
+import "@/driver/lsp/scope-query";
+import "@/driver/lsp/symbol-index";
+
+// The names at the `@` of the text, joined with spaces
+f<String> namesAt(const string source) {
+    const String marked = String(source);
+    const unsigned long offset = cast<unsigned long>(marked.find("@"));
+    String text = marked.getSubstring(0ul, cast<long>(offset));
+    text += marked.getSubstring(offset + 1ul);
+    Vector<ScopeName> names;
+    findScopeNames(String("/spice-scope-test/main.spice"), text, getPosition(text, offset, true), true, nil<const SymbolIndex*>, names);
+    result = String();
+    foreach const ScopeName& name : names {
+        if !result.isEmpty() {
+            result += ' ';
+        }
+        result += name.name;
+    }
+}
+
+#[test]
+f<bool> testScopeHasTheVisibleLocals() {
+    assert namesAt("f<int> main() {\n    int a = 1;\n    if a > 0 {\n        int b = 2;\n    }\n    @\n    int c = 3;\n}\n") == String("a result");
+    // The inner declarations come first. A parameter of another function is not visible
+    assert namesAt("p one(int x) {}\np two(int y) {\n    foreach int z : [1] {\n        @\n    }\n}\n") == String("z y one two");
+    // The unfinished statement and block do not hide anything
+    assert namesAt("p run(int y) {\n    if y > 0 {\n        int z = y + @\n}\n") == String("y run");
+    return true;
+}
+
+#[test]
+f<bool> testScopeOfBrokenCode() {
+    assert namesAt("import @").isEmpty();
+    assert namesAt("type Color enum { RED, @").find("RED") == -1l; // Only behind `Color::`
+    return true;
+}
+
+#[test]
+f<bool> testScopeFollowsTheQualifier() {
+    const string source = "type Color enum { RED, GREEN }\np run() {\n    Color::G@\n}\n";
+    assert namesAt(source) == String("RED GREEN");
+    assert namesAt("p run(int y) {\n    y.@\n}\n").isEmpty();
+    assert namesAt("p run(int y) {\n    // y@\n}\n").isEmpty();
+    assert namesAt("p run(int y) {\n    printf(\"@\");\n}\n").isEmpty();
+    return true;
+}
