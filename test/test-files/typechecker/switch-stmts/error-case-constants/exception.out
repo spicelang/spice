@@ -1,0 +1,56 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:13:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+13  f<int> test_1(Fruit_1 fruit) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:33:30:
+Duplicate case constant in switch statement: The case constant occurs more than once in the switch statement
+
+33  case Fruit_2::APPLE, Fruit_2::APPLE: { return 1; }
+                         ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:31:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+31  f<int> test_2(Fruit_2 fruit) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:49:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+49  f<int> test_3(Shade_3 s) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:67:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+67  f<int> test_4(Fruit_4 fruit) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:79:14:
+Case constant of invalid type: Case constants must be of type int, short, long, byte, char, bool or enum
+
+79  case RATE_5: {}
+         ^^^^^^
+
+[Error|Semantic] ./source.spice:86:14:
+Referenced undefined variable: The variable 'MISSING' could not be found
+
+86  case MISSING: {}
+         ^^^^^^^
+
+[Error|Semantic] ./source.spice:105:14:
+Referenced undefined variable: The variable 'Fruit_7::PEAR' could not be found
+
+105  case Fruit_7::PEAR: {}
+          ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:112:12:
+Switch expression of wrong type: Switch expression must be of int, short, long, byte, char or bool type
+
+112  switch v {
+            ^

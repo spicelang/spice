@@ -1,0 +1,184 @@
+// Offset of expects a struct as first argument
+type Inner_1 struct {
+    int a
+    long b
+}
+
+type S_1 struct {
+    int a
+    long b
+    Inner_1 c
+    short d
+}
+
+type O_1 struct {
+    Inner_1[2] inners
+}
+
+p test_1(S_1 s) {
+    __offsetof(123, s.a);
+}
+
+// Offset of expects a member access as second argument
+type Inner_2 struct {
+    int a
+    long b
+}
+
+type S_2 struct {
+    int a
+    long b
+    Inner_2 c
+    short d
+}
+
+type O_2 struct {
+    Inner_2[2] inners
+}
+
+p test_2(S_2 s) {
+    __offsetof(s, s);
+}
+
+type Inner_3 struct {
+    int a
+    long b
+}
+
+type S_3 struct {
+    int a
+    long b
+    Inner_3 c
+    short d
+}
+
+type O_3 struct {
+    Inner_3[2] inners
+}
+
+p test_3(S_3 s, int[2] numbers) {
+    __offsetof(s, numbers[0]);
+}
+
+// Offset of accepts plain member accesses only
+type Inner_4 struct {
+    int a
+    long b
+}
+
+type S_4 struct {
+    int a
+    long b
+    Inner_4 c
+    short d
+}
+
+type O_4 struct {
+    Inner_4[2] inners
+}
+
+p test_4(O_4 o) {
+    __offsetof(o, o.inners[0].a);
+}
+
+type Inner_5 struct {
+    int a
+    long b
+}
+
+type S_5 struct {
+    int a
+    long b
+    Inner_5 c
+    short d
+}
+
+type O_5 struct {
+    Inner_5[2] inners
+}
+
+p test_5(S_5 s, Inner_5 other) {
+    __offsetof(s, other.b);
+}
+
+// The count is checked before the arguments are looked at
+p test_6() {
+    __offsetof();
+}
+
+type Inner_7 struct {
+    int a
+    long b
+}
+
+type S_7 struct {
+    int a
+    long b
+    Inner_7 c
+    short d
+}
+
+type O_7 struct {
+    Inner_7[2] inners
+}
+
+p test_7(S_7 s) {
+    __offsetof(s);
+}
+
+p test_8() {
+    __offsetof(1, 2);
+}
+
+// Without the layout of the target (phase 6) the call is left to the code generation, after its diagnostics
+type Inner_9 struct {
+    int a
+    long b
+}
+
+type S_9 struct {
+    int a
+    long b
+    Inner_9 c
+    short d
+}
+
+type O_9 struct {
+    Inner_9[2] inners
+}
+
+p test_9(S_9 s, Inner_9 other) {
+    __offsetof(s, other.b);
+}
+
+// A union on the way, with the right root, is left to a later package
+type Inner_10 struct {
+    int a
+    long b
+}
+
+type S_10 struct {
+    int a
+    long b
+    Inner_10 c
+    short d
+}
+
+type O_10 struct {
+    Inner_10[2] inners
+}
+
+type U_10 union {
+    int x
+    long y
+}
+
+type W_10 struct {
+    U_10 u
+}
+
+p test_10(S_10 s, U_10 u) {
+    __offsetof(s, u.x);
+}
+
+f<int> main() {}

@@ -274,12 +274,6 @@ f<bool> BuiltinRun.hasBuiltinWithFirstArg(unsigned int body, BuiltinKind kind, S
     return false;
 }
 
-// Whether the registry of the module has a name
-public f<bool> BuiltinRun.hasName(const string name) {
-    NameEntry entry;
-    return this.sema.names.peek(this.module, this.interner.intern(name), entry);
-}
-
 // Whether the pool has a string of this text
 public f<bool> BuiltinRun.hasString(const string text) {
     for unsigned long i = 0ul; i < this.consts.getStringCount(); i++ {
@@ -288,10 +282,6 @@ public f<bool> BuiltinRun.hasString(const string text) {
         }
     }
     return false;
-}
-
-f<BuiltinRun*> noBuiltinRun() {
-    return nil<BuiltinRun*>;
 }
 
 // ─── the counts that every builtin shares ─────────────────────────────────────

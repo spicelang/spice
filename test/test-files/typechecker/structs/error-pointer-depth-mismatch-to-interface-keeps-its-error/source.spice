@@ -1,0 +1,17 @@
+// A conversion that does not reach the lookup of the interfaces keeps its diagnostic: the pointer depths differ.
+type T dyn;
+type I interface {
+    p run();
+}
+
+type Box<T> struct : I {
+    T value
+}
+
+p Box.run() {}
+
+p test(Box<int>*& box) {
+    I* i = &box;
+}
+
+f<int> main() {}

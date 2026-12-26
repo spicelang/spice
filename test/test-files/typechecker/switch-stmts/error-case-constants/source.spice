@@ -1,0 +1,118 @@
+// One item missing, two enums, a literal or a repeated item do not cover the enum. Duplicates count once, and are an error of their own
+type Fruit_1 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_1 enum {
+    LIGHT,
+    DARK
+}
+
+f<int> test_1(Fruit_1 fruit) {
+    switch fruit {
+        case Fruit_1::APPLE: { return 1; }
+        case Fruit_1::BANANA: { return 2; }
+    }
+}
+
+type Fruit_2 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_2 enum {
+    LIGHT,
+    DARK
+}
+
+f<int> test_2(Fruit_2 fruit) {
+    switch fruit {
+        case Fruit_2::APPLE, Fruit_2::APPLE: { return 1; }
+        case Fruit_2::BANANA: { return 2; }
+    }
+}
+
+type Fruit_3 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_3 enum {
+    LIGHT,
+    DARK
+}
+
+f<int> test_3(Shade_3 s) {
+    switch s {
+        case Shade_3::LIGHT: { return 1; }
+        case Fruit_3::BANANA: { return 2; }
+    }
+}
+
+type Fruit_4 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_4 enum {
+    LIGHT,
+    DARK
+}
+
+f<int> test_4(Fruit_4 fruit) {
+    switch fruit {
+        case Fruit_4::APPLE: { return 1; }
+        case 1: { return 2; }
+    }
+}
+
+// A global of an integer-like type is a case constant, a global of another type and an unknown name are not
+const double RATE_5 = 1.5;
+
+p test_5(int v) {
+    switch v {
+        case RATE_5: {}
+        default: {}
+    }
+}
+
+p test_6(int v) {
+    switch v {
+        case MISSING: {}
+        default: {}
+    }
+}
+
+// An enum item is a case constant, its type is the type of the switch expression
+type Fruit_7 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_7 enum {
+    LIGHT,
+    DARK
+}
+
+p test_7(int v) {
+    switch v {
+        case Fruit_7::PEAR: {}
+        default: {}
+    }
+}
+
+// The type of the switch expression: the integer-like types are valid, `double` and `string` are not. The branches are not visited after that error
+p test_8(double v) {
+    switch v {
+        case 1: {}
+        default: {}
+    }
+}
+
+f<int> main() {}

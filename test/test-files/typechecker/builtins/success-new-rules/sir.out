@@ -1,0 +1,139 @@
+module source.spice
+
+fn p test_1() {
+  let %a: heap int* = NewCall(_, []) : heap int*
+  let %b: heap int* = NewCall(_, [int(5)]) : heap int*
+  exit { free %b; free %a; end %a; end %b }
+}
+
+fn p S_2.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p test_2() {
+  let %s: heap S_2* = NewCall(_, [int(1)]) @{ctorFn=S_2.ctor(int)} : heap S_2*
+  exit { free %s; end %s }
+}
+
+fn p test_3(%t: T_3) {
+  let %a: heap T_3* = NewCall(_, []) : heap T_3*
+  let %b: heap T_3* = NewCall(_, [%t]) : heap T_3*
+  exit { free %b; free %a; end %a; end %b }
+}
+
+fn p test_4() {
+  let %t: heap T_4* = NewCall(_, [int(5)]) : heap T_4*
+  exit { free %t; end %t }
+}
+
+fn p C_5.ctor(%other: const C_5&) {
+  ZeroInit(%this.#0)
+}
+
+fn p H_5.ctor(%c: C_5) {
+  ZeroInit(%this.#0)
+}
+
+fn p H_5.ctor(%flag: bool, %c: const C_5&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_5(%a: C_5) {
+  let %h: heap H_5* = NewCall(_, [copy %a via C_5.ctor(const C_5&)]) @{ctorFn=H_5.ctor(C_5)} : heap H_5*
+  exit { free %h; end %h }
+}
+
+fn p C_6.ctor(%other: const C_6&) {
+  ZeroInit(%this.#0)
+}
+
+fn p H_6.ctor(%c: C_6) {
+  ZeroInit(%this.#0)
+}
+
+fn p H_6.ctor(%flag: bool, %c: const C_6&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_6() {
+  let %h: heap H_6* = NewCall(_, [copy StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_6} : C_6 via C_6.ctor(const C_6&)]) @{ctorFn=H_6.ctor(C_6)} : heap H_6*
+  exit { free %h; end %h }
+}
+
+fn p C_7.ctor(%other: const C_7&) {
+  ZeroInit(%this.#0)
+}
+
+fn p H_7.ctor(%c: C_7) {
+  ZeroInit(%this.#0)
+}
+
+fn p H_7.ctor(%flag: bool, %c: const C_7&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_7(%a: C_7) {
+  let %h: heap H_7* = NewCall(_, [true, ref %a]) @{ctorFn=H_7.ctor(bool,const C_7&)} : heap H_7*
+  exit { free %h; end %h }
+}
+
+fn p S_8.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p test_8(%storage: byte*) {
+  let %s: heap S_8* = NewCall(_, [int(1)]) @{ctorFn=S_8.ctor(int)} : heap S_8*
+  let %a: S_8* = NewCall(%s, [int(2)]) @{ctorFn=S_8.ctor(int)} : S_8*
+  let %b: S_8* = NewCall(%storage, [int(3)]) @{ctorFn=S_8.ctor(int)} : S_8*
+  exit { free %s; end %s; end %a; end %b }
+}
+
+fn p test_9(%target: int*) {
+  NewCall(%target, [int(3)]) : int*
+}
+
+fn p test_10(%target: int*) {
+  NewCall(%target, []) : int*
+  NewCall(%target, [int(3)]) : int*
+}
+
+fn p G_11<int>.ctor<int>(%v: const int&) {
+  ZeroInit(%this.#0)
+  %this.#0 = %v
+}
+
+fn p test_11() {
+  let %g: heap G_11<int>* = NewCall(_, [ref int(5)]) @{ctorFn=G_11<int>.ctor<int>(const int&)} : heap G_11<int>*
+  exit { free %g; end %g }
+}
+
+fn p test_12() {
+  let %g: heap G_12<int>* = NewCall(_, []) : heap G_12<int>*
+  exit { free %g; end %g }
+}
+
+fn p Foo_13.ctor(%other: const Foo_13&) {
+  ZeroInit(%this.#0)
+}
+
+fn p Box_13<Foo_13>.ctor<Foo_13>() {
+}
+
+fn p H_13.ctor(%b: Box_13<Foo_13>) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_13() {
+  let %box: Box_13<Foo_13> = default Box_13<Foo_13>.ctor<Foo_13>()
+  let %h: heap H_13* = NewCall(_, [copy %box via Box_13<Foo_13>.ctor<Foo_13>(const Box_13<Foo_13>&)]) @{ctorFn=H_13.ctor(Box_13<Foo_13>)} : heap H_13*
+  exit { free %h; end %box; end %h }
+}
+
+fn main() {
+}
+
+fn p Box_13<Foo_13>.ctor<Foo_13>(%other: const Box_13<Foo_13>&) {
+  %this.#0.Foo_13.ctor(const Foo_13&)(ref %other.#0)
+}

@@ -1,0 +1,50 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:3:19:
+Builtin function argument type mismatch: Expected no or 1 argument for __new on primitive type, got 2
+
+3  heap int* a = __new<int>(123, 321);
+                 ^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:7:20:
+Builtin function argument type mismatch: Argument type 'int' does not match template type 'long'
+
+7  heap long* a = __new<long>(1);
+                  ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:20:5:
+No matching ctor found: No matching constructor found for type 'S_3'
+
+20  __new<S_3>();
+    ^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:32:5:
+No matching ctor found: No matching constructor found for type 'S_4'
+
+32  __new<S_4>(true);
+    ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:37:5:
+Builtin function argument type mismatch: Expected 1 or 2 arguments for __placement_new, got 3
+
+37  __placement_new<int>(target, 123, 321);
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:50:26:
+Builtin function argument type mismatch: __placement_new expects a 'byte*' or 'T*' as its first argument
+
+50  __placement_new<S_6>(&i);
+                         ^^
+
+[Error|Semantic] ./source.spice:62:5:
+No matching ctor found: No matching constructor found for type 'S_7'
+
+62  __placement_new<S_7>(s);
+    ^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:66:5:
+Builtin function argument type mismatch: Argument type 'bool' does not match template type 'int'
+
+66  __placement_new<int>(target, true);
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,62 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:19:16:
+Expected a struct type: The offsetof builtin expects a struct as its first argument
+
+19  __offsetof(123, s.a);
+               ^^^
+
+[Error|Semantic] ./source.spice:40:19:
+Member access is only allowed on structs and Strings: The offsetof builtin expects a struct member access as its second argument
+
+40  __offsetof(s, s);
+                  ^
+
+[Error|Semantic] ./source.spice:60:19:
+Member access is only allowed on structs and Strings: The offsetof builtin expects a struct member access as its second argument
+
+60  __offsetof(s, numbers[0]);
+                  ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:81:19:
+Member access is only allowed on structs and Strings: The offsetof builtin only supports plain member accesses
+
+81  __offsetof(o, o.inners[0].a);
+                  ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:101:19:
+Member access is only allowed on structs and Strings: The member access must be rooted in the struct passed as first argument
+
+101  __offsetof(s, other.b);
+                   ^^^^^^^
+
+[Error|Semantic] ./source.spice:106:5:
+Builtin function argument count mismatch: This builtin expects 2 argument(s), but got 0
+
+106  __offsetof();
+     ^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:126:5:
+Builtin function argument count mismatch: This builtin expects 2 argument(s), but got 1
+
+126  __offsetof(s);
+     ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:130:16:
+Expected a struct type: The offsetof builtin expects a struct as its first argument
+
+130  __offsetof(1, 2);
+                ^
+
+[Error|Semantic] ./source.spice:151:19:
+Member access is only allowed on structs and Strings: The member access must be rooted in the struct passed as first argument
+
+151  __offsetof(s, other.b);
+                   ^^^^^^^
+
+[Error|Semantic] ./source.spice:181:19:
+Member access is only allowed on structs and Strings: The member access must be rooted in the struct passed as first argument
+
+181  __offsetof(s, u.x);
+                   ^^^

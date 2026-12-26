@@ -1,0 +1,33 @@
+module source.spice
+
+fn p test_1(%s: S_1, %ptr: S_1*, %ref: S_1&) {
+  let %a: long = long(0)
+  let %b: long = long(8)
+  let %c: long = long(16)
+  let %d: long = long(32)
+  let %e: long = long(24)
+  let %viaPtr: long = long(32)
+  let %viaRef: long = long(8)
+  exit { end %a; end %b; end %c; end %d; end %e; end %viaPtr; end %viaRef }
+}
+
+fn p test_2(%s: S_2, %other: S_2) {
+  let %a: long = long(8)
+  exit { end %a }
+}
+
+fn p test_3(%s: S_3) {
+  let %a: long = long(8)
+  exit { end %a }
+}
+
+fn p test_4(%w: W_4) {
+}
+
+fn p test_5(%w: W_5) {
+  let %a: long = long(0)
+  exit { end %a }
+}
+
+fn main() {
+}

@@ -1,0 +1,29 @@
+// A function or procedure with one instance is a value of the function type of its signature
+f<int> twice_1(int value) {
+    return value * 2;
+}
+
+p show_1(int value) {}
+
+p test_1() {
+    f<int>(int) fct = twice_1;
+    p(int) proc = show_1;
+}
+
+// The function counts as used
+p show_2() {}
+
+p test_2() {
+    p() fct = show_2;
+}
+
+// The name registry names one definition of an overloaded function, the last one: a reference to the name has its type
+p take_3(int a) {}
+
+p take_3(long a) {}
+
+p test_3() {
+    p(long) fct = take_3;
+}
+
+f<int> main() {}

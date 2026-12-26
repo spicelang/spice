@@ -1,0 +1,109 @@
+module source.spice
+
+fn f<long> test_1(%s: S_1, %ptr: S_1*, %r: S_1&) {
+  return ((%s.#1 +[IADD] %ptr.#1) +[IADD] %r.#1)
+}
+
+fn f<int> test_2(%o: Outer_2) {
+  return %o.#1.#1
+}
+
+fn f<int> test_3(%c: C_3) {
+  return (%c.#1.#0 +[IADD] %c.#0)
+}
+
+fn f<int> test_4(%t: Top_4) {
+  return %t.#0.#1.#0
+}
+
+fn f<long> test_5(%o: Outer_5, %i: Inner_5) {
+  return (%o.#0.#2 +[IADD] %i.#1)
+}
+
+fn p Counter_6.increment() {
+}
+
+fn f<int> test_6(%c: Counter_6) {
+  return %c.#1
+}
+
+fn p test_7(%holder: const Holder_7&) {
+  *%holder.#0 = int(3)
+}
+
+fn f<int> test_8(%box: const IntBox_8&) {
+  return %box.#0
+}
+
+fn f<int> test_9(%box: Box_9<int>&) {
+  return %box.#0
+}
+
+fn f<int> test_10(%box: Box_10<int>&) {
+  UnionFieldAccess(%box) @{fieldIndex=#0} : int = int(5)
+  return int(0)
+}
+
+fn f<int> test_11(%d: Derived_11) {
+  return %d.#0.#0
+}
+
+fn f<int> test_12(%o: const Outer_12&) {
+  let %copy: Inner_12 = %o.#0
+  return int(0) exit { end %copy }
+  exit { end %copy }
+}
+
+fn f<double> test_13(%u: U_13&) {
+  UnionFieldAccess(%u) @{fieldIndex=#0} : int = int(1)
+  UnionFieldAccess(%u) @{fieldIndex=#1, tagCheck} : double = (UnionFieldAccess(%u) @{fieldIndex=#1, tagCheck} : double +=[FADD, rhsFirst] 2)
+  UnionFieldAccess(%u) @{fieldIndex=#0, tagCheck} : int++[INC]
+  return UnionFieldAccess(%u) @{fieldIndex=#1, tagCheck} : double
+}
+
+fn f<long> test_14(%s: S_14) {
+  return %s.#1
+}
+
+fn f<int> test_15(%c: C_15) {
+  return %c.#1.#0
+}
+
+fn f<double> test_16(%u: U_16&) {
+  return UnionFieldAccess(%u) @{fieldIndex=#1, tagCheck} : double
+}
+
+fn main() {
+}
+
+fn p Inner_5.ctor() {
+  VtableStore(%this, _) @{structInstance=Inner_5}
+  ZeroInit(%this.#1)
+  ZeroInit(%this.#2)
+}
+
+fn p Inner_5.ctor(%other: const Inner_5&) {
+  VtableStore(%this, %other) @{structInstance=Inner_5}
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+  %this.#2 = %other.#2 @{kind=MEMCPY}
+}
+
+fn p Outer_5.ctor() {
+  %this.#0.Inner_5.ctor()
+  ZeroInit(%this.#1)
+}
+
+fn p Outer_5.ctor(%other: const Outer_5&) {
+  %this.#0.Inner_5.ctor(const Inner_5&)(ref %other.#0)
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}
+
+fn p Counter_6.ctor() {
+  VtableStore(%this.#0, _) @{structInstance=Counter_6}
+  ZeroInit(%this.#1)
+}
+
+fn p Counter_6.ctor(%other: const Counter_6&) {
+  %this.#0 = %other.#0 @{kind=MEMCPY}
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}

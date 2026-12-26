@@ -1,0 +1,14 @@
+// Assignment of another struct is an error
+type A struct {
+    int x
+}
+
+type B struct {
+    int x
+}
+
+p test(A a, B b) {
+    a = b;
+}
+
+f<int> main() {}

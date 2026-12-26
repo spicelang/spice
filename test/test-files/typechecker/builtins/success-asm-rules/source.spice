@@ -1,0 +1,77 @@
+// TEST: --target=x86_64-unknown-linux-gnu
+
+// Asm with operands is an inline asm node
+f<int> test_1(int a, int b) {
+    unsafe {
+        return asm<int>("addl $2, $0", "=r,0,r", a, b);
+    }
+}
+
+p test_2() {
+    unsafe {
+        asm("mfence", "~{memory}");
+    }
+}
+
+p test_3(int* target, long value) {
+    unsafe {
+        asm("movq $1, $0", "=*m,r", target, value);
+    }
+}
+
+p test_4(char c, bool b, byte* ptr) {
+    unsafe {
+        asm("nop", "r,r,r", c, b, ptr);
+    }
+}
+
+// A const global with a literal value is read like a string literal, also in parentheses
+const string TEMPLATE_5 = "nop";
+const string CONSTRAINTS_5 = "";
+
+p test_5() {
+    unsafe {
+        asm(TEMPLATE_5, CONSTRAINTS_5);
+    }
+}
+
+const string TEMPLATE_6 = "nop";
+
+p test_6() {
+    unsafe {
+        asm((TEMPLATE_6), "");
+    }
+}
+
+// A const output is read through a pointer to const, but an input through a pointer to const is fine
+p test_7(const int* source) {
+    unsafe {
+        asm("nop", "*m", source);
+    }
+}
+
+// The type of a tied input is compared without its const, and an enum or a bool is a valid operand and result
+f<int> test_8(const int a) {
+    unsafe {
+        return asm<int>("nop", "=r,0", a);
+    }
+}
+
+type Color_9 enum {
+    RED,
+    GREEN
+}
+
+f<Color_9> test_9(Color_9 c, bool b) {
+    unsafe {
+        return asm<Color_9>("nop", "=r,0,r", c, b);
+    }
+}
+
+f<bool> test_10(bool b) {
+    unsafe {
+        return asm<bool>("nop", "=r,0", b);
+    }
+}
+
+f<int> main() {}

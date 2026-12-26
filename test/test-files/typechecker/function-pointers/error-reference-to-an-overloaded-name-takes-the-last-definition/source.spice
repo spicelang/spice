@@ -1,0 +1,10 @@
+// The name registry names one definition of an overloaded function, the last one: a reference to the name has its type
+p take(int a) {}
+
+p take(long a) {}
+
+p test() {
+    p(int) fct = take;
+}
+
+f<int> main() {}

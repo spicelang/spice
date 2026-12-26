@@ -1,0 +1,56 @@
+// A method that the interface does not have is not found, with the interface as type of `this`
+type Shape_1 interface {
+    f<int> area();
+}
+
+p test_1(Shape_1* shape) {
+    shape.volume();
+}
+
+// The arguments have to fit the signature
+type Shape_2 interface {
+    p scale(int factor);
+}
+
+p test_2(Shape_2* shape) {
+    shape.scale("two");
+}
+
+// A method that returns the interface by value cannot be called through it: the struct that implements it may return the struct instead
+type Shape_3 interface {
+    f<Shape_3> copy();
+}
+
+p test_3(Shape_3* shape) {
+    shape.copy();
+}
+
+// The same through a reference to the interface
+type Shape_4 interface {
+    f<Shape_4> copy();
+}
+
+p test_4(Shape_4& shape) {
+    shape.copy();
+}
+
+// The interface of the result is the one of the manifestation: the template types of the interface are in the message
+type T_5 dyn;
+
+type IBox_5<T_5> interface {
+    f<T_5> get<T_5>();
+}
+
+type IWrap_5<T_5> interface {
+    f<IBox_5<T_5>> inner<T_5>();
+}
+
+f<int> read_5(IBox_5<int>* box) {
+    return box.get();
+}
+
+p test_5(IWrap_5<int>* wrap) {
+    wrap.inner();
+}
+
+f<int> main() {}

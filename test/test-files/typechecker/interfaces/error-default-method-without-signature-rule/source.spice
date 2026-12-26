@@ -1,0 +1,8 @@
+// A default method has to implement a signature of its interface, with the same parameter types: this is a hard error
+type IGreeter interface {
+    p greet(double times);
+}
+
+p IGreeter.greet(int times) {}
+
+f<int> main() {}

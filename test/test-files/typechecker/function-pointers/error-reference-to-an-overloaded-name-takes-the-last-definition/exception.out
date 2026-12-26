@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:7:5:
+Wrong data type for operator: Cannot apply '=' operator on types p(int) and p(long)
+
+7  p(int) fct = take;
+   ^^^^^^^^^^^^^^^^^

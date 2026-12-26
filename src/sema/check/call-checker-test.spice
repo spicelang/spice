@@ -1065,7 +1065,7 @@ f<bool> testFieldWithoutThis() {
 }
 
 // A constructor runs the constructors of its struct fields first. The initialization of a field belongs to 5c.3. The delegation to another constructor is
-// checked like the call of a method (see ctor-call-test)
+// checked like the call of a method
 #[test]
 f<bool> testConstructorBodies() {
     CallRun plain = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n");

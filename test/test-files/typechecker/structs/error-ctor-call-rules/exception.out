@@ -1,0 +1,92 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:15:13:
+Referenced undefined function: Function/procedure 'S_1.ctor(bool)' could not be found
+
+15  S_1 a = S_1(true);
+            ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:25:13:
+Referenced undefined function: Function/procedure 'T_2.ctor()' could not be found
+
+25  dyn t = T_2();
+            ^^^^^
+
+[Error|Semantic] ./source.spice:43:13:
+Unknown datatype: Could not find struct candidate for struct 'S_3<int>'. Do the template types match?
+
+43  dyn s = S_3<int>();
+            ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:53:13:
+Referenced undefined function: Function/procedure 'G_4<int>.ctor(int,int)' could not be found
+
+53  dyn g = G_4<int>(1, 2);
+            ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:63:13:
+Referenced undefined function: Function/procedure 'G_5<int>.ctor()' could not be found
+
+63  dyn g = G_5<int>();
+            ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:82:17:
+Alias with template list: The aliased type 'S_6' does not take template types
+
+82  dyn a = A_6<int>();
+                ^^^
+
+[Error|Semantic] ./source.spice:100:5:
+Invalid ctor delegation: A ctor can only call another ctor of the same struct as its first statement
+
+100  this.ctor(value);
+     ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:117:9:
+Invalid ctor delegation: A ctor can only call another ctor of the same struct as its first statement
+
+117  this.ctor(value);
+     ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:134:5:
+Invalid ctor delegation: The args of a delegating ctor call must not access 'this'
+
+134  this.ctor(this.value);
+     ^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:145:5:
+Referenced undefined function: Function/procedure 'T_10.ctor()' could not be found
+
+145  t.ctor();
+     ^^^^^^^^
+
+[Error|Semantic] ./source.spice:163:5:
+No matching ctor found: Struct 'Holder_11' is not trivially constructible and has no no-args constructor.
+
+163  Holder_11 h;
+     ^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:178:5:
+No matching ctor found: Struct 'Holder_12' is not trivially constructible and has no no-args constructor.
+
+178  Holder_12 h;
+     ^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:197:5:
+No matching ctor found: Struct 'Holder_13' is not trivially constructible and has no no-args constructor.
+
+197  Holder_13 h;
+     ^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:209:5:
+No matching ctor found: Struct 'V_14' is not trivially constructible and has no no-args constructor.
+
+209  V_14 v;
+     ^^^^^^
+
+[Error|Semantic] ./source.spice:210:12:
+Used before declared: Symbol 'v' was used before declared.
+
+210  return v.x;
+            ^

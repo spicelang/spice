@@ -1,0 +1,32 @@
+// The method of a pointer to an interface is the signature of the interface, and the call is complete
+type Shape_1 interface {
+    f<int> area();
+    p scale(int factor);
+}
+
+f<int> test_1(Shape_1* shape) {
+    shape.scale(2);
+    return shape.area();
+}
+
+// The same through a reference to an interface
+type Shape_2 interface {
+    f<int> area();
+}
+
+f<int> test_2(Shape_2& shape) {
+    return shape.area();
+}
+
+// A pointer or reference to an interface as result is fine
+type Shape_3 interface {
+    f<Shape_3*> next();
+    f<Shape_3&> first();
+}
+
+p test_3(Shape_3* shape) {
+    Shape_3* following = shape.next();
+    Shape_3& head = shape.first();
+}
+
+f<int> main() {}

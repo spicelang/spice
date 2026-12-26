@@ -1,0 +1,69 @@
+// A `long` is no `int`: the types have to be the same
+p test_1() {
+    heap int* a = __new<int>(123, 321);
+}
+
+p test_2() {
+    heap long* a = __new<long>(1);
+}
+
+// Arguments that no constructor takes, for a struct that is not trivially constructible, are not found either
+type S_3 struct {
+    int value
+}
+
+p S_3.ctor(int value) {
+    this.value = value;
+}
+
+p test_3() {
+    __new<S_3>();
+}
+
+type S_4 struct {
+    int value
+}
+
+p S_4.ctor(int value) {
+    this.value = value;
+}
+
+p test_4() {
+    __new<S_4>(true);
+}
+
+// Placement new errors
+p test_5(int* target) {
+    __placement_new<int>(target, 123, 321);
+}
+
+type S_6 struct {
+    int value
+}
+
+p S_6.ctor(int value) {
+    this.value = value;
+}
+
+p test_6() {
+    int i;
+    __placement_new<S_6>(&i);
+}
+
+type S_7 struct {
+    int value
+}
+
+p S_7.ctor(int value) {
+    this.value = value;
+}
+
+p test_7(S_7* s) {
+    __placement_new<S_7>(s);
+}
+
+p test_8(int* target) {
+    __placement_new<int>(target, true);
+}
+
+f<int> main() {}

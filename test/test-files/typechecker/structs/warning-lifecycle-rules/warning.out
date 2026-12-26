@@ -1,0 +1,8 @@
+[Warning] ./source.spice:22:5: Identity cast: You cast from a type to itself. Thus, this can be simplified.
+[Warning] ./source.spice:9:1: Unused method: The method 'p D.dtor()' is unused
+[Warning] ./source.spice:4:5: Unused field: The field 'x' is unused
+[Warning] ./source.spice:14:5: Unused field: The field 'alive' is unused
+[Warning] ./source.spice:17:1: Unused method: The method 'p S.ctor()' is unused
+[Warning] ./source.spice:19:1: Unused method: The method 'p S.dtor()' is unused
+[Warning] ./source.spice:21:1: Unused method: The method 'p S.set(const D&)' is unused
+[Warning] ./source.spice:7:10: Unused variable: The variable 'other' is unused

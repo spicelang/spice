@@ -1,0 +1,14 @@
+module source.spice
+
+fn f<int> twice(%value: int) {
+  return (%value *[IMUL] int(2))
+}
+
+fn p test() {
+  let %fct: f<int>(int) = @twice
+  FnPtrCall(%fct, [int(1)]) : int
+  exit { end %fct }
+}
+
+fn main() {
+}

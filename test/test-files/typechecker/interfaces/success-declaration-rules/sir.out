@@ -1,0 +1,21 @@
+module source.spice
+
+fn f<int> IGreeter_1.greet(%times: int) {
+  return %times
+}
+
+fn p IGreeter_3.greet(%times: int) {
+}
+
+fn f<int> IGetter_4.get() {
+  return int(1)
+}
+
+fn p IGreeter_5.greet(%name: string, %_times: int) {
+}
+
+fn p IGreeter_6.greet(%anything: int) {
+}
+
+fn main() {
+}

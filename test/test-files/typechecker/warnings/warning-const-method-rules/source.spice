@@ -1,0 +1,262 @@
+// An assignment, a compound assignment and `++` of a field of `this` are each a warning at the statement
+type Inner_1 struct {
+    int n
+}
+
+p Inner_1.bump() { this.n++; }
+
+const f<int> Inner_1.get() { return this.n; }
+
+type Box_1 struct {
+    int value
+    Inner_1 inner
+    Inner_1* ptr
+}
+
+p Box_1.bump() { this.value++; }
+
+const f<int> Box_1.read() { return this.value; }
+
+const p Box_1.bad() {
+    this.value = 3;
+    this.value += 1;
+    this.value++;
+    --this.value;
+}
+
+// A field of a field that is held by value is a part of the object too, the pointer of a field is only a part itself: the value that it points to is not
+type Inner_2 struct {
+    int n
+}
+
+p Inner_2.bump() { this.n++; }
+
+const f<int> Inner_2.get() { return this.n; }
+
+type Box_2 struct {
+    int value
+    Inner_2 inner
+    Inner_2* ptr
+}
+
+p Box_2.bump() { this.value++; }
+
+const f<int> Box_2.read() { return this.value; }
+
+const p Box_2.bad() {
+    this.inner.n = 4;
+}
+
+type Inner_3 struct {
+    int n
+}
+
+p Inner_3.bump() { this.n++; }
+
+const f<int> Inner_3.get() { return this.n; }
+
+type Box_3 struct {
+    int value
+    Inner_3 inner
+    Inner_3* ptr
+}
+
+p Box_3.bump() { this.value++; }
+
+const f<int> Box_3.read() { return this.value; }
+
+const p Box_3.bad(Inner_3* other) {
+    this.ptr = other;
+}
+
+// A non-const method on `this` of a const method, and on its fields, warns. A const method is fine
+type Inner_4 struct {
+    int n
+}
+
+p Inner_4.bump() { this.n++; }
+
+const f<int> Inner_4.get() { return this.n; }
+
+type Box_4 struct {
+    int value
+    Inner_4 inner
+    Inner_4* ptr
+}
+
+p Box_4.bump() { this.value++; }
+
+const f<int> Box_4.read() { return this.value; }
+
+const p Box_4.bad() {
+    this.bump();
+    this.inner.bump();
+    int total = this.read() + this.inner.get();
+    this.ptr.bump();
+}
+
+// A const struct, a const reference and a const pointer: a method without `const` warns, one with it does not
+type Inner_5 struct {
+    int n
+}
+
+p Inner_5.bump() { this.n++; }
+
+const f<int> Inner_5.get() { return this.n; }
+
+type Box_5 struct {
+    int value
+    Inner_5 inner
+    Inner_5* ptr
+}
+
+p Box_5.bump() { this.value++; }
+
+const f<int> Box_5.read() { return this.value; }
+
+p test_5(const Box_5& ref, const Box_5* ptr) {
+    const Box_5 value;
+    value.bump();
+    ref.bump();
+    ptr.bump();
+    int total = value.read() + ref.read() + ptr.read();
+}
+
+// The field of a const struct is const, unless it is a pointer.
+type Inner_6 struct {
+    int n
+}
+
+p Inner_6.bump() { this.n++; }
+
+const f<int> Inner_6.get() { return this.n; }
+
+type Box_6 struct {
+    int value
+    Inner_6 inner
+    Inner_6* ptr
+}
+
+p Box_6.bump() { this.value++; }
+
+const f<int> Box_6.read() { return this.value; }
+
+p test_6(const Box_6& ref) {
+    ref.inner.bump();
+    int total = ref.inner.get();
+    ref.ptr.bump();
+}
+
+// The qualifier does not change which method a call finds: the const receiver still finds the method without `const`, and the result of the call is typed
+type Inner_7 struct {
+    int n
+}
+
+p Inner_7.bump() { this.n++; }
+
+const f<int> Inner_7.get() { return this.n; }
+
+type Box_7 struct {
+    int value
+    Inner_7 inner
+    Inner_7* ptr
+}
+
+p Box_7.bump() { this.value++; }
+
+const f<int> Box_7.read() { return this.value; }
+
+f<int> Box_7.size() { return this.value; }
+
+f<int> test_7(const Box_7& ref) {
+    return ref.size();
+}
+
+// An inline array, a union field and the dereference of `this` are parts of the object, a ternary of two parts is a reference to one of them
+type A_8 struct {
+    int[2] items
+    int* data
+}
+
+const p A_8.bad() {
+    this.items[0] = 1;
+    this.items[1]++;
+}
+
+type Inner_9 struct {
+    int n
+}
+
+p Inner_9.bump() { this.n++; }
+
+const f<int> Inner_9.get() { return this.n; }
+
+type Box_9 struct {
+    int value
+    Inner_9 inner
+    Inner_9* ptr
+}
+
+p Box_9.bump() { this.value++; }
+
+const f<int> Box_9.read() { return this.value; }
+
+const p Box_9.bad() {
+    (*this).value++;
+    (*this).bump();
+}
+
+type T_10 struct {
+    int a
+    int b
+}
+
+const p T_10.bad(bool flag) {
+    (flag ? this.a : this.b)++;
+}
+
+// A write through a reference field changes the referent, not the object
+type R_11 struct {
+    int& ref
+    int own
+}
+
+p R_11.ctor(int& ref) {
+    this.ref = ref;
+}
+
+const p R_11.test() {
+    this.ref = 5;
+    this.own = 6;
+}
+
+// The const of a composed field is the one of the fields behind it: the field is found through the composed field, which the path of the lookup flattens
+type Inner_12 struct {
+    int n
+}
+
+p Inner_12.bump() { this.n++; }
+
+const f<int> Inner_12.get() { return this.n; }
+
+type Box_12 struct {
+    int value
+    Inner_12 inner
+    Inner_12* ptr
+}
+
+p Box_12.bump() { this.value++; }
+
+const f<int> Box_12.read() { return this.value; }
+
+type Outer_12 struct {
+    int pad
+    compose const Box_12 box
+}
+
+p test_12(Outer_12& outer) {
+    outer.inner.bump();
+    outer.box.bump();
+}
+
+f<int> main() {}

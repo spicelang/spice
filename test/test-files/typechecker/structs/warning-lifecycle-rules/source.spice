@@ -1,0 +1,25 @@
+// An assignment to a field with a manual lifetime never destructs the old value, also through a cast that keeps the place (issue #1812). The same assignment to a
+// plain field does
+type D struct {
+    int x
+}
+
+p D.ctor(const D& other) {}
+
+p D.dtor() {}
+
+type S struct {
+    #[core.compiler.manualLifetime]
+    D d
+    bool alive
+}
+
+p S.ctor() {}
+
+p S.dtor() {}
+
+p S.set(const D& v) {
+    cast<D>(this.d) = v;
+}
+
+f<int> main() {}

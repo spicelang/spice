@@ -1,0 +1,4 @@
+[Warning] ./source.spice:21:1: Unused function: 'f<int> neverReferenced(int)' is unused
+[Warning] ./source.spice:4:5: Unused field: The field 'unused' is unused
+[Warning] ./source.spice:9:5: Unused field: The field 'base' is unused
+[Warning] ./source.spice:13:5: Unused field: The field 'unused' is unused

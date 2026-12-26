@@ -1,0 +1,12 @@
+// The default methods of a generic interface implement a signature with the generic types, which is checked without a struct that inherits them
+type T dyn;
+
+type IGetter<T> interface {
+    f<T> get<T>();
+}
+
+f<int> IGetter.get() {
+    return 1;
+}
+
+f<int> main() {}

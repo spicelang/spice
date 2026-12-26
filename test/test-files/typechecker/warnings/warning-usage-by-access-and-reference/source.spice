@@ -1,0 +1,30 @@
+// A field that is read through a composed struct or a union counts as used, the composed field itself does not. A function that is
+// only referenced counts as used too
+type Base struct {
+    int unused
+    int used
+}
+
+type Composed struct {
+    compose Base base
+}
+
+type Number union {
+    int unused
+    long used
+}
+
+f<int> referenced(int value) {
+    return value;
+}
+
+f<int> neverReferenced(int value) {
+    return value;
+}
+
+f<int> main() {
+    Composed composed;
+    Number number;
+    f<int>(int) fct = referenced;
+    printf("%d %d %d", composed.used, number.used, fct(1));
+}

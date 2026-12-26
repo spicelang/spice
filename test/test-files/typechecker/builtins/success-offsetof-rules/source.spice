@@ -1,0 +1,97 @@
+// The offsets of the fields, of a field of a nested struct (the offsets on the way are added up) and through a pointer and a reference
+type Inner_1 struct {
+    int a
+    long b
+}
+
+type S_1 struct {
+    int a
+    long b
+    Inner_1 c
+    short d
+}
+
+type O_1 struct {
+    Inner_1[2] inners
+}
+
+p test_1(S_1 s, S_1* ptr, S_1& ref) {
+    long a = __offsetof(s, s.a);
+    long b = __offsetof(s, s.b);
+    long c = __offsetof(s, s.c);
+    long d = __offsetof(s, s.d);
+    long e = __offsetof(s, s.c.b);
+    long viaPtr = __offsetof(ptr, ptr.d);
+    long viaRef = __offsetof(ref, ref.b);
+}
+
+// Offset of accepts another variable of the same struct
+type Inner_2 struct {
+    int a
+    long b
+}
+
+type S_2 struct {
+    int a
+    long b
+    Inner_2 c
+    short d
+}
+
+type O_2 struct {
+    Inner_2[2] inners
+}
+
+p test_2(S_2 s, S_2 other) {
+    long a = __offsetof(s, other.b);
+}
+
+// Without the layout of the target (phase 6) the call is left to the code generation, after its diagnostics
+type Inner_3 struct {
+    int a
+    long b
+}
+
+type S_3 struct {
+    int a
+    long b
+    Inner_3 c
+    short d
+}
+
+type O_3 struct {
+    Inner_3[2] inners
+}
+
+p test_3(S_3 s) {
+    long a = __offsetof(s, s.b);
+}
+
+// A union on the way, with the right root, is left to a later package
+type U_4 union {
+    int x
+    long y
+}
+
+type W_4 struct {
+    U_4 u
+}
+
+p test_4(W_4 w) {
+    __offsetof(w, w.u.x);
+}
+
+type U_5 union {
+    int x
+    long y
+}
+
+type W_5 struct {
+    U_5 u
+}
+
+p test_5(W_5 w) {
+    long a = __offsetof(w, w.u);
+}
+
+f<int> main() {}

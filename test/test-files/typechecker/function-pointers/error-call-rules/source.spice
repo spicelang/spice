@@ -1,0 +1,120 @@
+// The number of the arguments has to match
+f<int> twice_1(int value) {
+    return value * 2;
+}
+
+p test_1() {
+    f<int>(int) fct = twice_1;
+    int a = fct(1, 2);
+}
+
+// The first argument that does not match is the error, at the argument
+f<int> twice_2(int value) {
+    return value * 2;
+}
+
+p test_2() {
+    f<int>(int) fct = twice_2;
+    int a = fct(true);
+}
+
+// An lvalue does not bind to an rvalue reference parameter
+p consume_3(int&& value) {}
+
+p test_3() {
+    p(int&&) fct = consume_3;
+    int a = 1;
+    fct(a);
+}
+
+// A temporary only binds to a const or rvalue reference parameter (#2107)
+p change_4(int& value) {}
+
+p test_4() {
+    p(int&) fct = change_4;
+    fct(1);
+}
+
+f<int> change_5(int& value) {
+    return value;
+}
+
+p test_5() {
+    f<int>(int&) fct = change_5;
+    int a = fct(1);
+}
+
+// A moved value does not bind to a non-const lvalue reference parameter
+p change_6(int& value) {}
+
+p test_6() {
+    p(int&) fct = change_6;
+    int a = 1;
+    fct(move(a));
+}
+
+// The value of an expression is called, if it is a function or procedure
+f<int> twice_7(int value) {
+    return value * 2;
+}
+
+f<f<int>(int)> getTwice_7() {
+    return twice_7;
+}
+
+p test_7() {
+    int a = getTwice_7()(true);
+}
+
+// Value of an expression has to be callable
+f<int> getNumber_8() {
+    return 1;
+}
+
+p test_8() {
+    int a = getNumber_8()(2);
+}
+
+// The arguments of a field call are checked like the ones of any pointer call
+f<int> identity_9(int x) {
+    return x;
+}
+
+type Holder_9 struct {
+    f<int>(int) callback
+}
+
+p test_9() {
+    Holder_9 holder;
+    int a = holder.callback(true);
+}
+
+// A field with a function pointer is called without template types
+f<int> identity_10(int x) {
+    return x;
+}
+
+type Holder_10 struct {
+    f<int>(int) callback
+}
+
+p test_10() {
+    Holder_10 holder;
+    int a = holder.callback<int>(1);
+}
+
+// A method of the name wins against the field, a name that is neither is not found
+f<int> identity_11(int x) {
+    return x;
+}
+
+type Holder_11 struct {
+    f<int>(int) callback
+}
+
+p test_11() {
+    Holder_11 holder;
+    holder.other(1);
+}
+
+f<int> main() {}

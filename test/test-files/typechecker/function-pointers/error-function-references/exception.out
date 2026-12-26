@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:5:21:
+Referenced overloaded function: Overloaded functions / functions with optional params cannot be referenced
+
+5  p(double) fct = optionalFct_1;
+                   ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:14:25:
+Referenced overloaded function: Generic functions cannot be referenced
+
+14  p(const T_2&) fct = generic_2;
+                        ^^^^^^^^^

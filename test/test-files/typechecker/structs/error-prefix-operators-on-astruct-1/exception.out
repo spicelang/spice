@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:7:13:
+Wrong data type for operator: Cannot apply '-' operator on type T
+
+7  dyn n = -t;
+           ^^

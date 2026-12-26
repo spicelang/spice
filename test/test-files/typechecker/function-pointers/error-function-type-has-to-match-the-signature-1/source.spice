@@ -1,0 +1,10 @@
+// The function type has to match the signature of the function
+f<int> twice(bool a, string b) {
+    return 0;
+}
+
+p test() {
+    f<int>(bool, double) fct = twice;
+}
+
+f<int> main() {}

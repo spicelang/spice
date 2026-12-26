@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:7:5:
+Wrong data type for operator: Cannot apply '=' operator on types p(bool,string) and f<int>(bool,string)
+
+7  p(bool, string) fct = twice;
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^

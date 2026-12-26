@@ -1,0 +1,26 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:5:
+Member access is only allowed on structs and Strings: Cannot apply member access operator on ICounter_1*
+
+7  this.count++;
+   ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:15:20:
+Parameter name mismatch: The parameter 'person' has to be named 'name' or '_name', like in the signature 'p IGreeter_2.greet(string,int)'
+
+15  p IGreeter_2.greet(string person, int times) {}
+                       ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:22:20:
+Parameter name mismatch: The parameter 'person' has to be named 'name' or '_name', like in the signature 'p IGreeter_3.greet(string,int)'
+
+22  p IGreeter_3.greet(string person, int count) {}
+                       ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:29:20:
+Parameter name mismatch: The parameter '_count' has to be named 'times' or '_times', like in the signature 'p IGreeter_4.greet(int)'
+
+29  p IGreeter_4.greet(int _count) {}
+                       ^^^^^^^^^^

@@ -1,0 +1,174 @@
+// A type that is no struct takes no argument or one value of the type. The result is a heap pointer, the value is stored without a constructor
+p test_1() {
+    heap int* a = __new<int>();
+    heap int* b = __new<int>(5);
+}
+
+// A struct is constructed by the constructor that its arguments select
+type S_2 struct {
+    int value
+}
+
+p S_2.ctor(int value) {
+    this.value = value;
+}
+
+p test_2() {
+    heap S_2* s = __new<S_2>(1);
+}
+
+// A struct that needs no constructor is constructed bit by bit: without arguments by its default value, with one value of its own type by a copy. The
+// constructor of another module is not checked for its visibility
+type T_3 struct {
+    int x
+    int y
+}
+
+p test_3(T_3 t) {
+    heap T_3* a = __new<T_3>();
+    heap T_3* b = __new<T_3>(t);
+}
+
+// New of a trivial struct with any argument
+type T_4 struct {
+    int x
+    int y
+}
+
+p test_4() {
+    heap T_4* t = __new<T_4>(5);
+}
+
+// A parameter that owns its struct gets a copy of the argument, made by the copy constructor, also of a temporary. A reference parameter takes the argument
+// as it is.
+type C_5 struct {
+    int x
+}
+
+p C_5.ctor(const C_5& other) {}
+
+type H_5 struct {
+    int x
+}
+
+p H_5.ctor(C_5 c) {}
+
+p H_5.ctor(bool flag, const C_5& c) {}
+
+p test_5(C_5 a) {
+    heap H_5* h = __new<H_5>(a);
+}
+
+type C_6 struct {
+    int x
+}
+
+p C_6.ctor(const C_6& other) {}
+
+type H_6 struct {
+    int x
+}
+
+p H_6.ctor(C_6 c) {}
+
+p H_6.ctor(bool flag, const C_6& c) {}
+
+p test_6() {
+    heap H_6* h = __new<H_6>(C_6{1});
+}
+
+type C_7 struct {
+    int x
+}
+
+p C_7.ctor(const C_7& other) {}
+
+type H_7 struct {
+    int x
+}
+
+p H_7.ctor(C_7 c) {}
+
+p H_7.ctor(bool flag, const C_7& c) {}
+
+p test_7(C_7 a) {
+    heap H_7* h = __new<H_7>(true, a);
+}
+
+// The pointer of the placement is the first argument. It is a `byte*` or a pointer to the template type, the result is a pointer that is no heap pointer
+type S_8 struct {
+    int value
+}
+
+p S_8.ctor(int value) {
+    this.value = value;
+}
+
+p test_8(byte* storage) {
+    heap S_8* s = __new<S_8>(1);
+    S_8* a = __placement_new<S_8>(s, 2);
+    S_8* b = __placement_new<S_8>(storage, 3);
+}
+
+p test_9(int* target) {
+    __placement_new<int>(target, 3);
+}
+
+p test_10(int* target) {
+    __placement_new<int>(target);
+    __placement_new<int>(target, 3);
+}
+
+// The manifestation of a generic struct has its instance (5d.2) and its implicit members (5d.6), and `__new` matches its constructors like those of any struct. One
+// that is declared is found, and so is the implicit default constructor
+type T_11 dyn;
+
+type G_11<T_11> struct {
+    T_11 value
+}
+
+p G_11.ctor(const T_11& v) {
+    this.value = v;
+}
+
+p test_11() {
+    heap G_11<int>* g = __new<G_11<int>>(5);
+}
+
+type T_12 dyn;
+
+type G_12<T_12> struct {
+    T_12 value
+}
+
+p test_12() {
+    heap G_12<int>* g = __new<G_12<int>>();
+}
+
+// A parameter of the constructor that owns a manifestation takes a copy of it, which the copy constructor of its concrete fields decides (5d.6)
+type T_13 dyn;
+
+type Foo_13 struct {
+    int x
+}
+
+p Foo_13.ctor(const Foo_13& other) {}
+
+type Box_13<T_13> struct {
+    T_13 value
+}
+
+p Box_13.ctor() {}
+
+type H_13 struct {
+    int x
+}
+
+p H_13.ctor(Box_13<Foo_13> b) {}
+
+p test_13() {
+    Box_13<Foo_13> box;
+    heap H_13* h = __new<H_13>(box);
+}
+
+f<int> main() {}

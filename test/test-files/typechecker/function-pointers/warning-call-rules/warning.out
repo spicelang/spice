@@ -1,0 +1,2 @@
+[Warning] ./source.spice:8:5: Unused return value: The return value of the function call is unused
+[Warning] ./source.spice:6:1: Unused procedure: 'p test()' is unused
