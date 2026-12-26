@@ -62,7 +62,7 @@ jobs:
         # Builds the compiler from src/ with the stage0 compiler. It instruments the compiler sources and the test programs
         # below, so the reports reflect the coverage instrumentation (e.g. the debug locations, that the counters are mapped
         # to) of the compiler on this branch, instead of the one of the possibly much older stage0 compiler.
-        run: python build.py --compiler build/stage0/spice
+        run: python build.py --build-type Release --compiler build/stage0/spice
 
       - name: Run Test target (compiler coverage)
         # Builds the compiler with Spice code coverage instrumentation (with the compiler built above) and runs the test

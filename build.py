@@ -16,8 +16,8 @@ parser = argparse.ArgumentParser(description="Build the Spice compiler.")
 parser.add_argument(
     "-b", "--build-type",
     choices=list(BUILD_FLAGS),
-    default="Release",
-    help="Release: optimized with LTO, Debug: unoptimized with debug info (default: Release)",
+    default="Debug",
+    help="Debug: unoptimized with debug info, Release: optimized with LTO (default: Debug)",
 )
 parser.add_argument(
     "--compiler",

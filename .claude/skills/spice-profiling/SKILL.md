@@ -24,9 +24,9 @@ SPICE=build/spice   # build via the spice-build skill
 
 | Goal | Build / compile settings |
 |------|--------------------------|
-| Benchmark compiler wall-clock | `python build.py` (`-O3 -lto`, like the release; the release additionally uses `--static`) |
+| Benchmark compiler wall-clock | `python build.py --build-type Release` (`-O3 -lto`, like the release; the release additionally uses `--static`) |
 | Sample-profile the compiler | Build it by hand with `-O2 -g` (optimized **and** symbols), see below |
-| Profile the compiler with clean call graphs | `python build.py --build-type Debug` (`-O0 -g`) — accurate line/frame attribution but **not** representative of release speed |
+| Profile the compiler with clean call graphs | `python build.py` (`-O0 -g`) — accurate line/frame attribution but **not** representative of release speed |
 | Benchmark an emitted Spice binary | `$SPICE build -O2 …` (or `-O3` for max perf) |
 | Sample-profile an emitted Spice binary | `$SPICE build -O2 -g -o prog file.spice` — optimized **with** debug info |
 

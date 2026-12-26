@@ -42,10 +42,10 @@ python dev-setup.py
 ### Rebuild
 To build the compiler again after changing its sources in `src/`, run:
 ```sh
-python build.py
+python build.py --build-type Release
 ```
-It builds the compiler with the stage0 compiler, optimized and with link-time optimization, to `build/spice`. Pass
-`--build-type Debug` for an unoptimized build with debug info.
+It builds the compiler with the stage0 compiler, optimized and with link-time optimization, to `build/spice`. Without
+`--build-type`, the build is unoptimized with debug info, which is quicker to build and meant for working on the compiler.
 
 ### Bootstrap
 To check that the compiler builds itself reproducibly, run:

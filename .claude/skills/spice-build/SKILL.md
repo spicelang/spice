@@ -37,17 +37,17 @@ If LLVM and third-party libs are missing, run `python dev-setup.py` once (slow: 
 ## Build
 
 ```sh
-# Optimized with LTO, to build/spice (downloads the stage0 compiler first, if missing)
+# Unoptimized with debug info, to build/spice (downloads the stage0 compiler first, if missing)
 python build.py
 
-# Unoptimized with debug info, for debugging the compiler
-python build.py --build-type Debug
+# Optimized with LTO
+python build.py --build-type Release
 
 # Other output path or compiler to build with
 python build.py --output build/spice-dev --compiler build/spice
 
 # Forward options to the compiler (after the ones of the build type)
-python build.py -b Debug -- --backend=tpde # TPDE rejects -lto, which Release enables
+python build.py -- --backend=tpde # TPDE rejects -lto, which Release enables
 ```
 
 An optimized LTO build of the compiler takes a few minutes.

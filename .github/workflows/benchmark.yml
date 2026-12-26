@@ -182,14 +182,14 @@ jobs:
         working-directory: head
         run: |
           python fetch-stage0.py
-          python build.py
+          python build.py --build-type Release
 
       - name: Build compiler (baseline)
         if: env.MODE == 'nightly'
         working-directory: base
         run: |
           python fetch-stage0.py
-          python build.py
+          python build.py --build-type Release
 
       - name: Run benchmarks
         if: env.MODE == 'nightly'

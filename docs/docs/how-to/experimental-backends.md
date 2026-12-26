@@ -39,7 +39,7 @@ TPDE is pulled in as a git submodule at `deps/tpde/`. Build its libraries into t
 
 ```sh
 python setup-deps.py --tpde
-python build.py
+python build.py --build-type Release
 ```
 
 The compiler emits objects via the TPDE bindings of the `tpde` package (see [Using TPDE from Spice code](#using-tpde-from-spice-code)), so
