@@ -379,7 +379,7 @@ comparison (e.g. a broken build), uploads no artifact, so the next run covers it
 2. Set up the toolchain and LLVM with the existing composite actions of the head checkout, `setup-deps.py --tpde` (in
    both checkouts), install `valgrind` and `time`. `CCACHE_BASEDIR` lets the TPDE build of the base checkout reuse the
    ccache entries of the head checkout.
-3. Build both compilers with `build.py`, each with the stage0 compiler pinned in its own checkout. A stage0 bump is
+3. Build both compilers with `build.py --build-type Release`, each with the stage0 compiler pinned in its own checkout. A stage0 bump is
    thereby benchmarked correctly. LLVM is the one of the head checkout for both, so the effect of an LLVM bump on the
    compiler is not measured.
 4. `head/benchmark/run-benchmarks.py run --suite full` with both compilers. Both are measured with the benchmarks and

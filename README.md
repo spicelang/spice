@@ -73,7 +73,8 @@ python dev-setup.py # Linux/macOS/Windows
 There is also a script to rebuild Spice. Use the following command to run it:
 
 ```sh
-python build.py # Linux/macOS/Windows
+python build.py # Linux/macOS/Windows, unoptimized with debug info
+python build.py --build-type Release # optimized
 ```
 
 You can find the build output in the `build` subdirectory.

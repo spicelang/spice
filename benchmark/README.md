@@ -25,7 +25,7 @@ python benchmark/run-benchmarks.py run --compiler head=build/spice
 
 # Compare against another checkout, e.g. a worktree of main
 git worktree add ../spice-main main
-(cd ../spice-main && python build.py)
+(cd ../spice-main && python build.py --build-type Release)
 python benchmark/run-benchmarks.py run --compiler base=../spice-main/build/spice --compiler head=build/spice
 python benchmark/run-benchmarks.py compare build/benchmark-results.json --baseline base --candidate head
 

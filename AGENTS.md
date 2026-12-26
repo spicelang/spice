@@ -71,10 +71,10 @@ The helper scripts are Python-based and cross-platform.
 
 ## Building the project
 
-- Build the compiler with the stage0 compiler to `build/spice` (optimized, with LTO):
+- Build the compiler with the stage0 compiler to `build/spice` (unoptimized, with debug info):
     - `python build.py`
-- Unoptimized build with debug info:
-    - `python build.py --build-type Debug`
+- Optimized build with LTO:
+    - `python build.py --build-type Release`
 - Bootstrap the compiler until it reaches a fixed point (the compiler builds itself reproducibly):
     - `python bootstrap.py`
 
@@ -125,7 +125,7 @@ The helper scripts are Python-based and cross-platform.
 
 ## Debugging
 
-- Build the compiler with debug info (`python build.py --build-type Debug`) and use a debugger like `gdb` or `lldb`:
+- Build the compiler with debug info (`python build.py`) and use a debugger like `gdb` or `lldb`:
     - `gdb --args build/spice build <source-file.spice>`
     - Set breakpoints, run the program, and inspect variables as needed.
 - For debugging a failing test case, run the compiler on the test case with the args the runner prints with `--verbose`.
