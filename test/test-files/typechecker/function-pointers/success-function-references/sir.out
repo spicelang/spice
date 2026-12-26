@@ -1,0 +1,36 @@
+module source.spice
+
+fn f<int> twice_1(%value: int) {
+  return (%value *[IMUL] int(2))
+}
+
+fn p show_1(%value: int) {
+}
+
+fn p test_1() {
+  let %fct: f<int>(int) = @twice_1
+  let %proc: p(int) = @show_1
+  exit { end %fct; end %proc }
+}
+
+fn p show_2() {
+}
+
+fn p test_2() {
+  let %fct: p() = @show_2
+  exit { end %fct }
+}
+
+fn p take_3(%a: int) {
+}
+
+fn p take_3(%a: long) {
+}
+
+fn p test_3() {
+  let %fct: p(long) = @take_3
+  exit { end %fct }
+}
+
+fn main() {
+}

@@ -1,0 +1,19 @@
+module source.spice
+
+fn f<int> test_1(%shape: Shape_1*) {
+  %shape.Shape_1.scale(int)(int(2))
+  return %shape.Shape_1.area()
+}
+
+fn f<int> test_2(%shape: Shape_2&) {
+  return %shape.Shape_2.area()
+}
+
+fn p test_3(%shape: Shape_3*) {
+  let %following: Shape_3* = %shape.Shape_3.next()
+  let %head: Shape_3& = %shape.Shape_3.first()
+  exit { end %following; end %head }
+}
+
+fn main() {
+}

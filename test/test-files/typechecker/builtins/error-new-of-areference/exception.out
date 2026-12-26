@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:3:5:
+Ref pointers not allowed: Pointers to references are not allowed. Use pointer instead
+
+3  __new<int&>();
+   ^^^^^^^^^^^^^

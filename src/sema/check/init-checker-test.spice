@@ -5,7 +5,6 @@
 // Own imports
 import "@/base/id";
 import "@/sema/check/builtin-checker-test";
-import "@/sema/check/struct-rules-test";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -18,6 +17,30 @@ import "@/sema/sir/sir-store";
 const string TRIVIAL = "type T struct {\n    int x\n    bool y\n}\n\n";
 const string COPYABLE = "type C struct {\n    int x\n}\n\np C.ctor(const C& other) {}\n\n";
 const string MOVABLE = "type M struct {\n    int x\n}\n\np M.ctor(const M& other) {}\n\np M.ctor(M&& other) {}\n\n";
+
+f<unsigned long> countKind(BuiltinRun& run, unsigned int body, SirKind kind) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        if sir.getKind(makeSirId(i)) == kind {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of the values of the fields of an instantiation that a constructor copies or moves
+f<unsigned long> countFieldCtors(BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::FIELD_INIT && isFunctionInstanceId(sir.getFieldInit(id).ctorFn) {
+            count++;
+        }
+    }
+    return count;
+}
 
 // All fields get a value, in the order of the declaration. The value is a temporary of the struct type
 #[test]

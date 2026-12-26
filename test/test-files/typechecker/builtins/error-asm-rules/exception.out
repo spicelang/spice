@@ -1,0 +1,242 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:5:5:
+Unsafe operation in safe context: Inline assembly is an unsafe operation. Use unsafe blocks if you know what you are doing.
+
+5  asm("nop", "");
+   ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:12:13:
+Expected compile time value: Asm template must be known at compile time, like a string literal or a const global variable
+
+12  asm(text, "");
+        ^^^^
+
+[Error|Semantic] ./source.spice:19:20:
+Expected compile time value: Asm constraints must be known at compile time, like a string literal or a const global variable
+
+19  asm("nop", text);
+               ^^^^
+
+[Error|Semantic] ./source.spice:25:13:
+Builtin function argument type mismatch: Asm template must be a string
+
+25  asm(1, "");
+        ^
+
+[Error|Semantic] ./source.spice:33:20:
+Expected compile time value: Asm constraints must be known at compile time, like a string literal or a const global variable
+
+33  asm("nop", TEXT_5);
+               ^^^^^^
+
+[Error|Semantic] ./source.spice:40:20:
+Expected compile time value: Asm constraints must be known at compile time, like a string literal or a const global variable
+
+40  asm("nop", text);
+               ^^^^
+
+[Error|Semantic] ./source.spice:50:25:
+Expected compile time value: Asm constraints must be known at compile time, like a string literal or a const global variable
+
+50  asm(TEMPLATE_7, text);
+                    ^^^^
+
+[Error|Semantic] ./source.spice:57:20:
+Invalid inline assembly constraints: Empty constraint
+
+57  asm("nop", "r,,r");
+               ^^^^^^
+
+[Error|Semantic] ./source.spice:63:20:
+Invalid inline assembly constraints: The constraint string must not end with a comma
+
+63  asm("nop", "r,");
+               ^^^^
+
+[Error|Semantic] ./source.spice:69:20:
+Invalid inline assembly constraints: Clobber constraint '~memory' must name the clobbered register or memory in braces, like '~{memory}'
+
+69  asm("nop", "~memory");
+               ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:75:20:
+Invalid inline assembly constraints: Label constraint '!i' is not supported
+
+75  asm("nop", "!i");
+               ^^^^
+
+[Error|Semantic] ./source.spice:81:20:
+Invalid inline assembly constraints: Constraint '&r' uses the early clobber modifier '&', which is only allowed once on outputs
+
+81  asm("nop", "&r", a);
+               ^^^^
+
+[Error|Semantic] ./source.spice:87:20:
+Invalid inline assembly constraints: Constraint '={rax' contains an unterminated register name
+
+87  asm("nop", "={rax");
+               ^^^^^^^
+
+[Error|Semantic] ./source.spice:93:20:
+Invalid inline assembly constraints: Constraint '1' ties the input to operand 1, which is no output
+
+93  asm("nop", "=r,1", a);
+               ^^^^^^
+
+[Error|Semantic] ./source.spice:99:20:
+Invalid inline assembly constraints: Output constraints must come before input and clobber constraints
+
+99  asm("nop", "r,=r", a);
+               ^^^^^^
+
+[Error|Semantic] ./source.spice:105:20:
+Invalid inline assembly constraints: Input constraints must come before clobber constraints
+
+105  asm("nop", "~{memory},r", a);
+                ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:111:39:
+Invalid inline assembly constraints: Only one direct output is supported. Use indirect outputs ('=*m') for further results
+
+111  x = asm<int>("nop", "=r,=r");
+                         ^^^^^^^
+
+[Error|Semantic] ./source.spice:118:13:
+Invalid inline assembly template: Operand $42 does not exist, the asm has 0 operand(s). Use '$$' for a literal '$'
+
+118  asm("movq $42, %rax", "");
+         ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:124:32:
+Invalid inline assembly template: Operand $1 does not exist, the asm has 1 operand(s). Use '$$' for a literal '$'
+
+124  const int x = asm<int>("movl $1, $0", "=r");
+                            ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:130:32:
+Invalid inline assembly template: Unterminated '${' expression
+
+130  const int y = asm<int>("movl $$1, ${0", "=r");
+                            ^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:136:13:
+Invalid inline assembly template: Unknown special string '${:foo}'. Valid ones are '${:uid}', '${:comment}' and '${:private}'
+
+136  asm("${:foo}", "");
+         ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:142:13:
+Invalid inline assembly template: Unterminated variant '$('
+
+142  asm("$(movl", "");
+         ^^^^^^^^
+
+[Error|Semantic] ./source.spice:149:9:
+Builtin function signature mismatch: The constraints contain a direct output, so the result type has to be given as template type, like asm<int>(...)
+
+149  asm("movl $$1, $0", "=r");
+     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:155:23:
+Builtin function signature mismatch: A result type is given, but the constraints contain no direct output like '=r'
+
+155  const int x = asm<int>("nop", "");
+                   ^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:166:31:
+Builtin function signature mismatch: The result type of inline assembly must be a primitive, pointer or enum type, but got 'Pair_25'
+
+166  const Pair_25 x = asm<Pair_25>("nop", "=r");
+                           ^^^^^^^
+
+[Error|Semantic] ./source.spice:173:9:
+Builtin function argument count mismatch: The constraints require 2 operand(s), but got 1
+
+173  asm("nop", "r,r", a);
+     ^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:179:9:
+Builtin function argument count mismatch: The constraints require 1 operand(s), but got 2
+
+179  asm("nop", "r", a, a);
+     ^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:185:27:
+Builtin function argument type mismatch: Indirect operands ('*') expect a pointer to the memory, but got 'int'
+
+185  asm("nop", "=*m", a);
+                       ^
+
+[Error|Semantic] ./source.spice:192:27:
+Cannot re-assign constant variable: Trying to assign value to an immutable variable of type int
+
+192  asm("nop", "=*m", &c);
+                       ^^
+
+[Error|Semantic] ./source.spice:198:25:
+Builtin function argument type mismatch: Operands of inline assembly must be of a primitive, pointer or enum type, but got 'int[]'
+
+198  asm("nop", "r", numbers);
+                     ^^^^^^^
+
+[Error|Semantic] ./source.spice:204:47:
+Builtin function argument type mismatch: The input tied to the output has to be of the result type 'int', but got 'long'
+
+204  int>("nop", "=r,0", b);
+                         ^
+
+[Error|Semantic] ./source.spice:211:9:
+Builtin function signature mismatch: The constraints contain a direct output, so the result type has to be given as template type, like asm<int>(...)
+
+211  asm("nop", "=r");
+     ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:218:9:
+Builtin function argument count mismatch: This builtin expects between 2 and 4294967295 argument(s), but got 1
+
+218  asm("nop");
+     ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:224:9:
+Builtin function template type count mismatch: This builtin expects between 0 and 1 template type(s), but got 2
+
+224  asm<int, int>("nop", "");
+     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:231:20:
+Invalid inline assembly constraints: Empty constraint
+
+231  asm("nop", "r,,r");
+                ^^^^^^
+
+[Error|Semantic] ./source.spice:237:13:
+Invalid inline assembly template: Operand $1 does not exist, the asm has 0 operand(s). Use '$$' for a literal '$'
+
+237  asm("$1", "");
+         ^^^^
+
+[Error|Semantic] ./source.spice:243:13:
+Builtin function signature mismatch: The result type of inline assembly must be a primitive, pointer or enum type, but got 'int[]'
+
+243  asm<int[2]>("nop", "=r");
+         ^^^^^^
+
+[Error|Semantic] ./source.spice:249:9:
+Builtin function signature mismatch: The constraints contain a direct output, so the result type has to be given as template type, like asm<int>(...)
+
+249  asm("nop", "=r");
+     ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:255:27:
+Builtin function argument type mismatch: Indirect operands ('*') expect a pointer to the memory, but got 'int'
+
+255  asm("nop", "=*m", a);
+                       ^
+
+[Error|Semantic] ./source.spice:261:9:
+Builtin function argument count mismatch: The constraints require 2 operand(s), but got 1
+
+261  asm("nop", "r,r", a);
+     ^^^^^^^^^^^^^^^^^^^^

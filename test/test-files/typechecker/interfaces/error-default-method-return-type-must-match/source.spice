@@ -1,0 +1,8 @@
+// The return type has to be the same too: a procedure is no function
+type IGreeter interface {
+    f<int> greet();
+}
+
+p IGreeter.greet() {}
+
+f<int> main() {}

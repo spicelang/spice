@@ -1,0 +1,64 @@
+module source.spice
+
+fn f<int> test_1(%a: int, %b: int) {
+  unsafe {
+    return InlineAsm(%a, %b) @{asmTemplate="addl $2, $0", constraints="=r,0,r"} : int
+  }
+}
+
+fn p test_2() {
+  unsafe {
+    InlineAsm() @{asmTemplate="mfence", constraints="~{memory}"} : dyn
+  }
+}
+
+fn p test_3(%target: int*, %value: long) {
+  unsafe {
+    InlineAsm(%target, %value) @{asmTemplate="movq $1, $0", constraints="=*m,r"} : dyn
+  }
+}
+
+fn p test_4(%c: char, %b: bool, %ptr: byte*) {
+  unsafe {
+    InlineAsm(%c, %b, %ptr) @{asmTemplate="nop", constraints="r,r,r"} : dyn
+  }
+}
+
+fn p test_5() {
+  unsafe {
+    InlineAsm() @{asmTemplate="nop", constraints=""} : dyn
+  }
+}
+
+fn p test_6() {
+  unsafe {
+    InlineAsm() @{asmTemplate="nop", constraints=""} : dyn
+  }
+}
+
+fn p test_7(%source: const int*) {
+  unsafe {
+    InlineAsm(%source) @{asmTemplate="nop", constraints="*m"} : dyn
+  }
+}
+
+fn f<int> test_8(%a: int) {
+  unsafe {
+    return InlineAsm(%a) @{asmTemplate="nop", constraints="=r,0"} : int
+  }
+}
+
+fn f<int> test_9(%c: int, %b: bool) {
+  unsafe {
+    return InlineAsm(%c, %b) @{asmTemplate="nop", constraints="=r,0,r"} : int
+  }
+}
+
+fn f<bool> test_10(%b: bool) {
+  unsafe {
+    return InlineAsm(%b) @{asmTemplate="nop", constraints="=r,0"} : bool
+  }
+}
+
+fn main() {
+}

@@ -121,3 +121,17 @@ f<String> getLifecycleErrorMessage(LifecycleError error, const String& name) {
     assert error == LifecycleError::DESTROY_DESTROYED;
     return String("Cannot destroy already destroyed variable '") + name + "'";
 }
+
+// The marks are per type and position: the same position of another type is not marked
+#[test]
+f<bool> testFieldMarksAreKeptPerTypeAndPosition() {
+    AnalysisTables tables;
+    const TypeId first = makeTypeId(1u);
+    const TypeId second = makeTypeId(2u);
+    assert !tables.isFieldUsed(first, 0ul);
+    tables.markFieldUsed(first, 2ul);
+    assert tables.isFieldUsed(first, 2ul) && !tables.isFieldUsed(first, 0ul) && !tables.isFieldUsed(second, 2ul);
+    tables.markFieldUsed(first, 2ul);
+    assert tables.isFieldUsed(first, 2ul);
+    return true;
+}

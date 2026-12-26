@@ -1,0 +1,208 @@
+// A field is read through a value, a pointer and a reference: the type is looked through. The path is the order index of the field
+type S_1 struct {
+    int a
+    long b
+}
+
+f<long> test_1(S_1 s, S_1* ptr, S_1& r) {
+    return s.b + ptr.b + r.b;
+}
+
+// A chain is one node per access, the field of a nested struct is looked up in the struct that the previous one has
+type Inner_2 struct {
+    int x
+    int n
+}
+
+type Outer_2 struct {
+    int a
+    Inner_2 inner
+}
+
+f<int> test_2(Outer_2 o) {
+    return o.inner.n;
+}
+
+// The field of the struct itself wins. A field of a composed struct is found behind the fields of the struct, depth first, and the path holds the composed field
+type B_3 struct {
+    int y
+    int shared
+}
+
+type C_3 struct {
+    int shared
+    compose B_3 b
+}
+
+f<int> test_3(C_3 c) {
+    return c.y + c.shared;
+}
+
+// The composed fields are searched in the order of their declaration, depth first: the first match wins
+type Leaf_4 struct {
+    int v
+}
+
+type A_4 struct {
+    int pad
+    compose Leaf_4 leaf
+}
+
+type B_4 struct {
+    int v
+}
+
+type Top_4 struct {
+    compose A_4 a
+    compose B_4 b
+}
+
+f<int> test_4(Top_4 t) {
+    return t.v;
+}
+
+// A struct with a synthesized vtable pointer has it as element 0, so the elements of the fields are shifted by one
+#[core.compiler.alwaysEmitVTable]
+type Inner_5 struct {
+    int a
+    long b
+}
+
+type Outer_5 struct {
+    compose Inner_5 inner
+    short c
+}
+
+f<long> test_5(Outer_5 o, Inner_5 i) {
+    return o.b + i.a;
+}
+
+// A struct with an interface has the implicit field of the interface in front of its fields, so the order index counts it. It is the vtable pointer, so there
+// is no extra element
+type ICounter_6 interface {
+    p increment();
+}
+
+type Counter_6 struct : ICounter_6 {
+    int count
+}
+
+p Counter_6.increment() {}
+
+f<int> test_6(Counter_6 c) {
+    return c.count;
+}
+
+// The type of the result is the type of the field with its qualifiers. A field of a const struct is const, except pointers and references
+type Holder_7 struct {
+    int* ptr
+}
+
+p test_7(const Holder_7& holder) {
+    *holder.ptr = 3;
+}
+
+type IntBox_8 struct {
+    int value
+}
+
+f<int> test_8(const IntBox_8& box) {
+    return box.value;
+}
+
+// A manifestation of a generic struct or union has no instance before the instantiation (5d), and the preset has the generic parameters in its field types: the
+// access is left to that package, without a message, and the body is incomplete. A field of a composed generic struct is the same
+type T_9 dyn;
+type Box_9<T_9> struct {
+    T_9 value
+}
+
+f<int> test_9(Box_9<int>& box) {
+    return box.value;
+}
+
+type T_10 dyn;
+type Box_10<T_10> union {
+    T_10 value
+    long other
+}
+
+f<int> test_10(Box_10<int>& box) {
+    box.value = 5;
+    return 0;
+}
+
+type T_11 dyn;
+type Base_11<T_11> struct {
+    T_11 value
+}
+
+type Derived_11 struct {
+    compose Base_11<int> base
+}
+
+f<int> test_11(Derived_11 d) {
+    return d.value;
+}
+
+// A struct field is copied into a variable of its type, whatever the qualifiers of the field are: `public` and the `const` of a const struct do not count. The
+// struct rules of the assignment decide the copy (5c.2c), so the body is complete
+type Inner_12 struct {
+    int n
+}
+
+type Outer_12 struct {
+    public Inner_12 inner
+}
+
+f<int> test_12(const Outer_12& o) {
+    Inner_12 copy = o.inner;
+    return 0;
+}
+
+// A union field is a plain lookup by name. A read checks the tag, the left side of a plain assignment sets it
+type U_13 union {
+    int a
+    double b
+}
+
+f<double> test_13(U_13& u) {
+    u.a = 1;
+    u.b += 2.0;
+    u.a++;
+    return u.b;
+}
+
+// An access marks the field that it names, and no other one. The field of a composed struct is marked in the struct that declares it
+type S_14 struct {
+    int a
+    long b
+}
+
+f<long> test_14(S_14 s) {
+    return s.b;
+}
+
+type B_15 struct {
+    int y
+}
+
+type C_15 struct {
+    int shared
+    compose B_15 b
+}
+
+f<int> test_15(C_15 c) {
+    return c.y;
+}
+
+type U_16 union {
+    int a
+    double b
+}
+
+f<double> test_16(U_16& u) {
+    return u.b;
+}
+
+f<int> main() {}

@@ -1,0 +1,6 @@
+// `Type.toPtr` ends the compilation at once: a reference as template type has no pointer
+p test() {
+    __new<int&>();
+}
+
+f<int> main() {}

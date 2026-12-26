@@ -1,0 +1,105 @@
+module source.spice
+
+fn p Inner_1.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_1.get() {
+  return %this.#0
+}
+
+fn p Box_1.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_1.read() {
+  return %this.#0
+}
+
+fn p Box_1.fine() {
+  %this.#2.#0 = int(4)
+}
+
+fn p Inner_2.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_2.get() {
+  return %this.#0
+}
+
+fn p Box_2.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_2.read() {
+  return %this.#0
+}
+
+fn p Box_2.fine() {
+  %this.#0 = int(3)
+  %this.#1.#0++[INC]
+}
+
+fn p other_2(%box: Box_2&) {
+  %box.#0 = int(1)
+}
+
+fn p Inner_3.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_3.get() {
+  return %this.#0
+}
+
+fn p Box_3.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_3.read() {
+  return %this.#0
+}
+
+fn f<int> Box_3.sum() {
+  let %total: int = %this.#0
+  %total = (%total +=[IADD, rhsFirst] int(1))
+  %total++[INC]
+  return %total exit { end %total }
+  exit { end %total }
+}
+
+fn p Inner_4.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_4.get() {
+  return %this.#0
+}
+
+fn p Box_4.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_4.read() {
+  return %this.#0
+}
+
+fn p test_4(%ref: Box_4&, %ptr: Box_4*) {
+  let %value: Box_4 = zero
+  %value.Box_4.bump()
+  %ref.Box_4.bump()
+  %ptr.Box_4.bump()
+  %ref.#1.Inner_4.bump()
+  exit { end %value }
+}
+
+fn p A_5.fine(%other: int*) {
+  *%this.#1 = int(1)
+  let %local: int[2] = ArrayLit(int(1), int(2)) @{actualSize=2} : int[2]
+  %local[int(0)] @{boundsCheck} = int(3)
+  exit { end %local }
+}
+
+fn main() {
+}

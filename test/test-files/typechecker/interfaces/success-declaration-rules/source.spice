@@ -1,0 +1,51 @@
+// A default method that implements a signature is checked completely
+type IGreeter_1 interface {
+    f<int> greet(int times);
+}
+
+f<int> IGreeter_1.greet(int times) {
+    return times;
+}
+
+// The default methods of a generic interface implement a signature with the generic types, which is checked without a struct that inherits them
+type T_2 dyn;
+
+type IGetter_2<T_2> interface {
+    f<T_2> get<T_2>();
+}
+
+f<T_2> IGetter_2.get() {
+    T_2 value;
+    return value;
+}
+
+// The qualifiers of the top level do not count for the match: `const int` implements `int`
+type IGreeter_3 interface {
+    p greet(int times);
+}
+
+p IGreeter_3.greet(const int times) {}
+
+type IGetter_4 interface {
+    f<int> get();
+}
+
+f<const int> IGetter_4.get() {
+    return 1;
+}
+
+// The names of the default method have to be the ones of the signature, or the same with a leading underscore
+type IGreeter_5 interface {
+    p greet(string name, int times);
+}
+
+p IGreeter_5.greet(string name, int _times) {}
+
+// A name with an underscore is not accepted for another name, and a signature without names accepts all
+type IGreeter_6 interface {
+    p greet(int);
+}
+
+p IGreeter_6.greet(int anything) {}
+
+f<int> main() {}

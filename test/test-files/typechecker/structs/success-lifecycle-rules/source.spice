@@ -1,0 +1,721 @@
+// A declaration copies a struct with its copy constructor. A struct that needs none is copied bit by bit, and a temporary is taken over
+type C_1 struct {
+    int x
+}
+
+p C_1.ctor(const C_1& other) {}
+
+p test_1(C_1 a) {
+    C_1 b = a;
+}
+
+type T_2 struct {
+    int x
+    bool y
+}
+
+p test_2(T_2 a) {
+    T_2 b = a;
+}
+
+type C_3 struct {
+    int x
+}
+
+p C_3.ctor(const C_3& other) {}
+
+p test_3() {
+    C_3 b = C_3{1};
+}
+
+// The result of `move` is an rvalue reference: it is moved with the move constructor, or copied if the struct has none
+type M_4 struct {
+    int x
+}
+
+p M_4.ctor(const M_4& other) {}
+
+p M_4.ctor(M_4&& other) {}
+
+p test_4(M_4 a) {
+    M_4 b = move(a);
+}
+
+type C_5 struct {
+    int x
+}
+
+p C_5.ctor(const C_5& other) {}
+
+p test_5(C_5 a) {
+    C_5 b = move(a);
+}
+
+type T_6 struct {
+    int x
+    bool y
+}
+
+p test_6(T_6 a) {
+    T_6 b = move(a);
+}
+
+type M_7 struct {
+    int x
+}
+
+p M_7.ctor(const M_7& other) {}
+
+p M_7.ctor(M_7&& other) {}
+
+p test_7(M_7 a, M_7 b) {
+    b = move(a);
+}
+
+// An assignment of a struct: the copy constructor, the bit copy of a trivial struct, and the temporary that the target takes over
+type C_8 struct {
+    int x
+}
+
+p C_8.ctor(const C_8& other) {}
+
+p test_8(C_8 a, C_8 b) {
+    b = a;
+}
+
+type T_9 struct {
+    int x
+    bool y
+}
+
+p test_9(T_9 a, T_9 b) {
+    b = a;
+}
+
+type T_10 struct {
+    int x
+    bool y
+}
+
+p test_10(T_10 b) {
+    b = T_10{1, true};
+}
+
+// The destructor of the overwritten value is called if the struct has one and the assignment copies, moves or takes over. Not in an unsafe block, and not for the
+// first value of a variable
+type D_11 struct {
+    int x
+}
+
+p D_11.ctor(const D_11& other) {}
+
+p D_11.dtor() {}
+
+p test_11(D_11 a, D_11 b) {
+    b = a;
+}
+
+type D_12 struct {
+    int x
+}
+
+p D_12.ctor(const D_12& other) {}
+
+p D_12.dtor() {}
+
+p test_12(D_12 b) {
+    b = D_12{1};
+}
+
+type D_13 struct {
+    int x
+}
+
+p D_13.ctor(const D_13& other) {}
+
+p D_13.dtor() {}
+
+p test_13(D_13 a, D_13 b) {
+    unsafe {
+        b = a;
+    }
+}
+
+type D_14 struct {
+    int x
+}
+
+p D_14.ctor(const D_14& other) {}
+
+p D_14.dtor() {}
+
+p test_14(D_14 a) {
+    D_14 b;
+    b = a;
+}
+
+// `result` is constructed by its first assignment, so the second one destructs the first value, also if a temporary takes its place (issue #1825). The first
+// assignment of a path destructs nothing, and neither does one where an earlier assignment may not have run (in a branch or a loop)
+type D_15 struct {
+    int x
+}
+
+p D_15.ctor(const D_15& other) {}
+
+p D_15.dtor() {}
+
+f<D_15> test_15() {
+    result = D_15{1};
+    result = D_15{2};
+}
+
+type D_16 struct {
+    int x
+}
+
+p D_16.ctor(const D_16& other) {}
+
+p D_16.dtor() {}
+
+f<D_16> test_16(bool second) {
+    result = D_16{1};
+    if second {
+        result = D_16{2};
+    }
+}
+
+type D_17 struct {
+    int x
+}
+
+p D_17.ctor(const D_17& other) {}
+
+p D_17.dtor() {}
+
+f<D_17> test_17(D_17 a) {
+    result = a;
+    result = a;
+}
+
+// The first assignment is in a branch or a loop, which may not run: `result` may hold no value at the next one, so it destructs nothing. The same is true for
+// a branch of a ternary, for an if without an else and for an if-else where one branch does not assign
+type D_18 struct {
+    int x
+}
+
+p D_18.ctor(const D_18& other) {}
+
+p D_18.dtor() {}
+
+f<D_18> test_18(bool first) {
+    if first {
+        result = D_18{1};
+    }
+    result = D_18{2};
+}
+
+type D_19 struct {
+    int x
+}
+
+p D_19.ctor(const D_19& other) {}
+
+p D_19.dtor() {}
+
+f<D_19> test_19(bool more) {
+    while more {
+        result = D_19{1};
+    }
+    result = D_19{2};
+}
+
+type D_20 struct {
+    int x
+}
+
+p D_20.ctor(const D_20& other) {}
+
+p D_20.dtor() {}
+
+f<D_20> test_20(D_20 a, bool first) {
+    if first {
+        result = a;
+    }
+    result = a;
+}
+
+type D_21 struct {
+    int x
+}
+
+p D_21.ctor(const D_21& other) {}
+
+p D_21.dtor() {}
+
+f<D_21> test_21(D_21 a, bool first) {
+    if first {
+        result = a;
+    } else {
+        printf("none");
+    }
+    result = a;
+}
+
+type D_22 struct {
+    int x
+}
+
+p D_22.ctor(const D_22& other) {}
+
+p D_22.dtor() {}
+
+f<D_22> test_22(D_22 a, bool stop) {
+    do {
+        if stop {
+            break;
+        }
+        result = a;
+    } while false;
+    result = a;
+}
+
+// Every path to the assignment assigned `result` before: both branches of an if-else, every branch of an else-if chain, and the body of a do-while, which runs at
+// least once. This is true for the copy of a variable as well as for a temporary
+type D_23 struct {
+    int x
+}
+
+p D_23.ctor(const D_23& other) {}
+
+p D_23.dtor() {}
+
+f<D_23> test_23(bool first) {
+    if first {
+        result = D_23{1};
+    } else {
+        result = D_23{2};
+    }
+    result = D_23{3};
+}
+
+type D_24 struct {
+    int x
+}
+
+p D_24.ctor(const D_24& other) {}
+
+p D_24.dtor() {}
+
+f<D_24> test_24(D_24 a, D_24 b, bool first) {
+    if first {
+        result = a;
+    } else {
+        result = b;
+    }
+    result = a;
+}
+
+type D_25 struct {
+    int x
+}
+
+p D_25.ctor(const D_25& other) {}
+
+p D_25.dtor() {}
+
+f<D_25> test_25(D_25 a, int n) {
+    if n == 1 {
+        result = a;
+    } else if n == 2 {
+        result = a;
+    } else {
+        result = a;
+    }
+    result = a;
+}
+
+type D_26 struct {
+    int x
+}
+
+p D_26.ctor(const D_26& other) {}
+
+p D_26.dtor() {}
+
+f<D_26> test_26(D_26 a, bool c) {
+    if c {
+        return a;
+    } else {
+        result = a;
+    }
+    result = a;
+}
+
+type D_27 struct {
+    int x
+}
+
+p D_27.ctor(const D_27& other) {}
+
+p D_27.dtor() {}
+
+f<D_27> test_27(D_27 a, bool c) {
+    if c {
+        result.x = 1;
+    } else {
+        result = a;
+    }
+    result = a;
+}
+
+type D_28 struct {
+    int x
+}
+
+p D_28.ctor(const D_28& other) {}
+
+p D_28.dtor() {}
+
+f<D_28> test_28(D_28 a, bool more) {
+    do {
+        result = a;
+    } while more;
+    result = a;
+}
+
+// A field holds a value if its state says so, or if it has always been constructed: the field of a struct without a constructor without arguments is not, so the
+// first assignment constructs it and calls no destructor. The assignment of a trivially destructible one is a bit copy
+type T_29 struct {
+    int x
+    bool y
+}
+
+type D_29 struct {
+    int x
+}
+
+p D_29.ctor(const D_29& other) {}
+
+p D_29.dtor() {}
+
+type H_29 struct {
+    D_29 d
+    T_29 t
+}
+
+p test_29(H_29 h, D_29 a) {
+    h.d = a;
+}
+
+type T_30 struct {
+    int x
+    bool y
+}
+
+type D_30 struct {
+    int x
+}
+
+p D_30.ctor(const D_30& other) {}
+
+p D_30.dtor() {}
+
+type H_30 struct {
+    D_30 d
+    T_30 t
+}
+
+p test_30(H_30 h, T_30 a) {
+    h.t = a;
+}
+
+// An assignment to a field with a manual lifetime never destructs the old value, also through a cast that keeps the place (issue #1812). The same assignment to a
+// plain field does
+type D_31 struct {
+    int x
+}
+
+p D_31.ctor(const D_31& other) {}
+
+p D_31.dtor() {}
+
+type S_31 struct {
+    #[core.compiler.manualLifetime]
+    D_31 d
+    bool alive
+}
+
+p S_31.ctor() {}
+
+p S_31.dtor() {}
+
+p S_31.set(const D_31& v) {
+    this.d = v;
+}
+
+type D_32 struct {
+    int x
+}
+
+p D_32.ctor(const D_32& other) {}
+
+p D_32.dtor() {}
+
+type P_32 struct {
+    D_32 d
+    bool alive
+}
+
+p P_32.ctor() {}
+
+p P_32.dtor() {}
+
+p P_32.set(const D_32& v) {
+    this.d = v;
+}
+
+// `*this = other` in a method overwrites the object of the method, so it destructs the old value like `*p = other` does (issue #1901. The same holds for a
+// temporary that is taken over. In a constructor, nothing is destructed, since its body may construct the fields
+type D_33 struct {
+    int x
+}
+
+p D_33.ctor(const D_33& other) {}
+
+p D_33.dtor() {}
+
+p D_33.replace(const D_33& other) {
+    *this = other;
+}
+
+type D_34 struct {
+    int x
+}
+
+p D_34.ctor(const D_34& other) {}
+
+p D_34.dtor() {}
+
+p D_34.fresh() {
+    *this = D_34{3};
+}
+
+type D_35 struct {
+    int x
+}
+
+p D_35.ctor(const D_35& other) {}
+
+p D_35.dtor() {}
+
+p test_35(D_35* target, const D_35& other) {
+    *target = other;
+}
+
+type D_36 struct {
+    int x
+}
+
+p D_36.ctor(const D_36& other) {}
+
+p D_36.dtor() {}
+
+p D_36.ctor(int v) {
+    *this = D_36{v};
+}
+
+type G_37 struct {
+    int x
+}
+
+p G_37.dtor() {
+    *this = G_37{0};
+}
+
+type D_38 struct {
+    int x
+}
+
+p D_38.ctor(const D_38& other) {}
+
+p D_38.dtor() {}
+
+type L_38 struct {
+    D_38 d
+}
+
+p L_38.ctor(int v) {}
+
+p L_38.dtor() {}
+
+p L_38.replace(const L_38& other) {
+    *this = other;
+}
+
+type D_39 struct {
+    int x
+}
+
+p D_39.ctor(const D_39& other) {}
+
+p D_39.dtor() {}
+
+type B_39 struct {
+    D_39 d
+}
+
+p B_39.ctor(const B_39& other) {}
+
+p B_39.dtor() {}
+
+p D_39.ctor() {}
+
+p B_39.replace(const B_39& other) {
+    *this = other;
+}
+
+// Assigning through a reference that is bound to a struct runs the struct rules on the referenced value
+type C_40 struct {
+    int x
+}
+
+p C_40.ctor(const C_40& other) {}
+
+p test_40(C_40& r, C_40 a) {
+    r = a;
+}
+
+// An overloaded `operator=` replaces the assignment by a call of the overload. A declaration never looks for it
+type O_41 struct {
+    int x
+}
+
+p operator=(O_41& lhs, const O_41& rhs) {}
+
+p test_41(O_41 a, O_41 b) {
+    b = a;
+}
+
+type O_42 struct {
+    int x
+}
+
+p operator=(O_42& lhs, const O_42& rhs) {}
+
+p test_42(O_42 a) {
+    O_42 b = a;
+}
+
+// A by-value parameter that owns its argument takes a copy of the operand of an operator: the operand is wrapped into an `Arg` with the copy constructor, also if
+// it is a temporary. A reference parameter takes the operand itself
+type C_43 struct {
+    int x
+}
+
+p C_43.ctor(const C_43& other) {}
+
+f<int> operator+(C_43 lhs, C_43 rhs) {
+    return 1;
+}
+
+f<int> test_43(C_43 a, C_43 b) {
+    return a + b;
+}
+
+type C_44 struct {
+    int x
+}
+
+p C_44.ctor(const C_44& other) {}
+
+f<int> operator-(const C_44& lhs, const C_44& rhs) {
+    return 1;
+}
+
+f<int> test_44(C_44 a, C_44 b) {
+    return a - b;
+}
+
+// A return that passes on a local is not copied (return value optimization). A value that belongs to someone else is copied with the copy constructor
+type C_45 struct {
+    int x
+}
+
+p C_45.ctor(const C_45& other) {}
+
+f<C_45> test_45(C_45 a) {
+    return a;
+}
+
+type C_46 struct {
+    int x
+}
+
+p C_46.ctor(const C_46& other) {}
+
+f<C_46> test_46(const C_46& r) {
+    return r;
+}
+
+type C_47 struct {
+    int x
+}
+
+p C_47.ctor(const C_47& other) {}
+
+f<C_47> test_47() {
+    return C_47{1};
+}
+
+// The interfaces of a struct that has no instance are unknown: a manifestation of a generic struct has none before 5d. The conversion to an interface and the cast
+// leave it to that package, they neither ask nor report a mismatch
+type T_48 dyn;
+type I_48 interface {
+    p run();
+}
+
+type Box_48<T_48> struct : I_48 {
+    T_48 value
+}
+
+p Box_48.run() {}
+
+p test_48(Box_48<int>& box) {
+    I_48* i = &box;
+}
+
+type T_49 dyn;
+type I_49 interface {
+    p run();
+}
+
+type Box_49<T_49> struct : I_49 {
+    T_49 value
+}
+
+p Box_49.run() {}
+
+p test_49(Box_49<int>& box) {
+    I_49* i = cast<I_49*>(&box);
+}
+
+type T_50 dyn;
+type I_50 interface {
+    p run();
+}
+
+type Box_50<T_50> struct : I_50 {
+    T_50 value
+}
+
+p Box_50.run() {}
+
+type H_50 struct {
+    I_50* i
+}
+
+p test_50(Box_50<int>& box) {
+    H_50 h = H_50{ &box };
+}
+
+f<int> main() {}

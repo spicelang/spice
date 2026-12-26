@@ -1,0 +1,68 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:8:13:
+Referenced undefined function: Expected and actual number of arguments do not match
+
+8  int a = fct(1, 2);
+           ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:18:17:
+Referenced undefined function: Expected int but got bool
+
+18  int a = fct(true);
+                ^^^^
+
+[Error|Semantic] ./source.spice:27:9:
+LValue bound to RValue reference: LValues cannot be bound to RValue reference parameters. Use move() to move from them
+
+27  fct(a);
+        ^
+
+[Error|Semantic] ./source.spice:35:9:
+Temporary bound to non-const reference: Temporary values can only be bound to const reference parameters
+
+35  fct(1);
+        ^
+
+[Error|Semantic] ./source.spice:44:17:
+Temporary bound to non-const reference: Temporary values can only be bound to const reference parameters
+
+44  int a = fct(1);
+                ^
+
+[Error|Semantic] ./source.spice:53:9:
+Temporary bound to non-const reference: RValues can only be bound to const or RValue reference parameters
+
+53  fct(move(a));
+        ^^^^^^^
+
+[Error|Semantic] ./source.spice:66:26:
+Referenced undefined function: Expected int but got bool
+
+66  int a = getTwice_7()(true);
+                         ^^^^
+
+[Error|Semantic] ./source.spice:75:13:
+Wrong data type for operator: Cannot call a value of type 'int', since it is no function or procedure
+
+75  int a = getNumber_8()(2);
+            ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:89:29:
+Referenced undefined function: Expected int but got bool
+
+89  a = holder.callback(true);
+                        ^^^^
+
+[Error|Semantic] ./source.spice:103:29:
+Invalid template types: The function pointer field 'callback' cannot be called with template types
+
+103  a = holder.callback<int>(1);
+                         ^^^
+
+[Error|Semantic] ./source.spice:117:5:
+Referenced undefined function: Function/procedure 'Holder_11.other(int)' could not be found
+
+117  holder.other(1);
+     ^^^^^^^^^^^^^^^

@@ -1,0 +1,234 @@
+module source.spice
+
+fn p S_1.ctor() {
+  ZeroInit(%this.#0)
+  %this.#0 = int(0)
+}
+
+fn p S_1.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p test_1() {
+  let %a: S_1 = S_1.ctor()
+  let %b: S_1 = S_1.ctor(int)(int(1))
+  exit { end %a; end %b }
+}
+
+fn p G_2<int>.ctor<int>() {
+  ZeroInit(%this.#0)
+}
+
+fn p test_2() {
+  let %g: G_2<int> = G_2<int>.ctor<int>()
+  exit { end %g }
+}
+
+fn p F_3.ctor() {
+  ZeroInit(%this.#0)
+}
+
+fn p test_3() {
+  let %g: G_3<F_3> = G_3<F_3>.ctor<F_3>()
+  exit { end %g }
+}
+
+fn p S_4.ctor() {
+  ZeroInit(%this.#0)
+  %this.#0 = int(0)
+}
+
+fn p S_4.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p test_4() {
+  let %a: S_4 = S_4.ctor(int)(int(1))
+  exit { end %a }
+}
+
+fn p test_5() {
+  let %a: unresolved = zero
+}
+
+fn p S_6.ctor() {
+  ZeroInit(%this.#0)
+  %this.#0 = int(0)
+}
+
+fn p S_6.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p S_6.ctor(%value: int, %flag: bool) {
+  %this.S_6.ctor(int)(%value)
+}
+
+fn p S_7.ctor() {
+  ZeroInit(%this.#0)
+  %this.#0 = int(0)
+}
+
+fn p S_7.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p S_7.ctor(%value: int, %flag: bool) {
+  %this.S_7.ctor(int)(%value)
+}
+
+fn p S_8.ctor() {
+  ZeroInit(%this.#0)
+  %this.#0 = int(0)
+}
+
+fn p S_8.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p test_8(%s: S_8&) {
+  %s.S_8.ctor(int)(int(2))
+}
+
+fn p C_9.ctor(%other: const C_9&) {
+  ZeroInit(%this.#0)
+}
+
+fn p take_9(%c: C_9) {
+}
+
+fn p test_9(%a: C_9) {
+  take_9(C_9)(copy %a via C_9.ctor(const C_9&))
+}
+
+fn p M_10.ctor(%other: const M_10&) {
+  ZeroInit(%this.#0)
+}
+
+fn p M_10.ctor(%other: M_10&) {
+  ZeroInit(%this.#0)
+}
+
+fn p take_10(%m: M_10) {
+}
+
+fn p test_10(%a: M_10) {
+  take_10(M_10)(move Builtin(%a) @{kind=MOVE} : M_10&& via M_10.ctor(M_10&&))
+}
+
+fn p take_11(%t: T_11) {
+}
+
+fn p test_11(%a: T_11) {
+  take_11(T_11)(%a)
+}
+
+fn p C_12.ctor(%other: const C_12&) {
+  ZeroInit(%this.#0)
+}
+
+fn p take_12(%c: const C_12&) {
+}
+
+fn p test_12(%a: C_12) {
+  take_12(const C_12&)(ref %a)
+}
+
+fn p D_13.ctor(%other: const D_13&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_13.dtor() {
+}
+
+fn p take_13(%d: D_13) {
+  exit { drop %d via D_13.dtor() }
+}
+
+fn p test_13() {
+  take_13(D_13)(StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_13} : D_13)
+}
+
+fn p D_14.ctor(%other: const D_14&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_14.dtor() {
+}
+
+fn f<D_14> make_14() {
+  return StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_14} : D_14
+}
+
+fn p take_14(%d: D_14) {
+  exit { drop %d via D_14.dtor() }
+}
+
+fn p test_14() {
+  take_14(D_14)(make_14())
+}
+
+fn p D_15.ctor(%other: const D_15&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_15.dtor() {
+}
+
+fn p test_15() {
+  take_15(copy StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_15} : D_15 via D_15.ctor(const D_15&))
+  exit { drop %tmp#0 via D_15.dtor(); drop %tmp#1 via D_15.dtor() }
+}
+
+fn p C_16.ctor(%other: const C_16&) {
+  ZeroInit(%this.#0)
+}
+
+fn p take_16(%c: C_16) {
+}
+
+fn p test_16() {
+  take_16(C_16)(copy StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_16} : C_16 via C_16.ctor(const C_16&))
+}
+
+fn p test_17() {
+  let %h: Holder_17 = zero
+  exit { end %h }
+}
+
+fn p S_18.ctor() {
+  ZeroInit(%this.#0)
+  %this.#0 = int(0)
+}
+
+fn p S_18.ctor(%value: int) {
+  ZeroInit(%this.#0)
+  %this.#0 = %value
+}
+
+fn p test_18() {
+  let %s: S_18 = default S_18.ctor()
+  exit { end %s }
+}
+
+fn p test_19() {
+  let %t: T_19 = zero
+  exit { end %t }
+}
+
+fn p test_20(%t: T_20) {
+  let %ptr: T_20* = &%t
+  exit { end %ptr }
+}
+
+fn main() {
+}
+
+fn p G_3<F_3>.ctor<F_3>() {
+  %this.#0.F_3.ctor()
+}

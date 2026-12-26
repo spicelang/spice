@@ -1,0 +1,129 @@
+module source.spice
+
+fn f<int> twice_1(%value: int) {
+  return (%value *[IMUL] int(2))
+}
+
+fn p test_1(%param: f<int>(int)) {
+  let %fct: f<int>(int) = @twice_1
+  let %a: int = FnPtrCall(%fct, [int(2)]) : int
+  let %b: int = FnPtrCall(%param, [int(3)]) : int
+  exit { end %fct; end %a; end %b }
+}
+
+fn p show_2() {
+}
+
+fn p test_2() {
+  let %proc: p() = @show_2
+  FnPtrCall(%proc, []) : dyn
+  exit { end %proc }
+}
+
+fn p consume_3(%value: int&) {
+}
+
+fn p test_3() {
+  let %fct: p(int&&) = @consume_3
+  FnPtrCall(%fct, [ref int(1)]) : dyn
+  exit { end %fct }
+}
+
+fn p show_4(%value: const int&) {
+}
+
+fn p test_4() {
+  let %fct: p(const int&) = @show_4
+  FnPtrCall(%fct, [ref int(1)]) : dyn
+  exit { end %fct }
+}
+
+fn p change_5(%value: int&) {
+}
+
+fn p test_5() {
+  let %fct: p(int&) = @change_5
+  let %a: int = int(1)
+  FnPtrCall(%fct, [ref %a]) : dyn
+  exit { end %fct; end %a }
+}
+
+fn p show_6() {
+}
+
+fn p test_6() {
+  let %proc: p() = @show_6
+  FnPtrCall(%proc, []) : dyn
+  exit { end %proc }
+}
+
+fn f<int> twice_7(%value: int) {
+  return (%value *[IMUL] int(2))
+}
+
+fn f<f<int>(int)> getTwice_7() {
+  return @twice_7
+}
+
+fn p test_7() {
+  let %a: int = FnPtrCall(getTwice_7(), [int(2)]) : int
+  exit { end %a }
+}
+
+fn f<int> identity_8(%x: int) {
+  return %x
+}
+
+fn p test_8() {
+  let %holder: Holder_8 = zero
+  %holder.#0 = @identity_8
+  let %a: int = FnPtrCall(%holder.#0, [int(1)]) : int
+  exit { end %holder; end %a }
+}
+
+fn f<int> identity_9(%x: int) {
+  return %x
+}
+
+fn p test_9() {
+  let %wrapper: Wrapper_9 = zero
+  let %a: int = FnPtrCall(%wrapper.#0.#0, [int(1)]) : int
+  exit { end %wrapper; end %a }
+}
+
+fn f<int> identity_10(%x: int) {
+  return %x
+}
+
+fn p Holder_10.callback(%flag: bool) {
+}
+
+fn p test_10() {
+  let %holder: Holder_10 = zero
+  %holder.Holder_10.callback(bool)(true)
+  exit { end %holder }
+}
+
+fn f<int> twice_11(%value: int) {
+  return (%value *[IMUL] int(2))
+}
+
+fn p test_11(%fct: f<int>(int)&) {
+  let %a: int = FnPtrCall(%fct, [int(2)]) : int
+  exit { end %a }
+}
+
+fn f<S_12> make_12() {
+  let %s: S_12 = zero
+  return %s @{handedLocal=%s} exit { end %s }
+  exit { end %s }
+}
+
+fn p test_12() {
+  let %fct: f<S_12>() = @make_12
+  let %s: S_12 = FnPtrCall(%fct, []) : S_12
+  exit { end %fct; end %s }
+}
+
+fn main() {
+}

@@ -1,0 +1,12 @@
+// Const struct cannot be reassigned
+type T struct {
+    int x
+    bool y
+}
+
+p test(T a) {
+    const T b = a;
+    b = a;
+}
+
+f<int> main() {}

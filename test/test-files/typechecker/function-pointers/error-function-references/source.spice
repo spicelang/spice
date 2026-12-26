@@ -1,0 +1,17 @@
+// A function with optional parameters has an instance per arity, so it cannot be referenced
+p optionalFct_1(double optionalParam = 2.3234) {}
+
+p test_1() {
+    p(double) fct = optionalFct_1;
+}
+
+// A generic function cannot be referenced
+type T_2 dyn;
+
+p generic_2<T_2>(const T_2& t) {}
+
+p test_2() {
+    p(const T_2&) fct = generic_2;
+}
+
+f<int> main() {}

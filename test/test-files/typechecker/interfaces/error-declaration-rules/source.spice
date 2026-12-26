@@ -1,0 +1,31 @@
+// The body of a default method is checked, with `this` as a pointer to the interface: it has no fields
+type ICounter_1 interface {
+    p increment();
+}
+
+p ICounter_1.increment() {
+    this.count++;
+}
+
+// The names of the default method have to be the ones of the signature, or the same with a leading underscore
+type IGreeter_2 interface {
+    p greet(string name, int times);
+}
+
+p IGreeter_2.greet(string person, int times) {}
+
+// Only the first parameter with a wrong name is reported
+type IGreeter_3 interface {
+    p greet(string name, int times);
+}
+
+p IGreeter_3.greet(string person, int count) {}
+
+// A name with an underscore is not accepted for another name, and a signature without names accepts all
+type IGreeter_4 interface {
+    p greet(int times);
+}
+
+p IGreeter_4.greet(int _count) {}
+
+f<int> main() {}

@@ -1,0 +1,213 @@
+// Ctor that is not found
+type S_1 struct {
+    int value
+}
+
+p S_1.ctor() {
+    this.value = 0;
+}
+
+p S_1.ctor(int value) {
+    this.value = value;
+}
+
+p test_1() {
+    S_1 a = S_1(true);
+}
+
+type T_2 struct {
+    int value
+}
+
+p T_2.ctor(int value) {}
+
+p test_2() {
+    dyn t = T_2();
+}
+
+// A struct that is not generic takes no template types. The construction of a generic struct makes the manifestation, which has its constructors like any
+// struct. One that is not declared may be an implicit one, which the manifestation has (5d.6a) if a field needs one
+type S_3 struct {
+    int value
+}
+
+p S_3.ctor() {
+    this.value = 0;
+}
+
+p S_3.ctor(int value) {
+    this.value = value;
+}
+
+p test_3() {
+    dyn s = S_3<int>();
+}
+
+type T_4 dyn;
+
+type G_4<T_4> struct {
+    T_4 value
+}
+
+p test_4() {
+    dyn g = G_4<int>(1, 2);
+}
+
+type T_5 dyn;
+
+type G_5<T_5> struct {
+    T_5 value
+}
+
+p test_5() {
+    dyn g = G_5<int>();
+}
+
+// Alias as target of a ctor call
+type S_6 struct {
+    int value
+}
+
+p S_6.ctor() {
+    this.value = 0;
+}
+
+p S_6.ctor(int value) {
+    this.value = value;
+}
+
+type A_6 alias S_6;
+
+p test_6() {
+    dyn a = A_6<int>();
+}
+
+// Invalid ctor delegation
+type S_7 struct {
+    int value
+}
+
+p S_7.ctor() {
+    this.value = 0;
+}
+
+p S_7.ctor(int value) {
+    this.value = value;
+}
+
+p S_7.ctor(int value, bool flag) {
+    this.value = 1;
+    this.ctor(value);
+}
+
+type S_8 struct {
+    int value
+}
+
+p S_8.ctor() {
+    this.value = 0;
+}
+
+p S_8.ctor(int value) {
+    this.value = value;
+}
+
+p S_8.ctor(int value, bool flag) {
+    if flag {
+        this.ctor(value);
+    }
+}
+
+type S_9 struct {
+    int value
+}
+
+p S_9.ctor() {
+    this.value = 0;
+}
+
+p S_9.ctor(int value) {
+    this.value = value;
+}
+
+p S_9.ctor(int value, bool flag) {
+    this.ctor(this.value);
+}
+
+// A constructor that is called like a method on a struct constructs it again. One that does not exist is not found, with the struct as type of `this`
+type T_10 struct {
+    int value
+}
+
+p T_10.ctor(int value) {}
+
+p test_10(T_10& t) {
+    t.ctor();
+}
+
+// The manifestation of a field has its implicit members (5d.6a), so the struct that holds it has a decided default constructor, or none. `Box<int>` has no
+// default constructor, so the declaration reports "No matching ctor found", whether the field is direct, in an array or in a struct that the holder
+// contains
+type T_11 dyn;
+type Box_11<T_11> struct {
+    T_11 value
+}
+
+p Box_11.ctor(int v) {}
+
+type Holder_11 struct {
+    Box_11<int> b
+}
+
+p test_11() {
+    Holder_11 h;
+}
+
+type T_12 dyn;
+type Box_12<T_12> struct {
+    T_12 value
+}
+
+p Box_12.ctor(int v) {}
+
+type Holder_12 struct {
+    Box_12<int>[2] b
+}
+
+p test_12() {
+    Holder_12 h;
+}
+
+type T_13 dyn;
+type Box_13<T_13> struct {
+    T_13 value
+}
+
+p Box_13.ctor(int v) {}
+
+type Inner_13 struct {
+    Box_13<int> b
+}
+
+type Holder_13 struct {
+    Inner_13 i
+}
+
+p test_13() {
+    Holder_13 h;
+}
+
+// A variable of a struct without a value is constructed with the constructor without arguments. A struct that needs a constructor and has none is an error,
+// and the variable stays undeclared
+type V_14 struct {
+    int x = 1
+}
+
+p V_14.ctor(const V_14& other) {}
+
+f<int> test_14() {
+    V_14 v;
+    return v.x;
+}
+
+f<int> main() {}

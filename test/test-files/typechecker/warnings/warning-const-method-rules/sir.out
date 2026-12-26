@@ -1,0 +1,225 @@
+module source.spice
+
+fn p Inner_1.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_1.get() {
+  return %this.#0
+}
+
+fn p Box_1.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_1.read() {
+  return %this.#0
+}
+
+fn p Box_1.bad() {
+  %this.#0 = int(3)
+  %this.#0 = (%this.#0 +=[IADD, rhsFirst] int(1))
+  %this.#0++[INC]
+  --[DEC]%this.#0
+}
+
+fn p Inner_2.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_2.get() {
+  return %this.#0
+}
+
+fn p Box_2.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_2.read() {
+  return %this.#0
+}
+
+fn p Box_2.bad() {
+  %this.#1.#0 = int(4)
+}
+
+fn p Inner_3.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_3.get() {
+  return %this.#0
+}
+
+fn p Box_3.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_3.read() {
+  return %this.#0
+}
+
+fn p Box_3.bad(%other: Inner_3*) {
+  %this.#2 = %other
+}
+
+fn p Inner_4.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_4.get() {
+  return %this.#0
+}
+
+fn p Box_4.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_4.read() {
+  return %this.#0
+}
+
+fn p Box_4.bad() {
+  %this.Box_4.bump()
+  %this.#1.Inner_4.bump()
+  let %total: int = (%this.Box_4.read() +[IADD] %this.#1.Inner_4.get())
+  %this.#2.Inner_4.bump()
+  exit { end %total }
+}
+
+fn p Inner_5.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_5.get() {
+  return %this.#0
+}
+
+fn p Box_5.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_5.read() {
+  return %this.#0
+}
+
+fn p test_5(%ref: const Box_5&, %ptr: const Box_5*) {
+  let %value: Box_5 = zero
+  %value.Box_5.bump()
+  %ref.Box_5.bump()
+  %ptr.Box_5.bump()
+  let %total: int = ((%value.Box_5.read() +[IADD] %ref.Box_5.read()) +[IADD] %ptr.Box_5.read())
+  exit { end %value; end %total }
+}
+
+fn p Inner_6.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_6.get() {
+  return %this.#0
+}
+
+fn p Box_6.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_6.read() {
+  return %this.#0
+}
+
+fn p test_6(%ref: const Box_6&) {
+  %ref.#1.Inner_6.bump()
+  let %total: int = %ref.#1.Inner_6.get()
+  %ref.#2.Inner_6.bump()
+  exit { end %total }
+}
+
+fn p Inner_7.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_7.get() {
+  return %this.#0
+}
+
+fn p Box_7.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_7.read() {
+  return %this.#0
+}
+
+fn f<int> Box_7.size() {
+  return %this.#0
+}
+
+fn f<int> test_7(%ref: const Box_7&) {
+  return %ref.Box_7.size()
+}
+
+fn p A_8.bad() {
+  %this.#0[int(0)] @{boundsCheck} = int(1)
+  %this.#0[int(1)] @{boundsCheck}++[INC]
+}
+
+fn p Inner_9.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_9.get() {
+  return %this.#0
+}
+
+fn p Box_9.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_9.read() {
+  return %this.#0
+}
+
+fn p Box_9.bad() {
+  (*%this).#0++[INC]
+  (*%this).Box_9.bump()
+}
+
+fn p T_10.bad(%flag: bool) {
+  Ternary(%flag, %this.#0, %this.#1) @{mode=BRANCH} : int&++[INC]
+}
+
+fn p R_11.ctor(%ref: int&) {
+  ZeroInit(%this.#0)
+  ZeroInit(%this.#1)
+  %this.#0 = %ref
+}
+
+fn p R_11.test() {
+  %this.#0 = int(5)
+  %this.#1 = int(6)
+}
+
+fn p Inner_12.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Inner_12.get() {
+  return %this.#0
+}
+
+fn p Box_12.bump() {
+  %this.#0++[INC]
+}
+
+fn f<int> Box_12.read() {
+  return %this.#0
+}
+
+fn p test_12(%outer: Outer_12&) {
+  %outer.#1.#1.Inner_12.bump()
+  %outer.#1.Box_12.bump()
+}
+
+fn main() {
+}

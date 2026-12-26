@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:6:5:
+Wrong data type for operator: Cannot apply '=' operator on types bool and dyn
+
+6  bool value = proc();
+   ^^^^^^^^^^^^^^^^^^^

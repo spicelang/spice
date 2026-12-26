@@ -1,0 +1,286 @@
+// The name of a struct as target is a constructor call on a new temporary, which a declaration takes over
+type S_1 struct {
+    int value
+}
+
+p S_1.ctor() {
+    this.value = 0;
+}
+
+p S_1.ctor(int value) {
+    this.value = value;
+}
+
+p test_1() {
+    S_1 a = S_1();
+    S_1 b = S_1(1);
+}
+
+// A struct that is not generic takes no template types. The construction of a generic struct makes the manifestation, which has its constructors like any
+// struct. One that is not declared may be an implicit one, which the manifestation has (5d.6a) if a field needs one
+type T_2 dyn;
+
+type G_2<T_2> struct {
+    T_2 value
+}
+
+p G_2.ctor() {}
+
+p test_2() {
+    dyn g = G_2<int>();
+}
+
+type T_3 dyn;
+
+type F_3 struct {
+    int x
+}
+
+p F_3.ctor() {}
+
+type G_3<T_3> struct {
+    T_3 value
+}
+
+p test_3() {
+    dyn g = G_3<F_3>();
+}
+
+// Alias as target of a ctor call
+type S_4 struct {
+    int value
+}
+
+p S_4.ctor() {
+    this.value = 0;
+}
+
+p S_4.ctor(int value) {
+    this.value = value;
+}
+
+type A_4 alias S_4;
+
+p test_4() {
+    A_4 a = A_4(1);
+}
+
+type A_5 alias int;
+
+p test_5() {
+    dyn a = A_5(1);
+}
+
+// A constructor delegates to another one of its struct with `this.ctor(...)` as first statement. The call constructs the struct of `this` again
+type S_6 struct {
+    int value
+}
+
+p S_6.ctor() {
+    this.value = 0;
+}
+
+p S_6.ctor(int value) {
+    this.value = value;
+}
+
+p S_6.ctor(int value, bool flag) {
+    this.ctor(value);
+}
+
+type S_7 struct {
+    int value
+}
+
+p S_7.ctor() {
+    this.value = 0;
+}
+
+p S_7.ctor(int value) {
+    this.value = value;
+}
+
+p S_7.ctor(int value, bool flag) {
+    (this.ctor(value));
+}
+
+// A constructor that is called like a method on a struct constructs it again. One that does not exist is not found, with the struct as type of `this`
+type S_8 struct {
+    int value
+}
+
+p S_8.ctor() {
+    this.value = 0;
+}
+
+p S_8.ctor(int value) {
+    this.value = value;
+}
+
+p test_8(S_8& s) {
+    s.ctor(2);
+}
+
+// A struct that is passed by value to a parameter that owns it is copied with the copy constructor, the result of `move` with the move constructor. A trivial
+// struct is passed as it is, a reference parameter takes it by reference
+type C_9 struct {
+    int x
+}
+
+p C_9.ctor(const C_9& other) {}
+
+p take_9(C_9 c) {}
+
+p test_9(C_9 a) {
+    take_9(a);
+}
+
+type M_10 struct {
+    int x
+}
+
+p M_10.ctor(const M_10& other) {}
+
+p M_10.ctor(M_10&& other) {}
+
+p take_10(M_10 m) {}
+
+p test_10(M_10 a) {
+    take_10(move(a));
+}
+
+type T_11 struct {
+    int x
+}
+
+p take_11(T_11 t) {}
+
+p test_11(T_11 a) {
+    take_11(a);
+}
+
+type C_12 struct {
+    int x
+}
+
+p C_12.ctor(const C_12& other) {}
+
+p take_12(const C_12& c) {}
+
+p test_12(C_12 a) {
+    take_12(a);
+}
+
+// A temporary that needs a destructor is taken over by the called function, unless it is external. A temporary without a destructor has no anonymous entry, so it is copied
+type D_13 struct {
+    int x
+}
+
+p D_13.ctor(const D_13& other) {}
+
+p D_13.dtor() {}
+
+p take_13(D_13 d) {}
+
+p test_13() {
+    take_13(D_13{1});
+}
+
+type D_14 struct {
+    int x
+}
+
+p D_14.ctor(const D_14& other) {}
+
+p D_14.dtor() {}
+
+f<D_14> make_14() {
+    return D_14{1};
+}
+
+p take_14(D_14 d) {}
+
+p test_14() {
+    take_14(make_14());
+}
+
+type D_15 struct {
+    int x
+}
+
+p D_15.ctor(const D_15& other) {}
+
+p D_15.dtor() {}
+
+ext p take_15(D_15);
+
+p test_15() {
+    take_15(D_15{1});
+}
+
+type C_16 struct {
+    int x
+}
+
+p C_16.ctor(const C_16& other) {}
+
+p take_16(C_16 c) {}
+
+p test_16() {
+    take_16(C_16{1});
+}
+
+// The manifestation of a field has its implicit members (5d.6a), so the struct that holds it has a decided default constructor, or none. `Box<int>` has no
+// default constructor, so the declaration reports "No matching ctor found", whether the field is direct, in an array or in a struct that the holder
+// contains
+type T_17 dyn;
+type Box_17<T_17> struct {
+    T_17 value
+}
+
+p Box_17.ctor(int v) {}
+
+type Holder_17 struct {
+    Box_17<int>* b
+}
+
+p test_17() {
+    Holder_17 h;
+}
+
+// A variable of a struct without a value is constructed with the constructor without arguments. A struct that needs a constructor and has none is an error,
+// and the variable stays undeclared
+type S_18 struct {
+    int value
+}
+
+p S_18.ctor() {
+    this.value = 0;
+}
+
+p S_18.ctor(int value) {
+    this.value = value;
+}
+
+p test_18() {
+    S_18 s;
+}
+
+type T_19 struct {
+    int x
+}
+
+p test_19() {
+    T_19 t;
+}
+
+// The prefix operators on a struct follow the rules of any other type: `&` takes its address, `-` is no match. `~` may be overloaded (5b)
+type T_20 struct {
+    int x
+}
+
+p test_20(T_20 t) {
+    T_20* ptr = &t;
+}
+
+f<int> main() {}

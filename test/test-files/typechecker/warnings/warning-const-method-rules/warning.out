@@ -1,0 +1,75 @@
+[Warning] ./source.spice:21:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:22:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:23:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:24:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:47:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:69:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:92:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:93:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:119:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:120:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:121:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:145:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:172:12: Const violation: The method 'size' is not const, but its receiver is
+[Warning] ./source.spice:182:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:183:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:205:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:206:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:215:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:230:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:258:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:259:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:257:1: Unused procedure: 'p test_12(Outer_12&)' is unused
+[Warning] ./source.spice:117:1: Unused procedure: 'p test_5(const Box_5&,const Box_5*)' is unused
+[Warning] ./source.spice:144:1: Unused procedure: 'p test_6(const Box_6&)' is unused
+[Warning] ./source.spice:171:1: Unused function: 'f<int> test_7(const Box_7&)' is unused
+[Warning] ./source.spice:181:1: Unused method: The method 'p A_8.bad()' is unused
+[Warning] ./source.spice:178:5: Unused field: The field 'data' is unused
+[Warning] ./source.spice:20:1: Unused method: The method 'p Box_1.bad()' is unused
+[Warning] ./source.spice:16:1: Unused method: The method 'p Box_1.bump()' is unused
+[Warning] ./source.spice:12:5: Unused field: The field 'inner' is unused
+[Warning] ./source.spice:13:5: Unused field: The field 'ptr' is unused
+[Warning] ./source.spice:18:1: Unused method: The method 'f<int> Box_1.read()' is unused
+[Warning] ./source.spice:245:5: Unused field: The field 'ptr' is unused
+[Warning] ./source.spice:250:1: Unused method: The method 'f<int> Box_12.read()' is unused
+[Warning] ./source.spice:46:1: Unused method: The method 'p Box_2.bad()' is unused
+[Warning] ./source.spice:42:1: Unused method: The method 'p Box_2.bump()' is unused
+[Warning] ./source.spice:39:5: Unused field: The field 'ptr' is unused
+[Warning] ./source.spice:44:1: Unused method: The method 'f<int> Box_2.read()' is unused
+[Warning] ./source.spice:68:1: Unused method: The method 'p Box_3.bad(Inner_3*)' is unused
+[Warning] ./source.spice:64:1: Unused method: The method 'p Box_3.bump()' is unused
+[Warning] ./source.spice:60:5: Unused field: The field 'inner' is unused
+[Warning] ./source.spice:66:1: Unused method: The method 'f<int> Box_3.read()' is unused
+[Warning] ./source.spice:91:1: Unused method: The method 'p Box_4.bad()' is unused
+[Warning] ./source.spice:109:5: Unused field: The field 'inner' is unused
+[Warning] ./source.spice:110:5: Unused field: The field 'ptr' is unused
+[Warning] ./source.spice:140:1: Unused method: The method 'p Box_6.bump()' is unused
+[Warning] ./source.spice:142:1: Unused method: The method 'f<int> Box_6.read()' is unused
+[Warning] ./source.spice:165:1: Unused method: The method 'p Box_7.bump()' is unused
+[Warning] ./source.spice:161:5: Unused field: The field 'inner' is unused
+[Warning] ./source.spice:162:5: Unused field: The field 'ptr' is unused
+[Warning] ./source.spice:167:1: Unused method: The method 'f<int> Box_7.read()' is unused
+[Warning] ./source.spice:204:1: Unused method: The method 'p Box_9.bad()' is unused
+[Warning] ./source.spice:196:5: Unused field: The field 'inner' is unused
+[Warning] ./source.spice:197:5: Unused field: The field 'ptr' is unused
+[Warning] ./source.spice:202:1: Unused method: The method 'f<int> Box_9.read()' is unused
+[Warning] ./source.spice:6:1: Unused method: The method 'p Inner_1.bump()' is unused
+[Warning] ./source.spice:8:1: Unused method: The method 'f<int> Inner_1.get()' is unused
+[Warning] ./source.spice:240:1: Unused method: The method 'f<int> Inner_12.get()' is unused
+[Warning] ./source.spice:32:1: Unused method: The method 'p Inner_2.bump()' is unused
+[Warning] ./source.spice:34:1: Unused method: The method 'f<int> Inner_2.get()' is unused
+[Warning] ./source.spice:54:1: Unused method: The method 'p Inner_3.bump()' is unused
+[Warning] ./source.spice:56:1: Unused method: The method 'f<int> Inner_3.get()' is unused
+[Warning] ./source.spice:103:1: Unused method: The method 'p Inner_5.bump()' is unused
+[Warning] ./source.spice:105:1: Unused method: The method 'f<int> Inner_5.get()' is unused
+[Warning] ./source.spice:155:1: Unused method: The method 'p Inner_7.bump()' is unused
+[Warning] ./source.spice:157:1: Unused method: The method 'f<int> Inner_7.get()' is unused
+[Warning] ./source.spice:190:1: Unused method: The method 'p Inner_9.bump()' is unused
+[Warning] ./source.spice:192:1: Unused method: The method 'f<int> Inner_9.get()' is unused
+[Warning] ./source.spice:253:5: Unused field: The field 'pad' is unused
+[Warning] ./source.spice:224:1: Unused method: The method 'p R_11.ctor(int&)' is unused
+[Warning] ./source.spice:228:1: Unused method: The method 'p R_11.test()' is unused
+[Warning] ./source.spice:214:1: Unused method: The method 'p T_10.bad(bool)' is unused
+[Warning] ./source.spice:94:5: Unused variable: The variable 'total' is unused
+[Warning] ./source.spice:122:5: Unused variable: The variable 'total' is unused
+[Warning] ./source.spice:146:5: Unused variable: The variable 'total' is unused

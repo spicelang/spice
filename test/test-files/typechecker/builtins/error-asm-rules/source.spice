@@ -1,0 +1,265 @@
+// TEST: --target=x86_64-unknown-linux-gnu
+
+// Asm needs an unsafe block
+p test_1() {
+    asm("nop", "");
+}
+
+// Asm strings have to be known at compile time
+p test_2() {
+    string text = "nop";
+    unsafe {
+        asm(text, "");
+    }
+}
+
+p test_3() {
+    string text = "";
+    unsafe {
+        asm("nop", text);
+    }
+}
+
+p test_4() {
+    unsafe {
+        asm(1, "");
+    }
+}
+
+string TEXT_5 = "";
+
+p test_5() {
+    unsafe {
+        asm("nop", TEXT_5);
+    }
+}
+
+p test_6() {
+    const string text = "";
+    unsafe {
+        asm("nop", text);
+    }
+}
+
+// A const global with a literal value is read like a string literal, also in parentheses
+const string TEMPLATE_7 = "nop";
+
+p test_7() {
+    string text = "";
+    unsafe {
+        asm(TEMPLATE_7, text);
+    }
+}
+
+// Asm reports invalid constraints at the constraint string
+p test_8() {
+    unsafe {
+        asm("nop", "r,,r");
+    }
+}
+
+p test_9() {
+    unsafe {
+        asm("nop", "r,");
+    }
+}
+
+p test_10() {
+    unsafe {
+        asm("nop", "~memory");
+    }
+}
+
+p test_11() {
+    unsafe {
+        asm("nop", "!i");
+    }
+}
+
+p test_12(int a) {
+    unsafe {
+        asm("nop", "&r", a);
+    }
+}
+
+p test_13() {
+    unsafe {
+        asm("nop", "={rax");
+    }
+}
+
+p test_14(int a) {
+    unsafe {
+        asm("nop", "=r,1", a);
+    }
+}
+
+p test_15(int a) {
+    unsafe {
+        asm("nop", "r,=r", a);
+    }
+}
+
+p test_16(int a) {
+    unsafe {
+        asm("nop", "~{memory},r", a);
+    }
+}
+
+p test_17() {
+    unsafe {
+        const int x = asm<int>("nop", "=r,=r");
+    }
+}
+
+// Asm reports invalid templates at the template string
+p test_18() {
+    unsafe {
+        asm("movq $42, %rax", "");
+    }
+}
+
+p test_19() {
+    unsafe {
+        const int x = asm<int>("movl $1, $0", "=r");
+    }
+}
+
+p test_20() {
+    unsafe {
+        const int y = asm<int>("movl $$1, ${0", "=r");
+    }
+}
+
+p test_21() {
+    unsafe {
+        asm("${:foo}", "");
+    }
+}
+
+p test_22() {
+    unsafe {
+        asm("$(movl", "");
+    }
+}
+
+// Asm checks the result type against the direct output
+p test_23() {
+    unsafe {
+        asm("movl $$1, $0", "=r");
+    }
+}
+
+p test_24() {
+    unsafe {
+        const int x = asm<int>("nop", "");
+    }
+}
+
+type Pair_25 struct {
+    int first
+    int second
+}
+
+p test_25() {
+    unsafe {
+        const Pair_25 x = asm<Pair_25>("nop", "=r");
+    }
+}
+
+// Asm checks the operands against their constraints
+p test_26(int a) {
+    unsafe {
+        asm("nop", "r,r", a);
+    }
+}
+
+p test_27(int a) {
+    unsafe {
+        asm("nop", "r", a, a);
+    }
+}
+
+p test_28(int a) {
+    unsafe {
+        asm("nop", "=*m", a);
+    }
+}
+
+p test_29() {
+    const int c = 3;
+    unsafe {
+        asm("nop", "=*m", &c);
+    }
+}
+
+p test_30(int[2] numbers) {
+    unsafe {
+        asm("nop", "r", numbers);
+    }
+}
+
+p test_31(long b) {
+    unsafe {
+        const int x = asm<int>("nop", "=r,0", b);
+    }
+}
+
+// Asm is rejected by the tpde backend
+p test_32() {
+    unsafe {
+        asm("nop", "=r");
+    }
+}
+
+// The counts of the builtin table: two arguments at least, one template type at most
+p test_33() {
+    unsafe {
+        asm("nop");
+    }
+}
+
+p test_34() {
+    unsafe {
+        asm<int, int>("nop", "");
+    }
+}
+
+// The locations of the errors: the constraint string, the template, the template type, the call and the operand, like the nodes
+p test_35() {
+    unsafe {
+        asm("nop", "r,,r");
+    }
+}
+
+p test_36() {
+    unsafe {
+        asm("$1", "");
+    }
+}
+
+p test_37(int[2] numbers) {
+    unsafe {
+        asm<int[2]>("nop", "=r");
+    }
+}
+
+p test_38() {
+    unsafe {
+        asm("nop", "=r");
+    }
+}
+
+p test_39(int a) {
+    unsafe {
+        asm("nop", "=*m", a);
+    }
+}
+
+p test_40(int a) {
+    unsafe {
+        asm("nop", "r,r", a);
+    }
+}
+
+f<int> main() {}

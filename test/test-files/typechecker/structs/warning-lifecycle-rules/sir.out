@@ -1,0 +1,22 @@
+module source.spice
+
+fn p D.ctor(%other: const D&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D.dtor() {
+}
+
+fn p S.ctor() {
+  ZeroInit(%this.#1)
+}
+
+fn p S.dtor() {
+}
+
+fn p S.set(%v: const D&) {
+  Cast(%this.#0) @{kind=CONSTIFY} : D = %v @{kind=COPY_ASSIGN, fnInstance=D.ctor(const D&)}
+}
+
+fn main() {
+}

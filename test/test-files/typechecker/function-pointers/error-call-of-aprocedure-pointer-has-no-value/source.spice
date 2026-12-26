@@ -1,0 +1,9 @@
+// A procedure pointer has no value: the call is a statement, and its "result" cannot be used (#2106)
+p show() {}
+
+p test() {
+    p() proc = show;
+    bool value = proc();
+}
+
+f<int> main() {}

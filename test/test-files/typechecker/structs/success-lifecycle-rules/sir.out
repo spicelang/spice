@@ -1,0 +1,654 @@
+module source.spice
+
+fn p C_1.ctor(%other: const C_1&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_1(%a: C_1) {
+  let %b: C_1 = copy C_1.ctor(const C_1&)(%a)
+  exit { end %b }
+}
+
+fn p test_2(%a: T_2) {
+  let %b: T_2 = %a
+  exit { end %b }
+}
+
+fn p C_3.ctor(%other: const C_3&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_3() {
+  let %b: C_3 = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_3} : C_3
+  exit { end %b }
+}
+
+fn p M_4.ctor(%other: const M_4&) {
+  ZeroInit(%this.#0)
+}
+
+fn p M_4.ctor(%other: M_4&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_4(%a: M_4) {
+  let %b: M_4 = move M_4.ctor(M_4&&)(Builtin(%a) @{kind=MOVE} : M_4&&)
+  exit { end %b }
+}
+
+fn p C_5.ctor(%other: const C_5&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_5(%a: C_5) {
+  let %b: C_5 = copy C_5.ctor(const C_5&)(Builtin(%a) @{kind=MOVE} : C_5&&)
+  exit { end %b }
+}
+
+fn p test_6(%a: T_6) {
+  let %b: T_6 = Builtin(%a) @{kind=MOVE} : T_6&&
+  exit { end %b }
+}
+
+fn p M_7.ctor(%other: const M_7&) {
+  ZeroInit(%this.#0)
+}
+
+fn p M_7.ctor(%other: M_7&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_7(%a: M_7, %b: M_7) {
+  %b = Builtin(%a) @{kind=MOVE} : M_7&& @{kind=MOVE_ASSIGN, fnInstance=M_7.ctor(M_7&&)}
+}
+
+fn p C_8.ctor(%other: const C_8&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_8(%a: C_8, %b: C_8) {
+  %b = %a @{kind=COPY_ASSIGN, fnInstance=C_8.ctor(const C_8&)}
+}
+
+fn p test_9(%a: T_9, %b: T_9) {
+  %b = %a @{kind=MEMCPY}
+}
+
+fn p test_10(%b: T_10) {
+  %b = StructLit(FieldInit(int(1)) @{fieldIndex=#0}, FieldInit(true) @{fieldIndex=#1}) @{structInstance=T_10} : T_10 @{kind=STEAL_TEMPORARY}
+}
+
+fn p D_11.ctor(%other: const D_11&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_11.dtor() {
+}
+
+fn p test_11(%a: D_11, %b: D_11) {
+  %b = %a @{kind=COPY_ASSIGN, fnInstance=D_11.ctor(const D_11&), dtorFn=D_11.dtor()}
+  exit { drop %b via D_11.dtor(); drop %a via D_11.dtor() }
+}
+
+fn p D_12.ctor(%other: const D_12&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_12.dtor() {
+}
+
+fn p test_12(%b: D_12) {
+  %b = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_12} : D_12 @{kind=STEAL_TEMPORARY, dtorFn=D_12.dtor()}
+  exit { drop %b via D_12.dtor() }
+}
+
+fn p D_13.ctor(%other: const D_13&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_13.dtor() {
+}
+
+fn p test_13(%a: D_13, %b: D_13) {
+  unsafe {
+    %b = %a @{kind=COPY_ASSIGN, fnInstance=D_13.ctor(const D_13&)}
+  }
+  exit { drop %b via D_13.dtor(); drop %a via D_13.dtor() }
+}
+
+fn p D_14.ctor(%other: const D_14&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_14.dtor() {
+}
+
+fn p test_14(%a: D_14) {
+  let %b: D_14 = zero
+  %b = %a @{kind=COPY_ASSIGN, fnInstance=D_14.ctor(const D_14&), dtorFn=D_14.dtor()}
+  exit { drop %b via D_14.dtor(); drop %a via D_14.dtor(); end %b }
+}
+
+fn p D_15.ctor(%other: const D_15&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_15.dtor() {
+}
+
+fn f<D_15> test_15() {
+  %result = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_15} : D_15 @{kind=STEAL_TEMPORARY}
+  %result = StructLit(FieldInit(int(2)) @{fieldIndex=#0}) @{structInstance=D_15} : D_15 @{kind=STEAL_TEMPORARY, dtorFn=D_15.dtor()}
+}
+
+fn p D_16.ctor(%other: const D_16&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_16.dtor() {
+}
+
+fn f<D_16> test_16(%second: bool) {
+  %result = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_16} : D_16 @{kind=STEAL_TEMPORARY}
+  if %second {
+    %result = StructLit(FieldInit(int(2)) @{fieldIndex=#0}) @{structInstance=D_16} : D_16 @{kind=STEAL_TEMPORARY, dtorFn=D_16.dtor()}
+  }
+}
+
+fn p D_17.ctor(%other: const D_17&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_17.dtor() {
+}
+
+fn f<D_17> test_17(%a: D_17) {
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_17.ctor(const D_17&)}
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_17.ctor(const D_17&), dtorFn=D_17.dtor()}
+  exit { drop %a via D_17.dtor() }
+}
+
+fn p D_18.ctor(%other: const D_18&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_18.dtor() {
+}
+
+fn f<D_18> test_18(%first: bool) {
+  if %first {
+    %result = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_18} : D_18 @{kind=STEAL_TEMPORARY}
+  }
+  %result = StructLit(FieldInit(int(2)) @{fieldIndex=#0}) @{structInstance=D_18} : D_18 @{kind=STEAL_TEMPORARY}
+}
+
+fn p D_19.ctor(%other: const D_19&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_19.dtor() {
+}
+
+fn f<D_19> test_19(%more: bool) {
+  while %more {
+    %result = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_19} : D_19 @{kind=STEAL_TEMPORARY}
+  }
+  %result = StructLit(FieldInit(int(2)) @{fieldIndex=#0}) @{structInstance=D_19} : D_19 @{kind=STEAL_TEMPORARY}
+}
+
+fn p D_20.ctor(%other: const D_20&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_20.dtor() {
+}
+
+fn f<D_20> test_20(%a: D_20, %first: bool) {
+  if %first {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_20.ctor(const D_20&)}
+  }
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_20.ctor(const D_20&)}
+  exit { drop %a via D_20.dtor() }
+}
+
+fn p D_21.ctor(%other: const D_21&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_21.dtor() {
+}
+
+fn f<D_21> test_21(%a: D_21, %first: bool) {
+  if %first {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_21.ctor(const D_21&)}
+  } else {
+    Builtin("none") @{kind=PRINTF} : int
+  }
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_21.ctor(const D_21&)}
+  exit { drop %a via D_21.dtor() }
+}
+
+fn p D_22.ctor(%other: const D_22&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_22.dtor() {
+}
+
+fn f<D_22> test_22(%a: D_22, %stop: bool) {
+  do {
+    if %stop {
+      break @{target=DoWhile}
+    }
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_22.ctor(const D_22&)}
+  } while false
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_22.ctor(const D_22&)}
+  exit { drop %a via D_22.dtor() }
+}
+
+fn p D_23.ctor(%other: const D_23&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_23.dtor() {
+}
+
+fn f<D_23> test_23(%first: bool) {
+  if %first {
+    %result = StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=D_23} : D_23 @{kind=STEAL_TEMPORARY}
+  } else {
+    %result = StructLit(FieldInit(int(2)) @{fieldIndex=#0}) @{structInstance=D_23} : D_23 @{kind=STEAL_TEMPORARY}
+  }
+  %result = StructLit(FieldInit(int(3)) @{fieldIndex=#0}) @{structInstance=D_23} : D_23 @{kind=STEAL_TEMPORARY, dtorFn=D_23.dtor()}
+}
+
+fn p D_24.ctor(%other: const D_24&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_24.dtor() {
+}
+
+fn f<D_24> test_24(%a: D_24, %b: D_24, %first: bool) {
+  if %first {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_24.ctor(const D_24&)}
+  } else {
+    %result = %b @{kind=COPY_ASSIGN, fnInstance=D_24.ctor(const D_24&)}
+  }
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_24.ctor(const D_24&), dtorFn=D_24.dtor()}
+  exit { drop %b via D_24.dtor(); drop %a via D_24.dtor() }
+}
+
+fn p D_25.ctor(%other: const D_25&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_25.dtor() {
+}
+
+fn f<D_25> test_25(%a: D_25, %n: int) {
+  if (%n ==[ICMP_EQ, rhsFirst] int(1)) {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_25.ctor(const D_25&)}
+  } else if (%n ==[ICMP_EQ, rhsFirst] int(2)) {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_25.ctor(const D_25&)}
+  } else {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_25.ctor(const D_25&)}
+  }
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_25.ctor(const D_25&), dtorFn=D_25.dtor()}
+  exit { drop %a via D_25.dtor() }
+}
+
+fn p D_26.ctor(%other: const D_26&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_26.dtor() {
+}
+
+fn f<D_26> test_26(%a: D_26, %c: bool) {
+  if %c {
+    return %a @{handedLocal=%a}
+  } else {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_26.ctor(const D_26&)}
+  }
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_26.ctor(const D_26&), dtorFn=D_26.dtor()}
+  exit { drop %a via D_26.dtor() }
+}
+
+fn p D_27.ctor(%other: const D_27&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_27.dtor() {
+}
+
+fn f<D_27> test_27(%a: D_27, %c: bool) {
+  if %c {
+    %result.#0 = int(1)
+  } else {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_27.ctor(const D_27&)}
+  }
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_27.ctor(const D_27&)}
+  exit { drop %a via D_27.dtor() }
+}
+
+fn p D_28.ctor(%other: const D_28&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_28.dtor() {
+}
+
+fn f<D_28> test_28(%a: D_28, %more: bool) {
+  do {
+    %result = %a @{kind=COPY_ASSIGN, fnInstance=D_28.ctor(const D_28&)}
+  } while %more
+  %result = %a @{kind=COPY_ASSIGN, fnInstance=D_28.ctor(const D_28&), dtorFn=D_28.dtor()}
+  exit { drop %a via D_28.dtor() }
+}
+
+fn p D_29.ctor(%other: const D_29&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_29.dtor() {
+}
+
+fn p test_29(%h: H_29, %a: D_29) {
+  %h.#0 = %a @{kind=COPY_ASSIGN, fnInstance=D_29.ctor(const D_29&)}
+  exit { drop %a via D_29.dtor(); drop %h via H_29.dtor() }
+}
+
+fn p D_30.ctor(%other: const D_30&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_30.dtor() {
+}
+
+fn p test_30(%h: H_30, %a: T_30) {
+  %h.#1 = %a @{kind=MEMCPY}
+  exit { drop %h via H_30.dtor() }
+}
+
+fn p D_31.ctor(%other: const D_31&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_31.dtor() {
+}
+
+fn p S_31.ctor() {
+  ZeroInit(%this.#1)
+}
+
+fn p S_31.dtor() {
+}
+
+fn p S_31.set(%v: const D_31&) {
+  %this.#0 = %v @{kind=COPY_ASSIGN, fnInstance=D_31.ctor(const D_31&)}
+}
+
+fn p D_32.ctor(%other: const D_32&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_32.dtor() {
+}
+
+fn p P_32.ctor() {
+  ZeroInit(%this.#1)
+}
+
+fn p P_32.dtor() {
+  exit { drop %this.#0 via D_32.dtor() }
+}
+
+fn p P_32.set(%v: const D_32&) {
+  %this.#0 = %v @{kind=COPY_ASSIGN, fnInstance=D_32.ctor(const D_32&), dtorFn=D_32.dtor()}
+}
+
+fn p D_33.ctor(%other: const D_33&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_33.dtor() {
+}
+
+fn p D_33.replace(%other: const D_33&) {
+  *%this = %other @{kind=COPY_ASSIGN, fnInstance=D_33.ctor(const D_33&), dtorFn=D_33.dtor()}
+}
+
+fn p D_34.ctor(%other: const D_34&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_34.dtor() {
+}
+
+fn p D_34.fresh() {
+  *%this = StructLit(FieldInit(int(3)) @{fieldIndex=#0}) @{structInstance=D_34} : D_34 @{kind=STEAL_TEMPORARY, dtorFn=D_34.dtor()}
+}
+
+fn p D_35.ctor(%other: const D_35&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_35.dtor() {
+}
+
+fn p test_35(%target: D_35*, %other: const D_35&) {
+  *%target = %other @{kind=COPY_ASSIGN, fnInstance=D_35.ctor(const D_35&), dtorFn=D_35.dtor()}
+}
+
+fn p D_36.ctor(%other: const D_36&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_36.dtor() {
+}
+
+fn p D_36.ctor(%v: int) {
+  ZeroInit(%this.#0)
+  *%this = StructLit(FieldInit(%v) @{fieldIndex=#0}) @{structInstance=D_36} : D_36 @{kind=STEAL_TEMPORARY}
+}
+
+fn p G_37.dtor() {
+  *%this = StructLit(FieldInit(int(0)) @{fieldIndex=#0}) @{structInstance=G_37} : G_37 @{kind=STEAL_TEMPORARY}
+}
+
+fn p D_38.ctor(%other: const D_38&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_38.dtor() {
+}
+
+fn p L_38.ctor(%v: int) {
+}
+
+fn p L_38.dtor() {
+  exit { drop %this.#0 via D_38.dtor() }
+}
+
+fn p L_38.replace(%other: const L_38&) {
+  *%this = %other @{kind=COPY_ASSIGN, fnInstance=L_38.ctor(const L_38&)}
+}
+
+fn p D_39.ctor(%other: const D_39&) {
+  ZeroInit(%this.#0)
+}
+
+fn p D_39.dtor() {
+}
+
+fn p B_39.ctor(%other: const B_39&) {
+  %this.#0.D_39.ctor()
+}
+
+fn p B_39.dtor() {
+  exit { drop %this.#0 via D_39.dtor() }
+}
+
+fn p D_39.ctor() {
+  ZeroInit(%this.#0)
+}
+
+fn p B_39.replace(%other: const B_39&) {
+  *%this = %other @{kind=COPY_ASSIGN, fnInstance=B_39.ctor(const B_39&), dtorFn=B_39.dtor()}
+}
+
+fn p C_40.ctor(%other: const C_40&) {
+  ZeroInit(%this.#0)
+}
+
+fn p test_40(%r: C_40&, %a: C_40) {
+  %r = %a @{kind=COPY_ASSIGN, fnInstance=C_40.ctor(const C_40&)}
+}
+
+fn p op.assign(%lhs: O_41&, %rhs: const O_41&) {
+}
+
+fn p test_41(%a: O_41, %b: O_41) {
+  OpOverloadCall(%b, %a) @{fnInstance=op.assign(O_41&,const O_41&), visitsFirst, rhsFirst}
+}
+
+fn p op.assign(%lhs: O_42&, %rhs: const O_42&) {
+}
+
+fn p test_42(%a: O_42) {
+  let %b: O_42 = %a
+  exit { end %b }
+}
+
+fn p C_43.ctor(%other: const C_43&) {
+  ZeroInit(%this.#0)
+}
+
+fn f<int> op.plus(%lhs: C_43, %rhs: C_43) {
+  return int(1)
+}
+
+fn f<int> test_43(%a: C_43, %b: C_43) {
+  return OpOverloadCall(copy %a via C_43.ctor(const C_43&), copy %b via C_43.ctor(const C_43&)) @{fnInstance=op.plus(C_43,C_43), visitsFirst}
+}
+
+fn p C_44.ctor(%other: const C_44&) {
+  ZeroInit(%this.#0)
+}
+
+fn f<int> op.minus(%lhs: const C_44&, %rhs: const C_44&) {
+  return int(1)
+}
+
+fn f<int> test_44(%a: C_44, %b: C_44) {
+  return OpOverloadCall(%a, %b) @{fnInstance=op.minus(const C_44&,const C_44&), visitsFirst}
+}
+
+fn p C_45.ctor(%other: const C_45&) {
+  ZeroInit(%this.#0)
+}
+
+fn f<C_45> test_45(%a: C_45) {
+  return %a @{handedLocal=%a}
+}
+
+fn p C_46.ctor(%other: const C_46&) {
+  ZeroInit(%this.#0)
+}
+
+fn f<C_46> test_46(%r: const C_46&) {
+  return %r @{mode=COPY_TO_SRET, ctorFn=C_46.ctor(const C_46&)}
+}
+
+fn p C_47.ctor(%other: const C_47&) {
+  ZeroInit(%this.#0)
+}
+
+fn f<C_47> test_47() {
+  return StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_47} : C_47
+}
+
+fn p Box_48<int>.run<int>() {
+}
+
+fn p test_48(%box: Box_48<int>&) {
+  let %i: I_48* = &%box
+  exit { end %i }
+}
+
+fn p Box_49<int>.run<int>() {
+}
+
+fn p test_49(%box: Box_49<int>&) {
+  let %i: I_49* = Cast(&%box) @{kind=PTR_TO_PTR} : I_49*
+  exit { end %i }
+}
+
+fn p Box_50<int>.run<int>() {
+}
+
+fn p test_50(%box: Box_50<int>&) {
+  let %h: H_50 = StructLit(FieldInit(&%box) @{fieldIndex=#0}) @{structInstance=H_50} : H_50
+  exit { end %h }
+}
+
+fn main() {
+}
+
+fn p H_29.ctor(%other: const H_29&) {
+  %this.#0.D_29.ctor(const D_29&)(ref %other.#0)
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}
+
+fn p H_29.dtor() {
+  exit { drop %this.#0 via D_29.dtor() }
+}
+
+fn p H_30.ctor(%other: const H_30&) {
+  %this.#0.D_30.ctor(const D_30&)(ref %other.#0)
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}
+
+fn p H_30.dtor() {
+  exit { drop %this.#0 via D_30.dtor() }
+}
+
+fn p P_32.ctor(%other: const P_32&) {
+  %this.#0.D_32.ctor(const D_32&)(ref %other.#0)
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}
+
+fn p L_38.ctor(%other: const L_38&) {
+  %this.#0.D_38.ctor(const D_38&)(ref %other.#0)
+}
+
+fn p Box_48<int>.ctor<int>() {
+  VtableStore(%this.#0, _) @{structInstance=Box_48<int>}
+  ZeroInit(%this.#1)
+}
+
+fn p Box_48<int>.ctor<int>(%other: const Box_48<int>&) {
+  %this.#0 = %other.#0 @{kind=MEMCPY}
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}
+
+fn p Box_49<int>.ctor<int>() {
+  VtableStore(%this.#0, _) @{structInstance=Box_49<int>}
+  ZeroInit(%this.#1)
+}
+
+fn p Box_49<int>.ctor<int>(%other: const Box_49<int>&) {
+  %this.#0 = %other.#0 @{kind=MEMCPY}
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}
+
+fn p Box_50<int>.ctor<int>() {
+  VtableStore(%this.#0, _) @{structInstance=Box_50<int>}
+  ZeroInit(%this.#1)
+}
+
+fn p Box_50<int>.ctor<int>(%other: const Box_50<int>&) {
+  %this.#0 = %other.#0 @{kind=MEMCPY}
+  %this.#1 = %other.#1 @{kind=MEMCPY}
+}

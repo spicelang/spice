@@ -1,0 +1,117 @@
+// A field of a field that is held by value is a part of the object too, the pointer of a field is only a part itself: the value that it points to is not
+type Inner_1 struct {
+    int n
+}
+
+p Inner_1.bump() { this.n++; }
+
+const f<int> Inner_1.get() { return this.n; }
+
+type Box_1 struct {
+    int value
+    Inner_1 inner
+    Inner_1* ptr
+}
+
+p Box_1.bump() { this.value++; }
+
+const f<int> Box_1.read() { return this.value; }
+
+const p Box_1.fine() {
+    this.ptr.n = 4;
+}
+
+// A method without `const`, and a function that writes to a field of a struct, are fine
+type Inner_2 struct {
+    int n
+}
+
+p Inner_2.bump() { this.n++; }
+
+const f<int> Inner_2.get() { return this.n; }
+
+type Box_2 struct {
+    int value
+    Inner_2 inner
+    Inner_2* ptr
+}
+
+p Box_2.bump() { this.value++; }
+
+const f<int> Box_2.read() { return this.value; }
+
+p Box_2.fine() {
+    this.value = 3;
+    this.inner.n++;
+}
+
+p other_2(Box_2& box) {
+    box.value = 1;
+}
+
+// A write to a local variable of a const method is none to the object
+type Inner_3 struct {
+    int n
+}
+
+p Inner_3.bump() { this.n++; }
+
+const f<int> Inner_3.get() { return this.n; }
+
+type Box_3 struct {
+    int value
+    Inner_3 inner
+    Inner_3* ptr
+}
+
+p Box_3.bump() { this.value++; }
+
+const f<int> Box_3.read() { return this.value; }
+
+const f<int> Box_3.sum() {
+    int total = this.value;
+    total += 1;
+    total++;
+    return total;
+}
+
+// A receiver that is not const never warns
+type Inner_4 struct {
+    int n
+}
+
+p Inner_4.bump() { this.n++; }
+
+const f<int> Inner_4.get() { return this.n; }
+
+type Box_4 struct {
+    int value
+    Inner_4 inner
+    Inner_4* ptr
+}
+
+p Box_4.bump() { this.value++; }
+
+const f<int> Box_4.read() { return this.value; }
+
+p test_4(Box_4& ref, Box_4* ptr) {
+    Box_4 value;
+    value.bump();
+    ref.bump();
+    ptr.bump();
+    ref.inner.bump();
+}
+
+// An inline array, a union field and the dereference of `this` are parts of the object, a ternary of two parts is a reference to one of them
+type A_5 struct {
+    int[2] items
+    int* data
+}
+
+const p A_5.fine(int* other) {
+    *this.data = 1;
+    int[2] local = [1, 2];
+    local[0] = 3;
+}
+
+f<int> main() {}

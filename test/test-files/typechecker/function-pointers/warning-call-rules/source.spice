@@ -1,0 +1,11 @@
+// A discarded result of a function pointer is a warning. A procedure pointer has none
+f<int> twice(int value) {
+    return value * 2;
+}
+
+p test() {
+    f<int>(int) fct = twice;
+    fct(1);
+}
+
+f<int> main() {}

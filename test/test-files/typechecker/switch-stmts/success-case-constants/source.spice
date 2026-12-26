@@ -1,0 +1,59 @@
+// A switch without default branch returns, if the case branches name all items of one enum
+type Fruit_1 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_1 enum {
+    LIGHT,
+    DARK
+}
+
+f<int> test_1(Fruit_1 fruit) {
+    switch fruit {
+        case Fruit_1::APPLE: { return 1; }
+        case Fruit_1::BANANA, Fruit_1::CHERRY: { return 2; }
+    }
+}
+
+// A global of an integer-like type is a case constant, a global of another type and an unknown name are not
+const int LIMIT_2 = 3;
+
+f<int> test_2(int v) {
+    switch v {
+        case LIMIT_2: { return 1; }
+        default: { return 0; }
+    }
+}
+
+// An enum item is a case constant, its type is the type of the switch expression
+type Fruit_3 enum {
+    APPLE,
+    BANANA,
+    CHERRY
+}
+
+type Shade_3 enum {
+    LIGHT,
+    DARK
+}
+
+f<int> test_3(int v) {
+    switch v {
+        case Fruit_3::APPLE: { return 1; }
+        default: { return 0; }
+    }
+}
+
+// The type of the switch expression: the integer-like types are valid, `double` and `string` are not. The branches are not visited after that error
+f<int> test_4(short a, long b, byte c, char d, bool e) {
+    switch a { default: {} }
+    switch b { default: {} }
+    switch c { default: {} }
+    switch d { default: {} }
+    switch e { default: {} }
+    return 0;
+}
+
+f<int> main() {}

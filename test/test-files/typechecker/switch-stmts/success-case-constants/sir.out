@@ -1,0 +1,61 @@
+module source.spice
+
+fn f<int> test_1(%fruit: int) {
+  switch %fruit @{coversAllEnumItems} {
+    case int(0) {
+      return int(1)
+    }
+    case int(1), int(2) {
+      return int(2)
+    }
+  }
+}
+
+fn f<int> test_2(%v: int) {
+  switch %v {
+    case @LIMIT_2 {
+      return int(1)
+    }
+    default {
+      return int(0)
+    }
+  }
+}
+
+fn f<int> test_3(%v: int) {
+  switch %v {
+    case int(0) {
+      return int(1)
+    }
+    default {
+      return int(0)
+    }
+  }
+}
+
+fn f<int> test_4(%a: short, %b: long, %c: byte, %d: char, %e: bool) {
+  switch %a {
+    default {
+    }
+  }
+  switch %b {
+    default {
+    }
+  }
+  switch %c {
+    default {
+    }
+  }
+  switch %d {
+    default {
+    }
+  }
+  switch %e {
+    default {
+    }
+  }
+  return int(0)
+}
+
+fn main() {
+}

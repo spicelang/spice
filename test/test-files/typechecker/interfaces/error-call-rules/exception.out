@@ -1,0 +1,32 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:5:
+Referenced undefined function: Function/procedure 'Shape_1.volume()' could not be found
+
+7  shape.volume();
+   ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:16:5:
+Referenced undefined function: Function/procedure 'Shape_2.scale(string)' could not be found
+
+16  shape.scale("two");
+    ^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:25:5:
+Interface returned by value: The method 'copy' returns the interface 'Shape_3' by value, so it cannot be called through the interface 'Shape_3'. Call it on the struct, that implements the interface, instead
+
+25  shape.copy();
+    ^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:34:5:
+Interface returned by value: The method 'copy' returns the interface 'Shape_4' by value, so it cannot be called through the interface 'Shape_4'. Call it on the struct, that implements the interface, instead
+
+34  shape.copy();
+    ^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:53:5:
+Interface returned by value: The method 'inner' returns the interface 'IBox_5<int>' by value, so it cannot be called through the interface 'IWrap_5<int>'. Call it on the struct, that implements the interface, instead
+
+53  wrap.inner();
+    ^^^^^^^^^^^^

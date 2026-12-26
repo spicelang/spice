@@ -1,0 +1,10 @@
+// The prefix operators on a struct follow the rules of any other type: `&` takes its address, `-` is no match. `~` may be overloaded (5b)
+type T struct {
+    int x
+}
+
+p test(T t) {
+    dyn n = ~t;
+}
+
+f<int> main() {}

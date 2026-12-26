@@ -1,0 +1,136 @@
+// A local or a parameter of a function type is called with arguments of the parameter types
+f<int> twice_1(int value) {
+    return value * 2;
+}
+
+p test_1(f<int>(int) param) {
+    f<int>(int) fct = twice_1;
+    int a = fct(2);
+    int b = param(3);
+}
+
+// A procedure pointer has no value: the call is a statement, and its "result" cannot be used (#2106)
+p show_2() {}
+
+p test_2() {
+    p() proc = show_2;
+    proc();
+}
+
+// An lvalue does not bind to an rvalue reference parameter
+p consume_3(int&& value) {}
+
+p test_3() {
+    p(int&&) fct = consume_3;
+    fct(1);
+}
+
+// A temporary only binds to a const or rvalue reference parameter (#2107)
+p show_4(const int& value) {}
+
+p test_4() {
+    p(const int&) fct = show_4;
+    fct(1);
+}
+
+p change_5(int& value) {}
+
+p test_5() {
+    p(int&) fct = change_5;
+    int a = 1;
+    fct(a);
+}
+
+// A discarded result of a function pointer is a warning. A procedure pointer has none
+p show_6() {}
+
+p test_6() {
+    p() proc = show_6;
+    proc();
+}
+
+// The value of an expression is called, if it is a function or procedure
+f<int> twice_7(int value) {
+    return value * 2;
+}
+
+f<f<int>(int)> getTwice_7() {
+    return twice_7;
+}
+
+p test_7() {
+    int a = getTwice_7()(2);
+}
+
+// A field with a function pointer is called like a method, also through a composed field
+f<int> identity_8(int x) {
+    return x;
+}
+
+type Holder_8 struct {
+    f<int>(int) callback
+}
+
+p test_8() {
+    Holder_8 holder;
+    holder.callback = identity_8;
+    int a = holder.callback(1);
+}
+
+f<int> identity_9(int x) {
+    return x;
+}
+
+type Holder_9 struct {
+    f<int>(int) callback
+}
+
+type Wrapper_9 struct {
+    compose Holder_9 holder
+}
+
+p test_9() {
+    Wrapper_9 wrapper;
+    int a = wrapper.callback(1);
+}
+
+// A method of the name wins against the field, a name that is neither is not found
+f<int> identity_10(int x) {
+    return x;
+}
+
+type Holder_10 struct {
+    f<int>(int) callback
+}
+
+p Holder_10.callback(bool flag) {}
+
+p test_10() {
+    Holder_10 holder;
+    holder.callback(true);
+}
+
+// A pointer or reference to a function is called like the function. The result has no public qualifier
+f<int> twice_11(int value) {
+    return value * 2;
+}
+
+p test_11(f<int>(int)& fct) {
+    int a = fct(2);
+}
+
+public type S_12 struct {
+    int value
+}
+
+f<S_12> make_12() {
+    S_12 s;
+    return s;
+}
+
+p test_12() {
+    f<S_12>() fct = make_12;
+    S_12 s = fct();
+}
+
+f<int> main() {}

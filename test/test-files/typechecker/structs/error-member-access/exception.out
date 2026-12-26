@@ -1,0 +1,62 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:8:5:
+Cannot re-assign constant variable: Trying to assign value to an immutable variable of type int
+
+8  box.value = 3;
+   ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:17:5:
+Cannot re-assign constant variable: Trying to assign value to an immutable variable of type int
+
+17  box.value = 3;
+    ^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:26:12:
+Referenced undefined variable: Field 'f3' not found in struct TestStruct_3
+
+26  return s.f3;
+           ^^^^
+
+[Error|Semantic] ./source.spice:39:12:
+Referenced undefined variable: Field 'f4' not found in struct C_4
+
+39  return c.f4;
+           ^^^^
+
+[Error|Semantic] ./source.spice:48:12:
+Referenced undefined variable: Field 'zzz' not found in struct S_5
+
+48  return ptr.zzz;
+           ^^^^^^^
+
+[Error|Semantic] ./source.spice:54:5:
+Member access is only allowed on structs and Strings: Cannot apply member access operator on double
+
+54  doubleVar.test = 1;
+    ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:59:12:
+Member access is only allowed on structs and Strings: Cannot apply member access operator on int*
+
+59  return ptr.x;
+           ^^^^^
+
+[Error|Semantic] ./source.spice:68:12:
+Member access is only allowed on structs and Strings: Cannot apply member access operator on ICounter_8*
+
+68  return c.count;
+           ^^^^^^^
+
+[Error|Semantic] ./source.spice:73:12:
+Referenced undefined variable: The variable 'missing' could not be found
+
+73  return missing.field;
+           ^^^^^^^
+
+[Error|Semantic] ./source.spice:84:5:
+Referenced undefined variable: Field 'c' not found in union TestUnion_10
+
+84  u.c = 5;
+    ^^^
