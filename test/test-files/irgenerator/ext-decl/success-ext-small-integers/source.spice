@@ -1,0 +1,6 @@
+ext f<unsigned short> htons(unsigned short);
+
+f<int> main() {
+    unsigned short value = 1s;
+    printf("%d\n", cast<int>(htons(value)));
+}
