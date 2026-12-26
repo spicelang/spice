@@ -362,6 +362,7 @@ public f<MemResult> ConstMemory.fill(const ConstPointer& pointer, byte value, un
 /**
  * Copy bytes between two ranges, like `memmove`: the ranges may overlap. Bytes that were never written stay unwritten in the target
  */
+#[testOnly]
 public f<MemResult> ConstMemory.copy(const ConstPointer& target, const ConstPointer& source, unsigned long size) {
     Vector<byte> data;
     const MemResult status = this.read(source, size, data);

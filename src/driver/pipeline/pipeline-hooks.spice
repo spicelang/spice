@@ -228,7 +228,7 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
         ok = this.verifyBodies(mainModule);
         if ok {
             // A failed assertion is a soft error, which the scheduler reports with the others of the middle end
-            checkStaticAsserts(*this.sema, *this.interner, this.bodies, this.consts, this.getTargetLayout(), this.sink, *this.sourceManager);
+            const bool _ = checkStaticAsserts(*this.sema, *this.interner, this.bodies, this.consts, this.getTargetLayout(), this.sink, *this.sourceManager);
         }
     }
     this.sema.manifestations = nil<IManifestationHooks*>;
