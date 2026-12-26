@@ -11,3 +11,6 @@ f<int> okParams(int a, int b, int c) {
 f<int> main() {
     return tooManyParams(1, 2, 3, 4, 5, 6, 7) + okParams(1, 2, 3);
 }
+
+// Violation: a procedure is named as such in the finding
+p tooManyParamsProc(int a, int b, int c, int d, int e, int g, int h) {}

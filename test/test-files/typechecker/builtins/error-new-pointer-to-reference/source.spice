@@ -1,0 +1,5 @@
+f<int> main() {
+    unsafe {
+        __new<int&>();
+    }
+}

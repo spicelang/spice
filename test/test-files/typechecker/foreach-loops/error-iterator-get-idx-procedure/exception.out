@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:19:5:
+Invalid iterator: The function 'getIdx' of the iterator has to return a value, but it is a procedure
+
+19  foreach long i, int item : idx {}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:5:1:
+Interface method not implemented: The struct 'Idx' does not implement method 'f<Pair<unsigned long,int&>> IIterator<int>.getIdx<int>()'. The return type does not match.
+
+5  type Idx<T> struct : IIterator<T> {
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

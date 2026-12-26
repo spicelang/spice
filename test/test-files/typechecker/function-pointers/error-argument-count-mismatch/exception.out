@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:13:
+Referenced undefined function: Expected and actual number of arguments do not match
+
+7  int a = fct(1, 2);
+           ^^^^^^^^^

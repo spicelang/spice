@@ -1,0 +1,9 @@
+type Item struct {
+    int value
+}
+
+f<int> main() {
+    Item item;
+    Item* ptr = &item;
+    ptr++;
+}

@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:13:24:
+Unknown datatype: Could not find struct 'Box<string>'
+
+13  int> get<G>(G first, Outer<G>* outer = nil<Outer<G>*>) {
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

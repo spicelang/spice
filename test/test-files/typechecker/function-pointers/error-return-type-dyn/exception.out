@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:1:18:
+Unexpected dyn type: Function types cannot have return type dyn
+
+1  type Bad alias f<dyn>(int);
+                    ^^^

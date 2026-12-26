@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:5:
+The type of a field value does not match the declaration: Type of the default values does not match the field type
+
+2  int[2] a = [1.5, 2.5]
+   ^^^^^^^^^^^^^^^^^^^^^

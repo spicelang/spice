@@ -1,0 +1,12 @@
+type N int|double;
+
+type Box<N> struct {
+    N value
+}
+
+f<int> main() {
+    unsafe {
+        byte* mem;
+        __placement_new<Box<string>>(mem);
+    }
+}

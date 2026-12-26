@@ -1,0 +1,10 @@
+type V struct {
+    int x = 1
+}
+
+p V.ctor(const V& other) {}
+
+f<int> main() {
+    V v;
+    return v.x;
+}
