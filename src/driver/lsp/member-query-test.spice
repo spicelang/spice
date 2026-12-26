@@ -1,0 +1,50 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/driver/lsp/member-query";
+import "@/driver/lsp/positions";
+
+// The text that is analyzed for a completion at the `@`, empty if the cursor is at no member
+f<String> probeTextAt(const string source) {
+    const String marked = String(source);
+    const unsigned long offset = cast<unsigned long>(marked.find("@"));
+    String text = marked.getSubstring(0ul, cast<long>(offset));
+    text += marked.getSubstring(offset + 1ul);
+    result = String();
+    const bool isMember = buildMemberProbeText(String("/spice-member-test/main.spice"), text, getPosition(text, offset, true), true, result);
+    if !isMember {
+        result = String();
+    }
+}
+
+#[test]
+f<bool> testMemberProbeClosesTheStatement() {
+    assert probeTextAt("p f() {\n    a.@\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    // The word at the cursor is replaced, with the arguments of a call
+    assert probeTextAt("p f() {\n    a.b@c(1, (2));\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    assert probeTextAt("p f() {\n    g([a.@\n}\n") == String("p f() {\n    g([a.__spiceCompletion]);\n}\n");
+    assert probeTextAt("p f() {\n    if a.@\n}\n") == String("p f() {\n    if a.__spiceCompletion {}\n}\n");
+    assert probeTextAt("p f() {\n    x = a.@ // Why\n}\n") == String("p f() {\n    x = a.__spiceCompletion ;\n}\n");
+    assert probeTextAt("p f() {\n    a.b@(1,\n}\n") == String("p f() {\n    a.__spiceCompletion;\n}\n");
+    // Open blocks are closed
+    assert probeTextAt("p f() {\n    a.@") == String("p f() {\n    a.__spiceCompletion;\n}");
+    return true;
+}
+
+#[test]
+f<bool> testMemberProbeKeepsWhatGoesOn() {
+    assert probeTextAt("p f() {\n    g(a.@, 1);\n}\n") == String("p f() {\n    g(a.__spiceCompletion, 1);\n}\n");
+    assert probeTextAt("p f() {\n    if a.@ {\n    }\n}\n") == String("p f() {\n    if a.__spiceCompletion {\n    }\n}\n");
+    assert probeTextAt("p f() {\n    a.@\n        .b();\n}\n") == String("p f() {\n    a.__spiceCompletion\n        .b();\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testMemberProbeNeedsAMember() {
+    assert probeTextAt("p f() {\n    a@\n}\n").isEmpty();
+    assert probeTextAt("p f() {\n    1.@\n}\n").isEmpty();
+    assert probeTextAt("p f(int args...@) {}\n").isEmpty();
+    assert probeTextAt("p f() {\n    // a.@\n}\n").isEmpty();
+    assert probeTextAt("p f() {\n    print(\"a.@\");\n}\n").isEmpty();
+    return true;
+}

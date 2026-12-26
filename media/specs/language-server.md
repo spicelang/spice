@@ -184,7 +184,12 @@ out, so that the statement around it does not break the rest. What the document 
 registry of its module, stored in the index of the last analysis. Builtin functions and keywords are not offered, and std
 and package files only offer their own names.
 
-Completion after `foo.` needs a member access node with a missing member name, so that the type of `foo` is still known.
+Completion after `foo.` needs the type of `foo` in the current text, which no snapshot has. The unfinished member name is
+replaced by a placeholder, the arguments of a call of it are left out, and the statement and the open blocks around it are
+closed. So the parser builds an ordinary member access node. This text is analyzed like the document, and the member
+checker answers the access of the placeholder with the members of the receiver (`MemberProbe`): the fields, also of
+composed fields, and the methods. The snapshots are not affected. As in the index, a generic body that is never
+instantiated has no types, so nothing is offered in it.
 
 References and rename must cover all files that can see a declaration, not only those reachable from one root. The server
 analyzes every root of the workspace for these requests. Rename rejects declarations in std and package files.
@@ -237,8 +242,8 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
 - [x] Phase 3: navigation
     - [x] Symbol index
     - [x] Document symbols, go to definition, hover
-- [ ] Phase 4: completion
+- [x] Phase 4: completion
     - [x] Scope query at a position
-    - [ ] Member completion on incomplete code
+    - [x] Member completion on incomplete code
 - [ ] Phase 5: references and rename
     - [ ] Workspace-wide index

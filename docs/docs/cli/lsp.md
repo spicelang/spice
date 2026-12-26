@@ -3,7 +3,7 @@ title: LSP command
 ---
 
 With the `lsp` command you can start the Spice language server, which gives editors with support for the
-[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation and formatting for Spice.
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation, completion and formatting for Spice.
 
 ## Usage
 You can use the lsp command like that:
@@ -25,10 +25,12 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
 - **Outline:** The declarations of a file, including unsaved changes.
 - **Go to definition and hover:** Where a name is declared, and the declaration with its doc comment. Both know the
   program as it was last checked, so save the file to find new or moved names.
-- **Completion:** The names that are visible at the cursor, also behind `::`. Members behind a `.` are not offered yet.
+- **Completion:** The names that are visible at the cursor, also behind `::`. Behind a `.`, the fields and methods of the
+  value, of which an imported type only offers the public ones. The server checks the current text for this, so it also
+  works with unsaved changes, but takes as long as a check of the program.
 
-The server is at an early stage. It does not check while you type, and it has no member completion, references or renaming
-yet. Names in a generic function or struct that is never used cannot be navigated.
+The server is at an early stage. It does not check while you type, and it has no references or renaming yet. Names in a
+generic function or struct that is never used cannot be navigated, and members behind a `.` in it are not offered.
 
 ## Which program is checked
 If the project of a file has a `spice.toml`, the server checks the program of its `entry`. A file that the entry does not

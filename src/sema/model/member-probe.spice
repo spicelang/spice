@@ -1,0 +1,33 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/syntax/ast/ast-node";
+
+/**
+ * A member of a value, and the declaration that it stands for
+ */
+public type ProbedMember struct {
+    public Symbol name
+    public ModuleId module // The module of the declaration
+    public NodeId declNode // The node of the method, or of the struct or union of a field
+    public Symbol field // The name of the field, `noSymbol()` for a method
+}
+
+/**
+ * The question of the language server for the members of a value: the check of the member access with the placeholder name answers it. A build does not have one
+ */
+public type MemberProbe struct {
+    public Symbol placeholder // The member name that is asked about
+    public bool isAnswered
+    public Vector<ProbedMember> members
+}
+
+public p MemberProbe.ctor(Symbol placeholder) {
+    this.placeholder = placeholder;
+    this.isAnswered = false;
+}

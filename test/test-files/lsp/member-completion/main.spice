@@ -1,0 +1,27 @@
+import "lib" as lib;
+
+type T dyn;
+
+type Inner struct {
+    int depth
+}
+
+type Pair<T> struct {
+    T first
+    compose Inner inner
+    lib::Shape shape
+}
+
+public type Ranked interface {
+    public f<int> rank();
+}
+
+type Number union {
+    int whole
+    double real
+}
+
+p Pair.clear() {}
+
+f<int> main() {
+}

@@ -14,6 +14,7 @@ import "@/driver/lsp/channel";
 import "@/driver/lsp/document-symbols";
 import "@/driver/lsp/format-document";
 import "@/driver/lsp/json-util";
+import "@/driver/lsp/member-query";
 import "@/driver/lsp/navigation";
 import "@/driver/lsp/overlay-file-system";
 import "@/driver/lsp/positions";
@@ -204,7 +205,7 @@ p LspServer.initialize(const String& id, JsonValue* params) {
     String response = String("{\"capabilities\":{\"positionEncoding\":");
     response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
     // Full document sync, and a notification on every save
-    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\":\"]}},";
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
     response += "\"serverInfo\":{\"name\":\"spice\"}}";
     this.sendResult(id, response);
 }
@@ -307,17 +308,8 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
     if isStdFile(path) {
         return;
     }
-    RealFileSystem realFileSystem;
-    IFileSystem* base = &realFileSystem;
-    OverlayFileSystem overlay = OverlayFileSystem(base);
-    foreach const LspDocument& openDocument : this.documents {
-        overlay.addDocument(openDocument.path, openDocument.text);
-    }
-    // Several URIs can name the same file, so the analyzed document goes last
-    overlay.addDocument(path, this.documents.get(documentIndex).text);
-    IFileSystem* fileSystem = &overlay;
     AnalysisResult analysis;
-    const String root = analyzeDocument(path, this.utf8, fileSystem, analysis);
+    const String root = this.analyzeText(path, this.documents.get(documentIndex).text, analysis);
     LspDocument& document = this.documents.get(documentIndex);
     const String previousRoot = document.root;
     document.root = root;
@@ -341,6 +333,20 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
         }
     }
     this.publishFiles(affected);
+}
+
+// Analyze the program of a document, with the text of the document and the ones of the other open documents
+f<String> LspServer.analyzeText(const String& path, const String& text, AnalysisResult& analysis, bool probesMembers = false) {
+    RealFileSystem realFileSystem;
+    IFileSystem* base = &realFileSystem;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    foreach const LspDocument& openDocument : this.documents {
+        overlay.addDocument(openDocument.path, openDocument.text);
+    }
+    // Several URIs can name the same file, so the analyzed text goes last
+    overlay.addDocument(path, text);
+    IFileSystem* fileSystem = &overlay;
+    return analyzeDocument(path, this.utf8, fileSystem, analysis, probesMembers);
 }
 
 f<bool> LspServer.isRootInUse(const String& root) {
@@ -572,30 +578,52 @@ p LspServer.completion(const String& id, JsonValue* params) {
         return;
     }
     const LspDocument& document = this.documents.get(cast<unsigned long>(index));
-    const long symbols = this.findSymbols(document);
-    const SymbolIndex* names = nil<const SymbolIndex*>;
-    if symbols >= 0l {
-        const RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
-        names = &entry.symbols;
+    Vector<ScopeName> names;
+    String probeText;
+    if buildMemberProbeText(document.path, document.text, cursor, this.utf8, probeText) {
+        this.findMemberNames(document.path, probeText, names);
+    } else {
+        const long symbols = this.findSymbols(document);
+        const SymbolIndex* scopeIndex = nil<const SymbolIndex*>;
+        if symbols >= 0l {
+            const RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
+            scopeIndex = &entry.symbols;
+        }
+        findScopeNames(document.path, document.text, cursor, this.utf8, scopeIndex, names);
     }
-    Vector<ScopeName> scopeNames;
-    findScopeNames(document.path, document.text, cursor, this.utf8, names, scopeNames);
     String response = String("[");
     bool first = true;
-    foreach const ScopeName& scopeName : scopeNames {
+    foreach const ScopeName& name : names {
         response += first ? "{\"label\":" : ",{\"label\":";
-        response += quoteJson(scopeName.name);
+        response += quoteJson(name.name);
         response += ",\"kind\":";
-        response += toString(getCompletionKind(scopeName.kind));
-        if !scopeName.signature.isEmpty() {
+        response += toString(getCompletionKind(name.kind));
+        if !name.signature.isEmpty() {
             response += ",\"detail\":";
-            response += quoteJson(scopeName.signature);
+            response += quoteJson(name.signature);
         }
         response += "}";
         first = false;
     }
     response += "]";
     this.sendResult(id, response);
+}
+
+// The members of the value at the cursor. Its type is only known from an analysis of the current text, which the snapshots are not affected by
+p LspServer.findMemberNames(const String& path, const String& probeText, Vector<ScopeName>& names) {
+    if isStdFile(path) {
+        return;
+    }
+    AnalysisResult analysis;
+    const String _ = this.analyzeText(path, probeText, analysis, true);
+    foreach const VisibleName& member : analysis.symbols.members {
+        const SymbolDefinition& definition = analysis.symbols.definitions.get(member.definition);
+        ScopeName name;
+        name.name = analysis.symbols.names.get(member.name);
+        name.kind = definition.kind;
+        name.signature = definition.signature;
+        names.pushBack(name);
+    }
 }
 
 // The definition of the name at the position of the params, in the index of the returned number. -1 if there is none
