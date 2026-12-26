@@ -43,7 +43,7 @@ $18 = None
 $19 = BitSet of 8 bits = 01001000
 $20 = Trie with 3 words = {car, cart, cat}
 $21 = Directed Graph<int> with 2 vertices = {1, 2}
-$22 = Vector<Pair<int,int>> of length 2 = {(1, 2), (3, 4)}
+$22 = Vector<Pair<int, int> > of length 2 = {(1, 2), (3, 4)}
 $23 = Error(code=42, message="boom")
 $24 = Ok(1)
 $25 = Err(Error(code=42, message="boom"))
