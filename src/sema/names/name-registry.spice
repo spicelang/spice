@@ -59,6 +59,24 @@ public p AmbiguityRecord.ctor() {
 }
 
 /**
+ * A name that `NameRegistry.addAll` adds
+ */
+public type NameAddition struct {
+    public Symbol name
+    public NameEntry entry
+    public bool keepNewOnCollision
+    public bool onlyIfFree // Leave an existing entry of the name alone
+    public ModuleId yieldTo // Leave an existing entry alone, if this module declares it. `noModuleId()` for none
+}
+
+public p NameAddition.ctor() {
+    this.name = noSymbol();
+    this.keepNewOnCollision = false;
+    this.onlyIfFree = false;
+    this.yieldTo = noModuleId();
+}
+
+/**
  * The registry of one module: a table sorted by the symbol, and the ambiguous names
  */
 public type NameRegistry struct {
@@ -110,20 +128,35 @@ public f<unsigned long> NameRegistry.findAmbiguity(Symbol name) {
  * @param keepNewOnCollision Whether the new entry wins over an existing one
  */
 public p NameRegistry.add(Symbol name, const NameEntry& entry, bool keepNewOnCollision) {
-    unsigned long pos = this.findSlot(name);
-    const bool exists = pos < this.slots.getSize() && this.slots.get(pos).name == name;
-    if !keepNewOnCollision && !exists && isImportId(entry.importId) {
+    const unsigned long pos = this.findSlot(name);
+    const bool existed = pos < this.slots.getSize() && this.slots.get(pos).name == name;
+    bool present = existed;
+    NameEntry current;
+    if existed {
+        current = this.slots.get(pos).entry;
+    }
+    this.resolve(name, present, current, entry, keepNewOnCollision);
+    if existed && present {
+        this.slots[pos] = NameSlot(name, current);
+    } else if existed {
+        this.slots.removeAt(pos);
+    } else if present {
+        this.slots.insertAt(pos, NameSlot(name, current));
+    }
+}
+
+// Apply the rules of `add` to the entry that the registry has for the name, if it has one. The ambiguity records are updated right away
+p NameRegistry.resolve(Symbol name, bool& present, NameEntry& current, const NameEntry& entry, bool keepNewOnCollision) {
+    if !keepNewOnCollision && !present && isImportId(entry.importId) {
         const unsigned long collidedPos = this.findAmbiguity(name);
         if collidedPos < this.ambiguous.getSize() && this.ambiguous.get(collidedPos).name == name {
             this.ambiguous[collidedPos].imports.pushBack(entry.importId);
             return;
         }
     }
-    if keepNewOnCollision || !exists {
-        if exists {
-            this.slots.removeAt(pos);
-        }
-        this.slots.insertAt(pos, NameSlot(name, entry));
+    if keepNewOnCollision || !present {
+        current = entry;
+        present = true;
         if keepNewOnCollision {
             const unsigned long ambiguityPos = this.findAmbiguity(name);
             if ambiguityPos < this.ambiguous.getSize() && this.ambiguous.get(ambiguityPos).name == name {
@@ -132,15 +165,135 @@ public p NameRegistry.add(Symbol name, const NameEntry& entry, bool keepNewOnCol
         }
     } else {
         // A name collision. The existing entry has to go, and the colliding imports are remembered to report the ambiguity later
-        unsigned long ambiguityPos = this.findAmbiguity(name);
+        const unsigned long ambiguityPos = this.findAmbiguity(name);
         if ambiguityPos >= this.ambiguous.getSize() || this.ambiguous.get(ambiguityPos).name != name {
             AmbiguityRecord record;
             record.name = name;
             this.ambiguous.insertAt(ambiguityPos, record);
         }
-        this.ambiguous[ambiguityPos].imports.pushBack(this.slots.get(pos).entry.importId);
+        this.ambiguous[ambiguityPos].imports.pushBack(current.importId);
         this.ambiguous[ambiguityPos].imports.pushBack(entry.importId);
-        this.slots.removeAt(pos);
+        present = false;
+    }
+}
+
+/**
+ * Add many names at once. The result is the one of calling `add` for one after the other, but the sorted table is rewritten only once, instead of shifting its
+ * entries for every single name
+ *
+ * @param additions The names. Additions of the same name are applied in their order
+ */
+public p NameRegistry.addAll(const Vector<NameAddition>& additions) {
+    // Group the additions by name: the position in the low half keeps the order within a name
+    Vector<unsigned long> order;
+    order.reserve(additions.getSize());
+    for unsigned long i = 0ul; i < additions.getSize(); i++ {
+        order.pushBack((cast<unsigned long>(additions.get(i).name.index) << 32ul) | i);
+    }
+    sortKeys(order);
+
+    Vector<unsigned long> removals; // Positions in the table, ascending
+    Vector<NameSlot> insertions; // Sorted by the symbol
+    unsigned long next = 0ul;
+    while next < order.getSize() {
+        const Symbol name = additions.get(order.get(next) & 0xfffffffful).name;
+        const unsigned long pos = this.findSlot(name);
+        const bool existed = pos < this.slots.getSize() && this.slots.get(pos).name == name;
+        bool present = existed;
+        NameEntry current;
+        if existed {
+            current = this.slots.get(pos).entry;
+        }
+        while next < order.getSize() && additions.get(order.get(next) & 0xfffffffful).name == name {
+            const NameAddition& addition = additions.get(order.get(next) & 0xfffffffful);
+            if !present || !addition.onlyIfFree && current.owner != addition.yieldTo {
+                this.resolve(name, present, current, addition.entry, addition.keepNewOnCollision);
+            }
+            next++;
+        }
+        if existed && present {
+            this.slots[pos] = NameSlot(name, current);
+        } else if existed {
+            removals.pushBack(pos);
+        } else if present {
+            insertions.pushBack(NameSlot(name, current));
+        }
+    }
+    this.removeSlots(removals);
+    this.insertSlots(insertions);
+}
+
+// Close the gaps of the removed positions, which are ascending
+p NameRegistry.removeSlots(const Vector<unsigned long>& removals) {
+    if removals.isEmpty() {
+        return;
+    }
+    unsigned long target = removals.get(0ul);
+    unsigned long removed = 0ul;
+    for unsigned long source = target; source < this.slots.getSize(); source++ {
+        if removed < removals.getSize() && removals.get(removed) == source {
+            removed++;
+            continue;
+        }
+        this.slots[target] = this.slots.get(source);
+        target++;
+    }
+    for unsigned long i = 0ul; i < removed; i++ {
+        this.slots.popBack();
+    }
+}
+
+// Merge the slots of new names into the table. Both are sorted, so this goes from the back and moves every entry at most once
+p NameRegistry.insertSlots(const Vector<NameSlot>& insertions) {
+    if insertions.isEmpty() {
+        return;
+    }
+    unsigned long source = this.slots.getSize(); // Behind the last old entry that is not moved yet
+    for unsigned long i = 0ul; i < insertions.getSize(); i++ {
+        this.slots.pushBack(insertions.get(i));
+    }
+    unsigned long target = this.slots.getSize();
+    unsigned long pending = insertions.getSize();
+    while pending > 0ul {
+        target--;
+        if source > 0ul && this.slots.get(source - 1ul).name.index > insertions.get(pending - 1ul).name.index {
+            source--;
+            this.slots[target] = this.slots.get(source);
+        } else {
+            pending--;
+            this.slots[target] = insertions.get(pending);
+        }
+    }
+}
+
+// Bottom-up merge sort. The keys are mostly in order already, which the check for runs in order makes cheap
+p sortKeys(Vector<unsigned long>& keys) {
+    const unsigned long size = keys.getSize();
+    Vector<unsigned long> buffer = keys;
+    for unsigned long width = 1ul; width < size; width *= 2ul {
+        for unsigned long low = 0ul; low + width < size; low += 2ul * width {
+            const unsigned long mid = low + width;
+            const unsigned long high = mid + width < size ? mid + width : size;
+            if keys.get(mid - 1ul) <= keys.get(mid) {
+                continue;
+            }
+            for unsigned long i = low; i < mid; i++ {
+                buffer[i] = keys.get(i);
+            }
+            unsigned long left = low;
+            unsigned long right = mid;
+            unsigned long target = low;
+            while left < mid {
+                if right < high && keys.get(right) < buffer.get(left) {
+                    keys[target] = keys.get(right);
+                    right++;
+                } else {
+                    keys[target] = buffer.get(left);
+                    left++;
+                }
+                target++;
+            }
+        }
     }
 }
 

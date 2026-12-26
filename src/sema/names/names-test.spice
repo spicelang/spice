@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/type/type-conversion";
 import "std/data/vector";
 
 // Own imports
@@ -471,4 +472,71 @@ f<bool> testLateNamesAreAddedAfterTheMerge() {
 f<bool> isTypeDefinition(DeclKind kind) {
     return kind == DeclKind::STRUCT || kind == DeclKind::INTERFACE || kind == DeclKind::UNION || kind == DeclKind::ENUM ||
         kind == DeclKind::GENERIC_PARAM || kind == DeclKind::ALIAS;
+}
+
+// Whether both registries have the same entries and the same ambiguity records
+f<bool> isSameRegistry(NameRegistry& lhs, NameRegistry& rhs) {
+    if lhs.slots.getSize() != rhs.slots.getSize() || lhs.ambiguous.getSize() != rhs.ambiguous.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.slots.getSize(); i++ {
+        const NameSlot& a = lhs.slots.get(i);
+        const NameSlot& b = rhs.slots.get(i);
+        if a.name != b.name || a.entry.owner != b.entry.owner || a.entry.importId != b.entry.importId || a.entry.decl != b.entry.decl {
+            return false;
+        }
+    }
+    for unsigned long i = 0ul; i < lhs.ambiguous.getSize(); i++ {
+        const AmbiguityRecord& a = lhs.ambiguous.get(i);
+        const AmbiguityRecord& b = rhs.ambiguous.get(i);
+        if a.name != b.name || a.imports.getSize() != b.imports.getSize() {
+            return false;
+        }
+        for unsigned long j = 0ul; j < a.imports.getSize(); j++ {
+            if a.imports.get(j) != b.imports.get(j) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+#[test]
+f<bool> testRegistryAddAllMatchesAddingOneByOne() {
+    Interner interner;
+    Vector<Symbol> names;
+    for unsigned int i = 0u; i < 40u; i++ {
+        names.pushBack(interner.intern("n" + toString(i)));
+    }
+    NameRegistry single;
+    NameRegistry batched;
+    unsigned int state = 1u;
+    for unsigned int round = 0u; round < 30u; round++ {
+        Vector<NameAddition> additions;
+        for unsigned int i = 0u; i < 25u; i++ {
+            // A small linear congruential generator, so the names repeat within and across the batches and come in no order
+            state = state * 1103515245u + 12345u;
+            const unsigned int random = state >> 16u;
+            NameAddition addition;
+            addition.name = names.get(cast<unsigned long>(random % 40u));
+            const ModuleId owner = makeModuleId(random % 3u);
+            const ImportId importId = random % 5u == 0u ? noImportId() : Id<ImportRecord>(random % 7u);
+            addition.entry = NameEntry(makeDeclId(random), DeclKind::FUNCTION, owner, importId);
+            addition.keepNewOnCollision = random % 11u == 0u;
+            addition.onlyIfFree = random % 13u == 0u;
+            addition.yieldTo = random % 4u == 0u ? makeModuleId(0u) : noModuleId();
+            additions.pushBack(addition);
+
+            NameEntry existing;
+            if single.peek(addition.name, existing) && (addition.onlyIfFree || existing.owner == addition.yieldTo) {
+                continue;
+            }
+            single.add(addition.name, addition.entry, addition.keepNewOnCollision);
+        }
+        batched.addAll(additions);
+        assert isSameRegistry(single, batched);
+    }
+    // The additions did collide and register
+    assert !single.slots.isEmpty() && !single.ambiguous.isEmpty();
+    return true;
 }

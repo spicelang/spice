@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
@@ -36,6 +37,8 @@ public type NameTables struct {
     public ImportTable imports
     Vector<MemberTable> memberTables
     IdMap<DeclTag, unsigned int> memberTableOf // The member table of a struct, union or enum declaration
+    // The symbols of the qualified names by import name and name. Many modules import the same module under the same name
+    UnorderedMap<unsigned long, Symbol> qualifiedNames
 }
 
 public p NameTables.ctor() {}
@@ -215,29 +218,43 @@ public p NameTables.merge(Interner& interner, ModuleGraph& graph, ModuleId impor
     this.get(imported);
     NameRegistry& importedRegistry = this.modules.get(Id<ModuleNames>(imported.index)).registry;
     NameRegistry& registry = this.modules.get(Id<ModuleNames>(importer.index)).registry;
+    Vector<NameAddition> additions;
+    additions.reserve(importedRegistry.slots.getSize() * 2ul);
     for unsigned long i = 0ul; i < importedRegistry.slots.getSize(); i++ {
-        const NameSlot slot = importedRegistry.slots.get(i);
+        const NameSlot& slot = importedRegistry.slots.get(i);
         // Skip the names that the imported module has from its own imports: nothing is exported transitively
         if slot.entry.owner != imported {
             continue;
         }
-        NameEntry entry = slot.entry;
-        entry.importId = importId;
+        NameAddition addition;
+        addition.entry = slot.entry;
+        addition.entry.importId = importId;
 
         // The qualified name: the first one wins
-        const String qualified = importNameText + SCOPE_ACCESS_TOKEN + interner.get(slot.name);
-        const Symbol qualifiedSymbol = interner.intern(qualified);
-        NameEntry existing;
-        if !registry.peek(qualifiedSymbol, existing) {
-            registry.add(qualifiedSymbol, entry, false);
-        }
+        addition.name = this.getQualifiedName(interner, importName, slot.name);
+        addition.onlyIfFree = true;
+        additions.pushBack(addition);
 
         // The bare name: the names of the importer itself win
-        if registry.peek(slot.name, existing) && existing.owner == importer {
-            continue;
-        }
-        registry.add(slot.name, entry, keepNewOnCollision);
+        addition.name = slot.name;
+        addition.onlyIfFree = false;
+        addition.yieldTo = importer;
+        addition.keepNewOnCollision = keepNewOnCollision;
+        additions.pushBack(addition);
     }
+    registry.addAll(additions);
+}
+
+// The symbol of `importName::name`
+f<Symbol> NameTables.getQualifiedName(Interner& interner, Symbol importName, Symbol name) {
+    const unsigned long key = (cast<unsigned long>(importName.index) << 32ul) | cast<unsigned long>(name.index);
+    if this.qualifiedNames.contains(key) {
+        return this.qualifiedNames.get(key);
+    }
+    const String qualified = String(interner.get(importName)) + SCOPE_ACCESS_TOKEN + interner.get(name);
+    const Symbol symbol = interner.intern(qualified);
+    this.qualifiedNames.upsert(key, symbol);
+    return symbol;
 }
 
 /**
