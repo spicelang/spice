@@ -1,0 +1,122 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"lib\" as shapes;\n\nf<int> square(int side) {\n    int area = side * side;\n    area += side;\n    return area;\n}\n\nf<int> main() {\n    shapes::Box box = shapes::Box{ square(2) };\n    printf(\"%d %d\\n\", box.side, square(box.side));\n    return 0;\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 2,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 9
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 3,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 18
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 4,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 10,
+        "character": 33
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 5,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 10,
+        "character": 27
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 6,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 9,
+        "character": 5
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 7,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 9,
+        "character": 13
+      }
+    }
+  },
+  {
+    "method": "textDocument/documentHighlight",
+    "id": 8,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 8,
+        "character": 15
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 9
+  },
+  {
+    "method": "exit"
+  }
+]

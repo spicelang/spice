@@ -1,0 +1,289 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "documentHighlightProvider": true,
+      "referencesProvider": true,
+      "renameProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ".",
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 1,
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 8
+        },
+        "end": {
+          "line": 3,
+          "character": 12
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 4
+        },
+        "end": {
+          "line": 4,
+          "character": 8
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 11
+        },
+        "end": {
+          "line": 5,
+          "character": 15
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 18
+        },
+        "end": {
+          "line": 2,
+          "character": 22
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 15
+        },
+        "end": {
+          "line": 3,
+          "character": 19
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 22
+        },
+        "end": {
+          "line": 3,
+          "character": 26
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 12
+        },
+        "end": {
+          "line": 4,
+          "character": 16
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 7
+        },
+        "end": {
+          "line": 2,
+          "character": 13
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 35
+        },
+        "end": {
+          "line": 9,
+          "character": 41
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 10,
+          "character": 32
+        },
+        "end": {
+          "line": 10,
+          "character": 38
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 10,
+          "character": 26
+        },
+        "end": {
+          "line": 10,
+          "character": 30
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 10,
+          "character": 43
+        },
+        "end": {
+          "line": 10,
+          "character": 47
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 16
+        },
+        "end": {
+          "line": 0,
+          "character": 22
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 4
+        },
+        "end": {
+          "line": 9,
+          "character": 10
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 22
+        },
+        "end": {
+          "line": 9,
+          "character": 28
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": [
+    {
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 12
+        },
+        "end": {
+          "line": 9,
+          "character": 15
+        }
+      }
+    },
+    {
+      "range": {
+        "start": {
+          "line": 9,
+          "character": 30
+        },
+        "end": {
+          "line": 9,
+          "character": 33
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "result": []
+}
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "result": null
+}

@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/driver/lsp/positions";
 import "@/driver/lsp/symbol-index";
@@ -45,6 +48,59 @@ public f<long> findSymbolAt(SymbolIndex& index, const String& path, const String
     }
     const LineIndex lines = LineIndex(text);
     return getIdentifierAt(text, lines.getOffset(text, position, utf8)) == definition.name ? found : -1l;
+}
+
+// Insert the range in the order of the file, unless there is one at its position already
+p addRange(Vector<SymbolRange>& ranges, const SymbolRange& range) {
+    unsigned long i = 0ul;
+    while i < ranges.getSize() {
+        const LspPosition& start = ranges.get(i).start;
+        if start.line == range.start.line && start.character == range.start.character {
+            return;
+        }
+        if start.line > range.start.line || (start.line == range.start.line && start.character > range.start.character) {
+            break;
+        }
+        i++;
+    }
+    ranges.insertAt(i, range);
+}
+
+/**
+ * Find the declaration and the uses of the name at a position of a document, as far as they are in it. Like in `findSymbolAt`,
+ * a range of the index, where the current text has another name, is left out
+ *
+ * @param index Index of an analysis that loaded the document
+ * @param path Canonical path of the document
+ * @param text Current text of the document
+ * @param position Position in it
+ * @param utf8 Position encoding
+ * @return The ranges of the names, sorted by their position
+ */
+public f<Vector<SymbolRange>> findHighlights(SymbolIndex& index, const String& path, const String& text, const LspPosition& position, bool utf8) {
+    result = Vector<SymbolRange>();
+    SymbolRange range;
+    const long found = findSymbolAt(index, path, text, position, utf8, range);
+    if found < 0l {
+        return result;
+    }
+    const LineIndex lines = LineIndex(text);
+    const String name = getIdentifierAt(text, lines.getOffset(text, position, utf8));
+    const unsigned long definitionIndex = cast<unsigned long>(found);
+    const SymbolDefinition& definition = index.definitions.get(definitionIndex);
+    // The module of a file is no name in it
+    if definition.kind != SymbolKind::MODULE && index.paths.get(definition.file) == path {
+        if getIdentifierAt(text, lines.getOffset(text, definition.nameRange.start, utf8)) == name {
+            addRange(result, definition.nameRange);
+        }
+    }
+    foreach const SymbolUse& use : index.uses {
+        if use.definition == definitionIndex && index.paths.get(use.file) == path {
+            if getIdentifierAt(text, lines.getOffset(text, use.range.start, utf8)) == name {
+                addRange(result, use.range);
+            }
+        }
+    }
 }
 
 /**

@@ -1,0 +1,13 @@
+import "lib" as shapes;
+
+f<int> square(int side) {
+    int area = side * side;
+    area += side;
+    return area;
+}
+
+f<int> main() {
+    shapes::Box box = shapes::Box{ square(2) };
+    printf("%d %d\n", box.side, square(box.side));
+    return 0;
+}

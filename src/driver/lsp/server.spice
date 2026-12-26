@@ -197,6 +197,8 @@ p LspServer.handleRequest(const String& method, const String& id, JsonValue* par
         this.definition(id, params);
     } else if method == "textDocument/hover" {
         this.hover(id, params);
+    } else if method == "textDocument/documentHighlight" {
+        this.documentHighlight(id, params);
     } else if method == "textDocument/references" {
         this.references(id, params);
     } else if method == "textDocument/rename" {
@@ -245,7 +247,7 @@ p LspServer.initialize(const String& id, JsonValue* params) {
     String response = String("{\"capabilities\":{\"positionEncoding\":");
     response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
     // Full document sync, and a notification on every save
-    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"referencesProvider\":true,\"renameProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"documentHighlightProvider\":true,\"referencesProvider\":true,\"renameProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
     response += "\"serverInfo\":{\"name\":\"spice\"}}";
     this.sendResult(id, response);
 }
@@ -678,6 +680,32 @@ p LspServer.definition(const String& id, JsonValue* params) {
     response += ",\"range\":";
     response += formatRange(definition.nameRange.start, definition.nameRange.end);
     response += "}";
+    this.sendResult(id, response);
+}
+
+// The uses of the name at the position of the params, in its document only. Answered from the index, like the definition
+p LspServer.documentHighlight(const String& id, JsonValue* params) {
+    const long documentIndex = this.findDocument(params);
+    LspPosition cursor;
+    if documentIndex < 0l || !getPositionParam(params, cursor) {
+        this.sendResult(id, String("[]"));
+        return;
+    }
+    const LspDocument& document = this.documents.get(cast<unsigned long>(documentIndex));
+    const long symbols = this.findSymbols(document);
+    String response = String("[");
+    if symbols >= 0l {
+        RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
+        const Vector<SymbolRange> ranges = findHighlights(entry.symbols, document.path, document.text, cursor, this.utf8);
+        bool first = true;
+        foreach const SymbolRange& range : ranges {
+            response += first ? "{\"range\":" : ",{\"range\":";
+            response += formatRange(range.start, range.end);
+            response += "}";
+            first = false;
+        }
+    }
+    response += "]";
     this.sendResult(id, response);
 }
 

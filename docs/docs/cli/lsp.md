@@ -3,7 +3,7 @@ title: LSP command
 ---
 
 With the `lsp` command you can start the Spice language server, which gives editors with support for the
-[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation, references, renaming, completion and formatting for Spice.
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/) diagnostics, navigation, highlighting, references, renaming, completion and formatting for Spice.
 
 ## Usage
 You can use the lsp command like that:
@@ -25,6 +25,8 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
 - **Outline:** The declarations of a file, including unsaved changes.
 - **Go to definition and hover:** Where a name is declared, and the declaration with its doc comment. Both know the
   program as it was last checked, which is shortly after a change.
+- **Highlights:** The declaration and the uses of the name at the cursor in the same file, from the last check, like go to
+  definition.
 - **References:** All uses of a name in the source files of the workspace, also of programs that are not open. Hidden
   folders and installed packages are left out. The server checks the programs for each request, so a name that many files
   use in a large project takes some seconds.

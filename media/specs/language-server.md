@@ -170,6 +170,7 @@ Limitations:
 | `textDocument/formatting`                           | `tools/format` on the document text                 | 1     |
 | `textDocument/documentSymbol`                       | AST of the document                                 | 3     |
 | `textDocument/definition`, `hover`                  | symbol index                                        | 3     |
+| `textDocument/documentHighlight`                    | symbol index                                        | 3     |
 | `textDocument/completion`                           | scope at the cursor, members of the receiver type   | 4     |
 | `textDocument/references`, `rename`                 | symbol index of all files of the workspace          | 5     |
 
@@ -181,6 +182,10 @@ be loaded keeps the previous index. As the index is as old as the analysis, a re
 the cursor is still the one of the definition. Until the server analyzes after changes, that means that names behind an
 unsaved change may not be found. A std file is not analyzed on its own, it is navigated with the index of a program that
 imports it.
+
+Document highlights are answered from the same index: the declaration and the uses of the definition in the document. A
+range, where the current text has another name than the one at the cursor, is left out. The highlights have no kind, as the
+index does not tell reads from writes.
 
 Completion offers the names that are in scope at the cursor, behind a `::` qualifier the ones below it. Locals and the
 declarations of the document are read from its current text, where open blocks are closed and the unfinished word is left
