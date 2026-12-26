@@ -50,6 +50,25 @@ public f<long> findSymbolAt(SymbolIndex& index, const String& path, const String
     return getIdentifierAt(text, lines.getOffset(text, position, utf8)) == definition.name ? found : -1l;
 }
 
+// Whether the range of the index still covers the whole name in the text. An edit can shift a range into the middle of a name, and
+// `getOffset` moves a position, that the text does not have anymore, to the end of its line
+f<bool> isNameAt(const String& text, const LineIndex& lines, const SymbolRange& range, const String& name, bool utf8) {
+    const unsigned long start = lines.getOffset(text, range.start, utf8);
+    const unsigned long end = lines.getOffset(text, range.end, utf8);
+    const LspPosition startPosition = lines.getPosition(text, start, utf8);
+    const LspPosition endPosition = lines.getPosition(text, end, utf8);
+    if startPosition.line != range.start.line || startPosition.character != range.start.character {
+        return false;
+    }
+    if endPosition.line != range.end.line || endPosition.character != range.end.character {
+        return false;
+    }
+    if end < start || text.getSubstring(start, cast<long>(end - start)) != name {
+        return false;
+    }
+    return (start == 0ul || !isIdentifierChar(text[start - 1ul])) && (end == text.getLength() || !isIdentifierChar(text[end]));
+}
+
 // Insert the range in the order of the file, unless there is one at its position already
 p addRange(Vector<SymbolRange>& ranges, const SymbolRange& range) {
     unsigned long i = 0ul;
@@ -90,13 +109,13 @@ public f<Vector<SymbolRange>> findHighlights(SymbolIndex& index, const String& p
     const SymbolDefinition& definition = index.definitions.get(definitionIndex);
     // The module of a file is no name in it
     if definition.kind != SymbolKind::MODULE && index.paths.get(definition.file) == path {
-        if getIdentifierAt(text, lines.getOffset(text, definition.nameRange.start, utf8)) == name {
+        if isNameAt(text, lines, definition.nameRange, name, utf8) {
             addRange(result, definition.nameRange);
         }
     }
     foreach const SymbolUse& use : index.uses {
         if use.definition == definitionIndex && index.paths.get(use.file) == path {
-            if getIdentifierAt(text, lines.getOffset(text, use.range.start, utf8)) == name {
+            if isNameAt(text, lines, use.range, name, utf8) {
                 addRange(result, use.range);
             }
         }
