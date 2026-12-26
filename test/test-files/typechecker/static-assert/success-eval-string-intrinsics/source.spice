@@ -1,0 +1,25 @@
+ext f<heap byte*> malloc(unsigned long);
+
+ext f<heap byte*> realloc(heap byte*, unsigned long);
+
+ext p free(heap byte*);
+
+ext f<byte*> memcpy(byte*, byte*, unsigned long);
+
+ext f<byte*> memmove(byte*, byte*, unsigned long);
+
+ext f<int> memcmp(byte*, byte*, unsigned long);
+
+ext f<unsigned long> strlen(string);
+
+ext f<int> strcmp(string, string);
+
+f<int> callsStringIntrinsics() {
+    const int order = strcmp("abc", "abd") < 0 ? 100 : 0;
+    const int equal = strcmp("ab", "ab") == 0 ? 1000 : 0;
+    return equal + order + cast<int>(strlen("hello"));
+}
+
+static_assert(callsStringIntrinsics() == 1105, "calls string intrinsics");
+
+f<int> main() {}

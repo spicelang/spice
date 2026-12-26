@@ -1,0 +1,119 @@
+f<int> reportsADivisionByZero(int d) {
+    return 10 / d;
+}
+
+f<int> reportsAReadOfAnUninitializedVariable() {
+    int x;
+    return x;
+}
+
+type Point struct {
+    int x
+    int y
+}
+
+f<int> reportsAReadOfAnUninitializedField() {
+    Point pt;
+    pt.x = 5;
+    return pt.y;
+}
+
+f<int> reportsAnIndexOutsideOfAnArray(int n) {
+    int[3] values = [1, 2, 3];
+    return values[n];
+}
+
+f<int> reportsANegativeIndex(int n) {
+    int[3] values = [1, 2, 3];
+    return values[n];
+}
+
+f<int> reportsADereferenceOfNil() {
+    int* ptr = nil<int*>;
+    return *ptr;
+}
+
+p escape(int** target) {
+    int local = 1;
+    *target = &local;
+}
+
+f<int> reportsAPointerToAFinishedFrame() {
+    int* ptr = nil<int*>;
+    escape(&ptr);
+    return *ptr;
+}
+
+f<int> reportsPointerArithmeticOutsideOfTheAllocation() {
+    int[2] values = [1, 2];
+    unsafe {
+        int* cursor = &values[0] + 5;
+        return *cursor;
+    }
+}
+
+f<int> reportsUninitializedSourcesOfReferenceAssignments() {
+    int dst = 0;
+    int& r = dst;
+    int src;
+    r = src;
+    return 1;
+}
+
+ext f<heap byte*> malloc(unsigned long);
+
+ext f<heap byte*> realloc(heap byte*, unsigned long);
+
+ext p free(heap byte*);
+
+ext f<byte*> memcpy(byte*, byte*, unsigned long);
+
+ext f<byte*> memmove(byte*, byte*, unsigned long);
+
+ext f<int> memcmp(byte*, byte*, unsigned long);
+
+ext f<unsigned long> strlen(string);
+
+ext f<int> strcmp(string, string);
+
+f<int> reportsAMemcpyOfOverlappingRanges() {
+    unsafe {
+        heap byte* data = malloc(4ul);
+        data[0] = cast<byte>(0);
+        memcpy(&data[0], &data[0], 1ul);
+    }
+    return 0;
+}
+
+f<int> reportsADoubleFree() {
+    unsafe {
+        heap byte* data = malloc(4ul);
+        free(data);
+        free(data);
+        data = nil<heap byte*>;
+    }
+    return 0;
+}
+
+f<int> reportsAReallocToTheSizeZero() {
+    unsafe {
+        heap byte* data = malloc(4ul);
+        data = realloc(data, 0ul);
+    }
+    return 0;
+}
+
+static_assert(reportsADivisionByZero(0) == 0, "reports a division by zero");
+static_assert(reportsAReadOfAnUninitializedVariable() == 0, "reports a read of an uninitialized variable");
+static_assert(reportsAReadOfAnUninitializedField() == 0, "reports a read of an uninitialized field");
+static_assert(reportsAnIndexOutsideOfAnArray(3) == 0, "reports an index outside of an array");
+static_assert(reportsANegativeIndex(-1) == 0, "reports a negative index");
+static_assert(reportsADereferenceOfNil() == 0, "reports a dereference of nil");
+static_assert(reportsAPointerToAFinishedFrame() == 0, "reports a pointer to a finished frame");
+static_assert(reportsPointerArithmeticOutsideOfTheAllocation() == 0, "reports pointer arithmetic outside of the allocation");
+static_assert(reportsUninitializedSourcesOfReferenceAssignments() == 0, "reports uninitialized sources of reference assignments");
+static_assert(reportsAMemcpyOfOverlappingRanges() == 0, "reports a memcpy of overlapping ranges");
+static_assert(reportsADoubleFree() == 0, "reports a double free");
+static_assert(reportsAReallocToTheSizeZero() == 0, "reports a realloc to the size zero");
+
+f<int> main() {}

@@ -1,0 +1,136 @@
+f<int> followsPointersToLocals() {
+    int value = 5;
+    int* ptr = &value;
+    *ptr = *ptr + 10;
+    return value;
+}
+
+f<int> walksArraysWithPointerArithmetic() {
+    int[4] values = [10, 20, 30, 40];
+    int* cursor = &values[0];
+    int total = 0;
+    unsafe {
+        for int i = 0; i < 4; i++ {
+            total += *cursor;
+            cursor++;
+        }
+        total += *(&values[0] + 2);
+    }
+    return total;
+}
+
+type Point struct {
+    int x
+    int y
+}
+
+f<int> followsPointersToStructs() {
+    Point point = Point{1, 2};
+    Point* ptr = &point;
+    ptr.x = 40;
+    ptr.y += 2;
+    return point.x + point.y;
+}
+
+p bump(int& counter) {
+    counter += 3;
+}
+
+f<int> usesReferences() {
+    int value = 1;
+    int& other = value;
+    other *= 4;
+    bump(value);
+    bump(other);
+    return value;
+}
+
+type Pair struct {
+    int first
+    int second
+}
+
+f<int&> choose(Pair& pair, bool useFirst) {
+    return useFirst ? pair.first : pair.second;
+}
+
+f<int> returnsReferences() {
+    Pair pair = Pair{1, 2};
+    int& first = choose(pair, true);
+    first += 100;
+    int second = choose(pair, false);
+    return pair.first * 1000 + second;
+}
+
+f<int> comparesPointersAndStrings() {
+    int[2] values = [1, 2];
+    int* first = &values[0];
+    int* second = &values[1];
+    int result_ = 0;
+    if first < second { result_ += 1; }
+    if first != second { result_ += 10; }
+    if first == &values[0] { result_ += 100; }
+    int* none = nil<int*>;
+    if none == nil<int*> { result_ += 1000; }
+    if "abc" == "abc" { result_ += 10000; }
+    return result_;
+}
+
+f<int> yieldsTheValueOfAssignmentsThroughReferences() {
+    int x = 1;
+    int& r = x;
+    const int stored = (r = 7);
+    return stored * 10 + x;
+}
+
+type Ref struct {
+    int& target
+}
+
+p Ref.ctor(int& target) {
+    this.target = target;
+}
+
+f<int> initializesAndCopiesReferenceFields() {
+    int value = 1;
+    Ref first = Ref(value);
+    Ref second = first;
+    second.target = 5;
+    return value * 10 + first.target;
+}
+
+f<int> choose2(int a, int b, bool first) {
+    const int* source = first ? &a : &b;
+    return *source;
+}
+
+f<int> picksOneOfTwoAddresses() {
+    return choose2(1, 2, false) * 10 + choose2(1, 2, true);
+}
+
+p clear(byte*& pointer) {
+    pointer = nil<byte*>;
+}
+
+f<int> writesThroughReferencesToCastPointers() {
+    int value = 1;
+    int* pointer = &value;
+    unsafe {
+        byte*& bytes = cast<byte*>(pointer);
+        clear(bytes);
+    }
+    return pointer == nil<int*> ? 1 : 0;
+}
+
+static_assert(followsPointersToLocals() == 15, "follows pointers to locals");
+static_assert(walksArraysWithPointerArithmetic() == 130, "walks arrays with pointer arithmetic");
+static_assert(followsPointersToStructs() == 44, "follows pointers to structs");
+static_assert(usesReferences() == 10, "uses references");
+static_assert(returnsReferences() == 101002, "returns references");
+static_assert(comparesPointersAndStrings() == 11111, "compares pointers and strings");
+static_assert(yieldsTheValueOfAssignmentsThroughReferences() == 77, "yields the value of assignments through references");
+static_assert(initializesAndCopiesReferenceFields() == 55, "initializes and copies reference fields");
+static_assert(picksOneOfTwoAddresses() == 21, "picks one of two addresses");
+static_assert(writesThroughReferencesToCastPointers() == 1, "writes through references to cast pointers");
+
+f<int> main() {}

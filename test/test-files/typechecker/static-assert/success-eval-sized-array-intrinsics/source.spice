@@ -1,0 +1,11 @@
+ext f<int> memcmp(byte[], byte[], unsigned long);
+
+f<int> passesSizedArraysToIntrinsics() {
+    byte[2] lhs = [cast<byte>(1), cast<byte>(2)];
+    byte[2] rhs = [cast<byte>(1), cast<byte>(3)];
+    return memcmp(lhs, rhs, 2ul) < 0 ? 1 : 0;
+}
+
+static_assert(passesSizedArraysToIntrinsics() == 1, "passes sized arrays to intrinsics");
+
+f<int> main() {}

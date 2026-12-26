@@ -1,0 +1,23 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:5:
+Expression is not constant: An assertion of the evaluated program failed
+in constant evaluation of 'reportsAFailedAssert' called at ./source.spice:26:15
+
+2  assert 1 == 2;
+   ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:17:12:
+Expression is not constant: Active field mismatch on union field access
+in constant evaluation of 'reportsAnInactiveUnionField' called at ./source.spice:27:15
+
+17  return d.number;
+           ^^^^^^^^
+
+[Error|Semantic] ./source.spice:23:12:
+Expression is not constant: Active field mismatch on union field access
+in constant evaluation of 'reportsAnInactiveUnionField2' called at ./source.spice:28:15
+
+23  return d.number;
+           ^^^^^^^^

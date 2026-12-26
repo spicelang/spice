@@ -1,0 +1,19 @@
+f<int> stopsAtTheCallDepthLimit(int n) {
+    return stopsAtTheCallDepthLimit(n + 1);
+}
+
+ext f<byte*> malloc(long);
+
+f<int> stopsAtTheMemoryLimit() {
+    int total = 0;
+    while true {
+        byte* leak = malloc(10000000l);
+        total++;
+    }
+    return total;
+}
+
+static_assert(stopsAtTheCallDepthLimit(0) == 0, "stops at the call depth limit");
+static_assert(stopsAtTheMemoryLimit() == 0, "stops at the memory limit");
+
+f<int> main() {}

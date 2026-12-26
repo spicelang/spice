@@ -1,0 +1,14 @@
+// TEST: --eval-function run
+
+// Writes to globals are kept across the calls of the evaluation
+int COUNTER = 3;
+int* NOTHING;
+f<int> bump() {
+    COUNTER += 5;
+    return COUNTER;
+}
+f<int> run() {
+    bump();
+    COUNTER++;
+    return bump() * 10 + (NOTHING == nil<int*> ? 1 : 0);
+}

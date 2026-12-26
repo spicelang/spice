@@ -1,0 +1,86 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:12:
+Undefined behavior at compile time: A division by zero
+in constant evaluation of 'reportsADivisionByZero' called at ./source.spice:106:15
+
+2  return 10 / d;
+          ^^^^^^
+
+[Error|Semantic] ./source.spice:7:12:
+Undefined behavior at compile time: A read of an uninitialized variable
+in constant evaluation of 'reportsAReadOfAnUninitializedVariable' called at ./source.spice:107:15
+
+7  return x;
+          ^
+
+[Error|Semantic] ./source.spice:18:12:
+Undefined behavior at compile time: A read of an uninitialized variable
+in constant evaluation of 'reportsAReadOfAnUninitializedField' called at ./source.spice:108:15
+
+18  return pt.y;
+           ^^^^
+
+[Error|Semantic] ./source.spice:23:12:
+Undefined behavior at compile time: An index outside of the array
+in constant evaluation of 'reportsAnIndexOutsideOfAnArray' called at ./source.spice:109:15
+
+23  return values[n];
+           ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:28:12:
+Undefined behavior at compile time: An index outside of the array
+in constant evaluation of 'reportsANegativeIndex' called at ./source.spice:110:15
+
+28  return values[n];
+           ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:33:12:
+Undefined behavior at compile time: A dereference of a null pointer
+in constant evaluation of 'reportsADereferenceOfNil' called at ./source.spice:111:15
+
+33  return *ptr;
+           ^^^^
+
+[Error|Semantic] ./source.spice:44:12:
+Undefined behavior at compile time: An access to memory after the end of its lifetime
+in constant evaluation of 'reportsAPointerToAFinishedFrame' called at ./source.spice:112:15
+
+44  return *ptr;
+           ^^^^
+
+[Error|Semantic] ./source.spice:51:16:
+Undefined behavior at compile time: An access outside of an allocation
+in constant evaluation of 'reportsPointerArithmeticOutsideOfTheAllocation' called at ./source.spice:113:15
+
+51  return *cursor;
+           ^^^^^^^
+
+[Error|Semantic] ./source.spice:59:5:
+Undefined behavior at compile time: A read of an uninitialized variable
+in constant evaluation of 'reportsUninitializedSourcesOfReferenceAssignments' called at ./source.spice:114:15
+
+59  r = src;
+    ^^^^^^^
+
+[Error|Semantic] ./source.spice:83:9:
+Undefined behavior at compile time: A memcpy between overlapping ranges
+in constant evaluation of 'reportsAMemcpyOfOverlappingRanges' called at ./source.spice:115:15
+
+83  memcpy(&data[0], &data[0], 1ul);
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:92:9:
+Undefined behavior at compile time: A free of memory that is not owned
+in constant evaluation of 'reportsADoubleFree' called at ./source.spice:116:15
+
+92  free(data);
+    ^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:101:16:
+Undefined behavior at compile time: A realloc to the size 0
+in constant evaluation of 'reportsAReallocToTheSizeZero' called at ./source.spice:117:15
+
+101  data = realloc(data, 0ul);
+            ^^^^^^^^^^^^^^^^^^

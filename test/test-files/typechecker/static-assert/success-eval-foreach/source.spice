@@ -1,0 +1,98 @@
+import "std/iterator/array-iterator";
+import "std/iterator/iterator";
+import "std/data/pair";
+
+// 1 + 3 + 4, then 0*1 + 1*2 + 2*3, and the loop ends at the item 4
+f<int> runsForeachLoops() {
+    int[4] values = [1, 2, 3, 4];
+    int total = 0;
+    foreach int item : values {
+        if item == 2 { continue; }
+        total += item;
+    }
+    foreach long index, int item : values {
+        if item == 4 { break; }
+        total += cast<int>(index) * item;
+    }
+    return total;
+}
+
+f<int> bindsForeachItemsByReference() {
+    int[3] values = [1, 2, 3];
+    foreach int& item : values {
+        item *= 10;
+    }
+    return values[0] + values[1] + values[2];
+}
+
+type I dyn;
+
+type Counter<I> struct : IIterator<I> {
+    int current
+    int limit
+    I last
+    int log
+}
+
+p Counter.ctor(int limit) {
+    this.current = 0;
+    this.limit = limit;
+    this.last = cast<I>(0);
+    this.log = 0;
+}
+
+f<int> Counter.note(int digit) {
+    this.log = this.log * 10 + digit;
+    return digit;
+}
+
+f<I&> Counter.get() {
+    this.log = this.log * 10 + 2;
+    this.last = cast<I>(this.current * 10);
+    return this.last;
+}
+
+f<Pair<unsigned long, I&>> Counter.getIdx() {
+    this.log = this.log * 10 + 2;
+    this.last = cast<I>(this.current * 10);
+    return Pair<unsigned long, I&>(cast<unsigned long>(this.current), this.last);
+}
+
+f<bool> Counter.isValid() {
+    return this.current < this.limit;
+}
+
+p Counter.next() {
+    this.current++;
+}
+
+f<int> runsTheItemInitializerBeforeTheIterator() {
+    Counter<int> counter = Counter<int>(2);
+    foreach int item = counter.note(1) : counter {
+    }
+    return counter.log;
+}
+
+type Holder struct {
+    Counter<int> counter
+}
+
+f<int> Holder.first() {
+    foreach int item : this.counter {
+        if item >= 10 { return item; }
+    }
+    return -1;
+}
+
+f<int> returnsFromAForeachOverAnIteratorObject() {
+    Holder holder = Holder{Counter<int>(4)};
+    const int found = holder.first();
+    return found * 100 + holder.counter.current;
+}
+
+static_assert(runsForeachLoops() == 16, "runs foreach loops");
+static_assert(bindsForeachItemsByReference() == 60, "binds foreach items by reference");
+static_assert(runsTheItemInitializerBeforeTheIterator() == 1212, "runs the item initializer before the iterator");
+static_assert(returnsFromAForeachOverAnIteratorObject() == 1001, "returns from a foreach over an iterator object");
+
+f<int> main() {}

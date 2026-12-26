@@ -1,0 +1,9 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:4:12:
+Not supported at compile time: The external function 'abs' cannot be called at compile time
+in constant evaluation of 'rejectsWhatItCannotRun' called at ./source.spice:7:15
+
+4  return abs(-1);
+          ^^^^^^^
