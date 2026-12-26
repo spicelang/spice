@@ -223,6 +223,30 @@
 }
 {
   "jsonrpc": "2.0",
+  "id": 11,
+  "error": {
+    "code": -32803,
+    "message": "The name stands for different declarations in the instances of a generic, so it cannot be renamed for one of them"
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "error": {
+    "code": -32803,
+    "message": "A signature of an interface cannot be renamed along with the methods that implement it"
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 13,
+  "error": {
+    "code": -32803,
+    "message": "'dtor' is no valid name"
+  }
+}
+{
+  "jsonrpc": "2.0",
   "id": 9,
   "error": {
     "code": -32803,

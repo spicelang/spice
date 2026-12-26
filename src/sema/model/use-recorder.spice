@@ -31,13 +31,15 @@ public p NameUse.ctor() {
  */
 public type UseRecorder struct {
     public Vector<NameUse> uses
-    UnorderedMap<unsigned long, bool> seen // Keyed by file and start of the name
+    UnorderedMap<unsigned long, unsigned long> seen // Index of the last use of a name, keyed by file and start of the name
+    Vector<long> previous // The use of the same name in front of each use, -1 if there is none
 }
 
 public p UseRecorder.ctor() {}
 
 /**
- * Record a use. The first use of a name wins: the body of a generic is checked once per instance
+ * Record a use. The body of a generic is checked once per instance, and a name of it may stand for another declaration in each of them. All of these
+ * are recorded, the one of the first instance first
  */
 #[core.compiler.cold]
 public p UseRecorder.record(const Span& span, ModuleId module, NodeId declNode, Symbol member = noSymbol()) {
@@ -45,10 +47,18 @@ public p UseRecorder.record(const Span& span, ModuleId module, NodeId declNode, 
         return;
     }
     const unsigned long key = (cast<unsigned long>(span.file.index) << 32ul) | cast<unsigned long>(span.start);
+    long last = -1l;
     if this.seen.contains(key) {
-        return;
+        last = cast<long>(this.seen.get(key));
+        for long i = last; i >= 0l; i = this.previous.get(cast<unsigned long>(i)) {
+            const NameUse& other = this.uses.get(cast<unsigned long>(i));
+            if other.module == module && other.declNode == declNode && other.member == member {
+                return;
+            }
+        }
     }
-    this.seen.upsert(key, true);
+    this.seen.upsert(key, this.uses.getSize());
+    this.previous.pushBack(last);
     NameUse use;
     use.span = span;
     use.module = module;

@@ -37,3 +37,22 @@ public f<int> shadowed(int a) {
     }
     return total;
 }
+
+public type A struct {
+    public int x
+}
+
+public type B struct {
+    public int x
+    public int y
+}
+
+f<int> read<T>(T& t) {
+    return t.x;
+}
+
+public f<int> generic() {
+    A a;
+    B b;
+    return read(a) + read(b);
+}

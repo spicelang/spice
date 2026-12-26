@@ -49,6 +49,11 @@ f<bool> isIdentifier(const String& text, TokenType& tokenType) {
     return count == 1ul && (tokenType == TokenType::IDENTIFIER || tokenType == TokenType::TYPE_IDENTIFIER);
 }
 
+// Names that the compiler treats on their own
+f<bool> isSpecialName(const String& name) {
+    return name == String("ctor") || name == String("dtor") || name == String("main");
+}
+
 f<bool> isTypeKind(SymbolKind kind) {
     return kind == SymbolKind::STRUCT || kind == SymbolKind::INTERFACE || kind == SymbolKind::UNION || kind == SymbolKind::ENUM || kind == SymbolKind::ALIAS;
 }
@@ -67,16 +72,19 @@ public f<String> checkRenameRequest(const ReferenceTarget& target, const String&
     if target.kind == SymbolKind::EXTERNAL {
         return String("An external declaration has the name of the symbol that is linked");
     }
-    if !isIdentifier(target.name, tokenType) || target.name == String("ctor") || target.name == String("dtor") || target.name == String("main") {
+    if !isIdentifier(target.name, tokenType) || isSpecialName(target.name) {
         String message = String("'");
         message += target.name;
         message += "' has a special meaning and cannot be renamed";
         return message;
     }
+    if target.kind == SymbolKind::SIGNATURE {
+        return String("A signature of an interface cannot be renamed along with the methods that implement it");
+    }
     if isForeignFile(target.path) {
         return String("Declarations of the standard library and of packages cannot be renamed");
     }
-    if !isIdentifier(newName, tokenType) || isReservedKeyword(newName) || (isTypeKind(target.kind) && isReservedTypeName(newName)) {
+    if !isIdentifier(newName, tokenType) || isReservedKeyword(newName) || (isTypeKind(target.kind) && isReservedTypeName(newName)) || isSpecialName(newName) {
         String message = String("'");
         message += newName;
         message += "' is no valid name";
@@ -152,6 +160,10 @@ public f<String> verifyRename(const ReferenceSearch& search, const ReferenceTarg
         return String("The method may implement the signature of an interface, which cannot be renamed along with it");
     }
 
+    if search.hasSharedUse {
+        return String("The name stands for different declarations in the instances of a generic, so it cannot be renamed for one of them");
+    }
+
     Vector<String> texts; // By the index of the first location of the file
     Vector<String> paths;
     foreach const ReferenceLocation& location : search.locations {
@@ -204,6 +216,9 @@ public f<String> verifyRename(const ReferenceSearch& search, const ReferenceTarg
         } else {
             check.analyzeRoot(analysis.request);
         }
+    }
+    if check.hasSharedUse {
+        return String("The new name would change what names refer to in an instance of a generic");
     }
     for unsigned long i = 0ul; i < search.analyses.getSize(); i++ {
         if check.analyses.get(i).hasErrors && !search.analyses.get(i).hasErrors {

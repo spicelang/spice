@@ -30,7 +30,8 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
   use in a large project takes some seconds.
 - **Rename:** Renames a name everywhere in the workspace. The server checks the renamed programs before it answers, and
   refuses, if that would add an error or change what a name refers to. It also refuses, if the program has errors, for
-  declarations of the standard library and of packages, and for methods that may implement the signature of an interface.
+  declarations of the standard library and of packages, for interface signatures, for methods that may implement one, and
+  for names in generic code that stand for different declarations in different instances.
 - **Completion:** The names that are visible at the cursor, also behind `::`. Behind a `.`, the fields and methods of the
   value, of which an imported type only offers the public ones. The server checks the current text for this, so it also
   works with unsaved changes, but takes as long as a check of the program.

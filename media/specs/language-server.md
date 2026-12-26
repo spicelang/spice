@@ -152,7 +152,7 @@ checker, which would grow the stack frames of its recursion.
 
 Limitations:
 
-- A generic body is checked per instantiation. Uses in it are taken from the first instantiation. A generic function or
+- A generic body is checked per instantiation. Definition and hover take the first one, references and rename all of them. A generic function or
   struct that is never instantiated gets no semantic information in its body.
 - Uses of the names of generic types (`T`) are not recorded.
 
@@ -208,10 +208,12 @@ Rename writes the new name to the declaration and its uses. It is only answered,
 program apart from the old one:
 
 - The request is refused for declarations in std and package files, for names that are no identifier or have a special
-  meaning (`main`, `ctor`, `dtor`, operators), for module, generic type and external names, and if a program with the
+  meaning (`main`, `ctor`, `dtor`, operators), also as the new name, for interface signatures, module, generic type and external names, and if a program with the
   declaration has errors, as they may hide uses.
 - A method that has the name of an interface signature is not renamed: a rename could silently make its struct inherit the
   default method instead.
+- A name in a generic body may stand for different declarations in different instances, all of which the index records. The
+  request is refused, if that is the case for one of the edits.
 - The same programs are analyzed again with the edited texts. The request is refused, if that adds errors, or if the uses
   of the declaration are not exactly the edits, e.g. because the new name shadows another one.
 

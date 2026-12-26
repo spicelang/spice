@@ -82,6 +82,15 @@ public type SearchedAnalysis struct {
     public bool loadsTarget // The file of the declaration belongs to the program
 }
 
+f<String> getPositionKey(const String& path, const LspPosition& position) {
+    String key = path;
+    key += ':';
+    key += toString(position.line);
+    key += ':';
+    key += toString(position.character);
+    return key;
+}
+
 /**
  * Collects the uses of a declaration from the analyses of the programs of a workspace
  */
@@ -97,6 +106,7 @@ public type ReferenceSearch struct {
     public Vector<SearchedAnalysis> analyses // In the order in which they ran
     public UnorderedMap<String, bool> signatureNames // The names of the interface signatures of all analyses
     public String unreadableFolder // A folder of the workspace that could not be searched, empty if there is none
+    public bool hasSharedUse // A name of a generic body stands for the declaration in one instance, and for another one in another
 }
 
 public p ReferenceSearch.ctor(const ReferenceTarget& target, bool includesDeclaration, bool utf8, IFileSystem* fileSystem) {
@@ -104,14 +114,11 @@ public p ReferenceSearch.ctor(const ReferenceTarget& target, bool includesDeclar
     this.includesDeclaration = includesDeclaration;
     this.utf8 = utf8;
     this.fileSystem = fileSystem;
+    this.hasSharedUse = false;
 }
 
 p ReferenceSearch.add(const String& path, const SymbolRange& range) {
-    String key = path;
-    key += ':';
-    key += toString(range.start.line);
-    key += ':';
-    key += toString(range.start.character);
+    const String key = getPositionKey(path, range.start);
     if this.found.contains(key) {
         return;
     }
@@ -159,9 +166,16 @@ public p ReferenceSearch.addAnalysis(const String& root, const AnalysisResult& a
         if this.includesDeclaration && definition.kind != SymbolKind::MODULE {
             this.add(this.target.path, definition.nameRange);
         }
+        UnorderedMap<String, bool> used;
         foreach const SymbolUse& use : index.uses {
             if use.definition == i {
                 this.add(index.paths.get(use.file), use.range);
+                used.upsert(getPositionKey(index.paths.get(use.file), use.range.start), true);
+            }
+        }
+        foreach const SymbolUse& use : index.uses {
+            if use.definition != i && used.contains(getPositionKey(index.paths.get(use.file), use.range.start)) {
+                this.hasSharedUse = true;
             }
         }
     }

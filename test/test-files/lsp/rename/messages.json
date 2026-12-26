@@ -23,7 +23,7 @@
         "uri": "${ROOT}/src/lib.spice",
         "languageId": "spice",
         "version": 1,
-        "text": "type T dyn;\n\npublic type Box struct {\n    public int side\n}\n\npublic f<int> Box.area() { return this.side * this.side; }\n\npublic type Color enum { RED, GREEN }\n\npublic const int LIMIT = 3;\n\npublic f<int> twice(int v) { return v * 2; }\n\npublic f<int> pick2(double v) { return 1; }\npublic f<int> other(int v) { return 2; }\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> score();\n}\n\npublic f<int> Ranked.score() { return this.rank() + 1; }\n\npublic type Item struct : Ranked {\n    public int id\n}\n\npublic f<int> Item.rank() { return this.id; }\npublic f<int> Item.score() { return 7; }\n\npublic f<int> shadowed(int a) {\n    int total = a;\n    for int i = 0; i < 2; i++ {\n        int b = i;\n        total += a + b;\n    }\n    return total;\n}\n"
+        "text": "type T dyn;\n\npublic type Box struct {\n    public int side\n}\n\npublic f<int> Box.area() { return this.side * this.side; }\n\npublic type Color enum { RED, GREEN }\n\npublic const int LIMIT = 3;\n\npublic f<int> twice(int v) { return v * 2; }\n\npublic f<int> pick2(double v) { return 1; }\npublic f<int> other(int v) { return 2; }\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> score();\n}\n\npublic f<int> Ranked.score() { return this.rank() + 1; }\n\npublic type Item struct : Ranked {\n    public int id\n}\n\npublic f<int> Item.rank() { return this.id; }\npublic f<int> Item.score() { return 7; }\n\npublic f<int> shadowed(int a) {\n    int total = a;\n    for int i = 0; i < 2; i++ {\n        int b = i;\n        total += a + b;\n    }\n    return total;\n}\n\npublic type A struct {\n    public int x\n}\n\npublic type B struct {\n    public int x\n    public int y\n}\n\nf<int> read<T>(T& t) {\n    return t.x;\n}\n\npublic f<int> generic() {\n    A a;\n    B b;\n    return read(a) + read(b);\n}\n"
       }
     }
   },
@@ -126,6 +126,48 @@
     }
   },
   {
+    "method": "textDocument/rename",
+    "id": 11,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "newName": "y",
+      "position": {
+        "line": 41,
+        "character": 15
+      }
+    }
+  },
+  {
+    "method": "textDocument/rename",
+    "id": 12,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "newName": "order",
+      "position": {
+        "line": 18,
+        "character": 18
+      }
+    }
+  },
+  {
+    "method": "textDocument/rename",
+    "id": 13,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "newName": "dtor",
+      "position": {
+        "line": 12,
+        "character": 14
+      }
+    }
+  },
+  {
     "method": "textDocument/didChange",
     "params": {
       "textDocument": {
@@ -133,7 +175,7 @@
       },
       "contentChanges": [
         {
-          "text": "type T dyn;\n\npublic type Box struct {\n    public int side\n}\n\npublic f<int> Box.area() { return this.side * this.side; }\n\npublic type Color enum { RED, GREEN }\n\npublic const int LIMIT = 3;\n\npublic f<int> twice(int v) { return v * 2; }\n\npublic f<int> pick2(double v) { return 1; }\npublic f<int> other(int v) { return 2; }\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> score();\n}\n\npublic f<int> Ranked.score() { return this.rank() + 1; }\n\npublic type Item struct : Ranked {\n    public int id\n}\n\npublic f<int> Item.rank() { return this.id; }\npublic f<int> Item.score() { return 7; }\n\npublic f<int> shadowed(int a) {\n    int total = a;\n    for int i = 0; i < 2; i++ {\n        int b = i;\n        total += a + b;\n    }\n    return total;\n}\n\np broken() { unknown = 1; }\n"
+          "text": "type T dyn;\n\npublic type Box struct {\n    public int side\n}\n\npublic f<int> Box.area() { return this.side * this.side; }\n\npublic type Color enum { RED, GREEN }\n\npublic const int LIMIT = 3;\n\npublic f<int> twice(int v) { return v * 2; }\n\npublic f<int> pick2(double v) { return 1; }\npublic f<int> other(int v) { return 2; }\n\npublic type Ranked interface {\n    public f<int> rank();\n    public f<int> score();\n}\n\npublic f<int> Ranked.score() { return this.rank() + 1; }\n\npublic type Item struct : Ranked {\n    public int id\n}\n\npublic f<int> Item.rank() { return this.id; }\npublic f<int> Item.score() { return 7; }\n\npublic f<int> shadowed(int a) {\n    int total = a;\n    for int i = 0; i < 2; i++ {\n        int b = i;\n        total += a + b;\n    }\n    return total;\n}\n\npublic type A struct {\n    public int x\n}\n\npublic type B struct {\n    public int x\n    public int y\n}\n\nf<int> read<T>(T& t) {\n    return t.x;\n}\n\npublic f<int> generic() {\n    A a;\n    B b;\n    return read(a) + read(b);\n}\n\np broken() { unknown = 1; }\n"
         }
       ]
     }
