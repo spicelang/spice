@@ -1,0 +1,31 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/shapes.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public type Rectangle struct {\n    public int width\n    public int height\n}\n\npublic f<int> Rectangle.area() {\n    return this.width * this.height;\n}\n\nf<int> Rectangle.perimeter() {\n    return 2 * (this.width + this.height);\n}\n"
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 2
+  },
+  {
+    "method": "exit"
+  }
+]

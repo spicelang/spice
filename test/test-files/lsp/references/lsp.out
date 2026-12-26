@@ -48,21 +48,6 @@
         "severity": 2,
         "source": "spice",
         "message": "Unused type alias: The type alias 'Number' is unused"
-      },
-      {
-        "range": {
-          "start": {
-            "line": 6,
-            "character": 0
-          },
-          "end": {
-            "line": 8,
-            "character": 1
-          }
-        },
-        "severity": 2,
-        "source": "spice",
-        "message": "Unused method: The method 'f<int> Box.area()' is unused"
       }
     ]
   }
