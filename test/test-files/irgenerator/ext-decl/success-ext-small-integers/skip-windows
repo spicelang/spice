@@ -1,0 +1,1 @@
+htons is not part of the C runtime on Windows, it needs ws2_32

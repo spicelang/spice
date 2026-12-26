@@ -1,0 +1,8 @@
+// TEST: --build-mode=release
+
+f<int> main() {
+    int declared;
+    declared = 1;
+    assert declared == 2; // Not checked in a release build
+    printf("%d\n", declared);
+}
