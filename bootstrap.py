@@ -12,9 +12,11 @@ import argparse
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -195,6 +197,47 @@ def export_std_tpde_flags() -> None:
                                 "-lstdc++ -lm -Wl,--end-group")
 
 
+def find_linker_invoker() -> str | None:
+    """
+    The compiler, that 'spice build' picks as linker invoker on its own (see src/link/tool-finder.spice): clang, then gcc, each
+    looked up in the system directories before the PATH
+    """
+    for name in ("clang", "gcc"):
+        for directory in ("/usr/bin", "/usr/local/bin", "/bin"):
+            if os.path.isfile(candidate := os.path.join(directory, name)):
+                return candidate
+        if on_path := shutil.which(name):
+            return os.path.abspath(on_path)
+    return None
+
+
+def ccache_flags(build_flags: list[str]) -> list[str]:
+    """
+    Flags, that route the C++ compiles of 'spice build' through ccache, if it is installed. The compiler sources have C++
+    wrappers around LLVM and TPDE (see the llvm and tpde packages), which take much longer to compile than all the Spice code
+    of an unoptimized build. The compiler has no option for a compiler launcher, so it gets a script as its linker invoker,
+    that runs the invoker it would pick on its own through ccache. ccache passes link commands through. The script has the
+    name of that compiler, because the Spice compiler tells clang and gcc apart by the file name.
+    No flags on Windows, without ccache or if the build flags select a linker invoker already
+    """
+    ccache = shutil.which("ccache")
+    if sys.platform == "win32" or ccache is None or any(flag.split("=")[0] == "--linker-invoker" for flag in build_flags):
+        return []
+    invoker = find_linker_invoker()
+    if invoker is None:
+        return []
+    wrapper = ROOT_DIR / "build" / "ccache" / os.path.basename(invoker)
+    script = f'#!/bin/sh\nexec {shlex.quote(os.path.abspath(ccache))} {shlex.quote(invoker)} "$@"\n'
+    if wrapper.is_symlink() or not wrapper.is_file() or wrapper.read_text() != script:
+        wrapper.parent.mkdir(parents=True, exist_ok=True)
+        # Builds may run concurrently, so the script is written aside and moved into place in one step
+        with tempfile.NamedTemporaryFile("w", dir=wrapper.parent, delete=False) as temporary:
+            temporary.write(script)
+        os.chmod(temporary.name, 0o755)
+        os.replace(temporary.name, wrapper)
+    return [f"--linker-invoker={wrapper}"]
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
@@ -336,6 +379,8 @@ def main() -> None:
         if not os.environ.get("TPDE_FLAGS"):
             fail("TPDE libraries not found. Build them with 'python setup-deps.py --tpde' or set TPDE_FLAGS "
                  "(e.g. '-I<tpde-include-dir> <libtpde_llvm.a> <libtpde.a> ...')")
+
+    build_flags += ccache_flags(build_flags)
 
     # Stage 1: built by the stage0 compiler
     compiler = build_stage(stage0_compiler, 1, work_dir, build_flags, args.stage_timeout, args.verbose, source_dir)

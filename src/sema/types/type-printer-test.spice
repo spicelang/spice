@@ -208,6 +208,13 @@ f<bool> testSameNamedStructsGetASuffixInTheOrderOfTheirTypeIds() {
     assert ranked.names.getSuffix(name, 500ul) == ".2";
     // Another name starts again
     assert ranked.names.getSuffix(ranked.interner.intern("Bar"), 500ul) == "";
+    // A claim behind `finalize` goes behind the ranked ones, also with a lower type id
+    assert ranked.names.getSuffix(name, 100ul) == ".3";
+    assert ranked.names.getSuffix(name, 200ul) == ".4";
+    assert ranked.names.getSuffix(name, 100ul) == ".3";
+    assert ranked.names.getSuffix(name, 300ul) == "";
+    // Also for a name, that was claimed behind `finalize` only
+    assert ranked.names.getSuffix(ranked.interner.intern("Bar"), 700ul) == ".1";
     return true;
 }
 

@@ -73,6 +73,8 @@ The helper scripts are Python-based and cross-platform.
 
 - Build the compiler with the stage0 compiler to `build/spice` (unoptimized, with debug info):
     - `python build.py`
+- The build scripts (`build.py`, `bootstrap.py`, `test/run-tests.py`) use `ccache` for the C++ wrappers of the packages,
+  if it is installed (not on Windows). Without it, every build recompiles them, which takes several seconds.
 - Optimized build with LTO:
     - `python build.py --build-type Release`
 - Bootstrap the compiler until it reaches a fixed point (the compiler builds itself reproducibly):

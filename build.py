@@ -79,7 +79,8 @@ if llvm_needed and "LLVM_INCLUDE_DIRS" not in os.environ:
 output = args.output.resolve()
 output.parent.mkdir(parents=True, exist_ok=True)
 bootstrap.log(f"Building {output} with {compiler} ...")
-cmd = [str(compiler), "build", *BUILD_FLAGS[args.build_type], *args.compiler_args, "--output", str(output), str(source_dir / "main.spice")]
+ccache_flags = bootstrap.ccache_flags(args.compiler_args)
+cmd = [str(compiler), "build", *BUILD_FLAGS[args.build_type], *ccache_flags, *args.compiler_args, "--output", str(output), str(source_dir / "main.spice")]
 if subprocess.run(cmd, cwd=ROOT_DIR).returncode != 0:
     bootstrap.fail(f"Building the compiler failed: {' '.join(cmd)}")
 bootstrap.log("done.")
