@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/io/file";
 import "std/io/filepath";
 
@@ -10,7 +11,11 @@ import "@/modules/fs/file-system";
 /**
  * The file system of the host, for the module loader. The paths are the ones of `FilePath`, so the answers are the ones.
  */
-public type RealFileSystem struct : IFileSystem {}
+public type RealFileSystem struct : IFileSystem {
+    // The canonical paths that were resolved already. The resolution of the imports asks for the same files and dirs over and over. An instance serves one
+    // compilation, so the files do not move meanwhile
+    UnorderedMap<String, String> canonicalPaths
+}
 
 // A struct that implements an interface has to have a ctor
 public p RealFileSystem.ctor() {}
@@ -20,7 +25,16 @@ public f<bool> RealFileSystem.exists(const FilePath& path) {
 }
 
 public f<FilePath> RealFileSystem.canonical(const FilePath& path) {
-    return path.canonical();
+    const String key = String(path.toString());
+    if this.canonicalPaths.contains(key) {
+        return FilePath(this.canonicalPaths.get(key));
+    }
+    const FilePath canonicalPath = path.canonical();
+    // A path that cannot be resolved is asked again, because the file may appear later
+    if !canonicalPath.isEmpty() {
+        this.canonicalPaths.upsert(key, String(canonicalPath.toString()));
+    }
+    return canonicalPath;
 }
 
 public f<Result<String>> RealFileSystem.readFile(const FilePath& path) {

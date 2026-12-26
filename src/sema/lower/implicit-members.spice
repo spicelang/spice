@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "std/type/types";
 
@@ -77,6 +78,10 @@ public type ImplicitMemberLowering struct {
     StructInstanceId instanceId
     LocalId thisLocal
     LocalId otherLocal
+    // The substantiations of the function instances, in the order of the instances, by the key of their declaration and `this` type. Searching all instances for
+    // every member of a struct would take quadratic time
+    UnorderedMap<unsigned long, Vector<unsigned int>> substantiations
+    unsigned long indexedInstances // Number of function instances that are in `substantiations`
 }
 
 public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, Interner* interner, bool zeroFields, IFieldDefaultChecker* defaults = nil<IFieldDefaultChecker*>) {
@@ -91,6 +96,27 @@ public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, In
     this.instance = nil<const StructInstance*>;
     this.thisLocal = noLocalId();
     this.otherLocal = noLocalId();
+    this.indexedInstances = 0ul;
+}
+
+f<unsigned long> getSubstantiationKey(DeclId decl, TypeId thisType) {
+    return (cast<unsigned long>(decl.index) << 32ul) | cast<unsigned long>(thisType.index);
+}
+
+// Add the instances that were made since the last call
+p ImplicitMemberLowering.indexSubstantiations() {
+    for unsigned long i = this.indexedInstances; i < this.sema.instances.functions.size(); i++ {
+        const FunctionInstance& function = this.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if !function.isSubstantiation {
+            continue;
+        }
+        const unsigned long key = getSubstantiationKey(function.decl, function.thisType.id);
+        if !this.substantiations.contains(key) {
+            this.substantiations.upsert(key, Vector<unsigned int>());
+        }
+        this.substantiations.get(key).pushBack(cast<unsigned int>(i));
+    }
+    this.indexedInstances = this.sema.instances.functions.size();
 }
 
 // The number of members: the implicit fields of the interfaces and the fields
@@ -163,10 +189,16 @@ f<FunctionInstanceId> ImplicitMemberLowering.resolveCallee(FunctionInstanceId ca
         return callee;
     }
     const FunctionInstance& declared = this.sema.instances.functions.get(callee);
-    for unsigned long i = 0ul; i < this.sema.instances.functions.size(); i++ {
-        const FunctionInstance& candidate = this.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
-        if candidate.isSubstantiation && candidate.decl == declared.decl && candidate.thisType.id == owner.typeId && candidate.paramTypes.getSize() == declared.paramTypes.getSize() {
-            return Id<FunctionInstance>(cast<unsigned int>(i));
+    this.indexSubstantiations();
+    const unsigned long key = getSubstantiationKey(declared.decl, owner.typeId);
+    if !this.substantiations.contains(key) {
+        return callee;
+    }
+    const Vector<unsigned int>& candidates = this.substantiations.get(key);
+    for unsigned long i = 0ul; i < candidates.getSize(); i++ {
+        const Id<FunctionInstance> candidate = Id<FunctionInstance>(candidates.get(i));
+        if this.sema.instances.functions.get(candidate).paramTypes.getSize() == declared.paramTypes.getSize() {
+            return candidate;
         }
     }
     return callee;

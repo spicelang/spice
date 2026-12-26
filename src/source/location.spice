@@ -57,23 +57,13 @@ public f<String> formatPrettyLocation(const SourceManager& sourceManager, const 
  * @return Pretty file path
  */
 public f<String> getPrettyFilePath(const SourceManager& sourceManager, FileId file) {
-    const String filePath = sourceManager.getFile(file).path;
-    const String rootSourceFilePathString = sourceManager.getRootSourceFilePath();
-    // Without a registered root source file (e.g. in unit tests), the path is returned as is
-    if rootSourceFilePathString.isEmpty() || filePath.isEmpty() {
-        return filePath;
+    const SourceFile& source = sourceManager.getFile(file);
+    const String rootDir = sourceManager.getRootSourceDir();
+    // Without a root source file (e.g. in unit tests), or for a path that cannot be resolved, the path is returned as is
+    if rootDir.isEmpty() || source.canonicalPath.isEmpty() {
+        return source.path;
     }
-    // The root source file path may have no dir component (e.g. 'main.spice'), so its dir is taken from its canonical form
-    const FilePath rootSourceFilePath = FilePath(rootSourceFilePathString);
-    FilePath canonicalRootSourceFilePath = rootSourceFilePath.canonical();
-    if canonicalRootSourceFilePath.isEmpty() {
-        return filePath;
-    }
-    String rootDir = canonicalRootSourceFilePath.getParentDir();
-    if rootDir.isEmpty() {
-        rootDir = String("/"); // The root source file lives in the file system root
-    }
-    String relativePath = getRelativePath(filePath, rootDir);
+    String relativePath = makeRelative(source.canonicalPath, rootDir);
     FilePath relativeFilePath = FilePath(relativePath);
     if relativePath != ".." && !relativePath.startsWith("../") && !relativeFilePath.isAbsolute() {
         relativePath = "./" + relativePath;
@@ -97,8 +87,13 @@ public f<String> getRelativePath(const String& path, const String& base) {
     if canonicalPath.isEmpty() || canonicalBase.isEmpty() {
         return path;
     }
-    const Vector<String> pathFragments = split(String(canonicalPath.toGenericString()), '/');
-    const Vector<String> baseFragments = split(String(canonicalBase.toGenericString()), '/');
+    return makeRelative(String(canonicalPath.toGenericString()), String(canonicalBase.toGenericString()));
+}
+
+// The path relative to the base. Both are canonical, in generic format
+f<String> makeRelative(const String& path, const String& base) {
+    const Vector<String> pathFragments = split(path, '/');
+    const Vector<String> baseFragments = split(base, '/');
 
     // Skip the common prefix
     unsigned long commonCount = 0l;
