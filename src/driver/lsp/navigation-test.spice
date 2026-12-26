@@ -1,0 +1,80 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/driver/lsp/navigation";
+import "@/driver/lsp/positions";
+import "@/driver/lsp/symbol-index";
+
+f<SymbolRange> rangeOf(const String& text, unsigned long offset, unsigned long length, bool utf8) {
+    result = SymbolRange();
+    result.start = getPosition(text, offset, utf8);
+    result.end = getPosition(text, offset + length, utf8);
+}
+
+// The highlights of the first `side` of the current text, with an index of the text that was checked, as "line:character"
+f<String> highlightsOf(const string checked, const string current, bool utf8) {
+    const String checkedText = String(checked);
+    const String currentText = String(current);
+    const String name = String("side");
+    SymbolIndex index;
+    index.paths.pushBack(String("/main.spice"));
+    SymbolDefinition definition;
+    definition.name = name;
+    definition.kind = SymbolKind::VARIABLE;
+    definition.file = 0u;
+    long found = checkedText.find("side");
+    definition.nameRange = rangeOf(checkedText, cast<unsigned long>(found), name.getLength(), utf8);
+    index.definitions.pushBack(definition);
+    found = checkedText.find("side", cast<unsigned long>(found) + 1ul);
+    while found >= 0l {
+        SymbolUse use;
+        use.file = 0u;
+        use.definition = 0ul;
+        use.range = rangeOf(checkedText, cast<unsigned long>(found), name.getLength(), utf8);
+        index.uses.pushBack(use);
+        found = checkedText.find("side", cast<unsigned long>(found) + 1ul);
+    }
+
+    const LspPosition cursor = getPosition(currentText, cast<unsigned long>(currentText.find("side")), utf8);
+    const Vector<SymbolRange> ranges = findHighlights(index, String("/main.spice"), currentText, cursor, utf8);
+    result = String();
+    foreach const SymbolRange& range : ranges {
+        if !result.isEmpty() {
+            result += ' ';
+        }
+        result += toString(range.start.line);
+        result += ':';
+        result += toString(range.start.character);
+    }
+}
+
+#[test]
+f<bool> testHighlightsNameAndUses() {
+    const string text = "int side = 1;\nside += side;\n";
+    assert highlightsOf(text, text, false) == String("0:4 1:0 1:8");
+    return true;
+}
+
+#[test]
+f<bool> testHighlightsLeaveOutStaleRanges() {
+    const string checked = "int side = 1;\narea += side;\n";
+    // The old range of the use starts within the name now
+    assert highlightsOf(checked, "int side = 1;\narea +=side;\n", false) == String("0:4");
+    // The old range of the use is behind the end of the text, where its offset is the one of the name
+    assert highlightsOf(checked, "int side", false) == String("0:4");
+    // Another name
+    assert highlightsOf(checked, "int side = 1;\narea += sides;\n", false) == String("0:4");
+    return true;
+}
+
+#[test]
+f<bool> testHighlightsCountTheNegotiatedUnits() {
+    const string text = "int side = 1;\nf(\"é\", side);\n";
+    assert highlightsOf(text, text, false) == String("0:4 1:7");
+    assert highlightsOf(text, text, true) == String("0:4 1:8");
+    return true;
+}

@@ -13,6 +13,7 @@
       "documentSymbolProvider": true,
       "definitionProvider": true,
       "hoverProvider": true,
+      "documentHighlightProvider": true,
       "referencesProvider": true,
       "renameProvider": true,
       "completionProvider": {
