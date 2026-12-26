@@ -14,9 +14,9 @@ spice = ">=0.31.3"
 entry = "main.spice"
 
 [dependencies]
-llvm = "^0.2.3"
+llvm = "^0.2.4"
 manifest = "^0.1.1"
-tpde = "^0.1.2"
+tpde = "^0.1.3"
 
 # The compiler sources discard return values where only the side effect counts. The stage0 compiler does not read this table before 0.31.4
 [lint.warnings]
