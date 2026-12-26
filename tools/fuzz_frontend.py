@@ -10,7 +10,7 @@ never a crash. There are four targets:
 - ``check``: ``spice build <file> --dump-symtab --abort-after-dump``, which runs the semantic analysis, too. The analysis goes
   on behind an error, so it has to cope with the incomplete results of the failed parts. Findings: like for ``parse``.
 - ``lsp``: ``spice lsp``, one session per mutant: the mutant is opened, saved again, cut in half, restored, formatted and
-  queried (document symbols, definition, hover, completion). The
+  queried (document symbols, definition, hover, completion, references). The
   server analyzes again after each step in the same process. Findings: like for ``parse``, plus ``lsp-diagnostics-changed``
   (other diagnostics for the same text) and ``lsp-protocol`` (a missing answer).
 
@@ -419,14 +419,14 @@ def lsp_messages(output: bytes) -> list[dict]:
 
 
 def lsp_navigation(uri: str, text: str, label: str, count: int = 8) -> list[dict]:
-    """Outline, definition, hover and completion requests, at names that are spread over the text"""
+    """Outline, definition, hover, completion and references requests, at names that are spread over the text"""
     document = {"uri": uri}
     requests = [{"method": "textDocument/documentSymbol", "id": f"{label}-symbols", "params": {"textDocument": document}}]
     names = list(re.finditer(r"[A-Za-z_]\w*", text))
     for index, match in enumerate(names[::max(1, len(names) // count)][:count]):
         line = text.count("\n", 0, match.start())
         position = {"line": line, "character": match.start() - (text.rfind("\n", 0, match.start()) + 1)}
-        for method in ("definition", "hover", "completion"):
+        for method in ("definition", "hover", "completion", "references"):
             requests.append({"method": f"textDocument/{method}", "id": f"{label}-{method}-{index}",
                              "params": {"textDocument": document, "position": position}})
     return requests
@@ -485,7 +485,8 @@ class LspTarget(Target):
             write_files(directory, files)
             (directory / "fuzz.spice").write_bytes(text.encode())
             steps = lsp_session((directory / "fuzz.spice").as_uri(), text)
-            messages = [{"method": "initialize", "id": 0, "params": {"capabilities": {}}}]
+            folders = [{"uri": directory.as_uri(), "name": "fuzz"}]
+            messages = [{"method": "initialize", "id": 0, "params": {"capabilities": {}, "workspaceFolders": folders}}]
             for index, step in enumerate(steps):
                 messages += step + [{"method": "test/sync", "id": f"sync-{index}"}]
             messages += [{"method": "shutdown", "id": 1}, {"method": "exit"}]

@@ -1,0 +1,162 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {},
+      "workspaceFolders": [
+        {
+          "uri": "${ROOT}",
+          "name": "references"
+        }
+      ]
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "type T dyn;\n\npublic type Box struct {\n    public int side\n}\n\npublic f<int> Box.area() {\n    return this.side * this.side;\n}\n\npublic type Color enum { RED, GREEN }\n\npublic const int LIMIT = 3;\n\npublic f<int> twice(int v) {\n    return v * 2;\n}\n\npublic type Number alias int;\n\npublic f<T> identity<T>(T value) {\n    return value;\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 2,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": true
+      },
+      "position": {
+        "line": 2,
+        "character": 12
+      }
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 3,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": true
+      },
+      "position": {
+        "line": 3,
+        "character": 15
+      }
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 4,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": true
+      },
+      "position": {
+        "line": 10,
+        "character": 25
+      }
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 5,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": false
+      },
+      "position": {
+        "line": 14,
+        "character": 14
+      }
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 6,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": true
+      },
+      "position": {
+        "line": 15,
+        "character": 11
+      }
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 7,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": true
+      },
+      "position": {
+        "line": 7,
+        "character": 4
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "contentChanges": [
+        {
+          "text": "\ntype T dyn;\n\npublic type Box struct {\n    public int side\n}\n\npublic f<int> Box.area() {\n    return this.side * this.side;\n}\n\npublic type Color enum { RED, GREEN }\n\npublic const int LIMIT = 3;\n\npublic f<int> twice(int v) {\n    return v * 2;\n}\n\npublic type Number alias int;\n\npublic f<T> identity<T>(T value) {\n    return value;\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/references",
+    "id": 8,
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/src/lib.spice"
+      },
+      "context": {
+        "includeDeclaration": true
+      },
+      "position": {
+        "line": 13,
+        "character": 17
+      }
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 9
+  },
+  {
+    "method": "exit"
+  }
+]

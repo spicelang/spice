@@ -19,6 +19,7 @@ import "@/driver/lsp/navigation";
 import "@/driver/lsp/overlay-file-system";
 import "@/driver/lsp/positions";
 import "@/driver/lsp/project";
+import "@/driver/lsp/references";
 import "@/driver/lsp/scope-query";
 import "@/driver/lsp/symbol-index";
 import "@/driver/lsp/transport";
@@ -81,6 +82,7 @@ public type LspServer struct {
     Vector<PublishedFile> published
     Vector<RootDiagnostics> results
     Vector<RootSymbols> indexes
+    Vector<String> folders // Canonical paths of the folders of the workspace
     bool initialized
     bool shutdownRequested
     bool exitRequested
@@ -163,6 +165,8 @@ p LspServer.handleRequest(const String& method, const String& id, JsonValue* par
         this.definition(id, params);
     } else if method == "textDocument/hover" {
         this.hover(id, params);
+    } else if method == "textDocument/references" {
+        this.references(id, params);
     } else if method == "textDocument/completion" {
         this.completion(id, params);
     } else {
@@ -201,13 +205,30 @@ p LspServer.initialize(const String& id, JsonValue* params) {
             }
         }
     }
+    this.readWorkspaceFolders(params);
     this.initialized = true;
     String response = String("{\"capabilities\":{\"positionEncoding\":");
     response += this.utf8 ? "\"utf-8\"" : "\"utf-16\"";
     // Full document sync, and a notification on every save
-    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
+    response += ",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},\"documentFormattingProvider\":true,\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true,\"referencesProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},";
     response += "\"serverInfo\":{\"name\":\"spice\"}}";
     this.sendResult(id, response);
+}
+
+// The folders that the client has open. Older clients only name the root one
+p LspServer.readWorkspaceFolders(JsonValue* params) {
+    JsonValue* workspaceFolders = getMember(params, "workspaceFolders");
+    String uri;
+    String path;
+    if workspaceFolders != nil<JsonValue*> && workspaceFolders.isArray() {
+        for unsigned long i = 0ul; i < workspaceFolders.getArraySize(); i++ {
+            if getStringMember(workspaceFolders.getArrayItem(i), "uri", uri) && uriToPath(uri, path) {
+                this.folders.pushBack(getCanonicalPath(path));
+            }
+        }
+    } else if getStringMember(params, "rootUri", uri) && uriToPath(uri, path) {
+        this.folders.pushBack(getCanonicalPath(path));
+    }
 }
 
 // The open document that the params name, or -1
@@ -624,6 +645,67 @@ p LspServer.findMemberNames(const String& path, const String& probeText, Vector<
         name.signature = definition.signature;
         names.pushBack(name);
     }
+}
+
+// The uses of the name at the position of the params, in the whole workspace
+p LspServer.references(const String& id, JsonValue* params) {
+    const long documentIndex = this.findDocument(params);
+    LspPosition cursor;
+    if documentIndex < 0l || !getPositionParam(params, cursor) {
+        this.sendError(id, INVALID_PARAMS, String("No position of an open document"));
+        return;
+    }
+    const String path = this.documents.get(cast<unsigned long>(documentIndex)).path;
+    const String text = this.documents.get(cast<unsigned long>(documentIndex)).text;
+    JsonValue* declaration = getMember(getMember(params, "context"), "includeDeclaration");
+    const bool includesDeclaration = declaration != nil<JsonValue*> && declaration.isBool() && declaration.getBool();
+
+    RealFileSystem realFileSystem;
+    IFileSystem* base = &realFileSystem;
+    OverlayFileSystem overlay = OverlayFileSystem(base);
+    Vector<String> openFiles;
+    foreach const LspDocument& openDocument : this.documents {
+        overlay.addDocument(openDocument.path, openDocument.text);
+        openFiles.pushBack(openDocument.path);
+    }
+    overlay.addDocument(path, text);
+    IFileSystem* fileSystem = &overlay;
+
+    // The names are resolved in the current text. A std file is not analyzed on its own, it has the index of a program that imports it
+    AnalysisResult analysis;
+    String root;
+    if !isStdFile(path) {
+        root = analyzeDocument(path, this.utf8, fileSystem, analysis);
+    } else {
+        const long symbols = this.findSymbols(this.documents.get(cast<unsigned long>(documentIndex)));
+        if symbols >= 0l {
+            const RootSymbols& entry = this.indexes.get(cast<unsigned long>(symbols));
+            root = entry.root;
+            analysis.symbols = entry.symbols;
+        }
+    }
+    SymbolRange range;
+    const long found = findSymbolAt(analysis.symbols, path, text, cursor, this.utf8, range);
+    if found < 0l {
+        this.sendResult(id, String("[]"));
+        return;
+    }
+
+    ReferenceSearch search = ReferenceSearch(makeReferenceTarget(analysis.symbols, cast<unsigned long>(found)), includesDeclaration, this.utf8, fileSystem);
+    search.addAnalysis(root, analysis);
+    search.searchWorkspace(this.folders, openFiles);
+    String response = String("[");
+    bool first = true;
+    foreach const ReferenceLocation& location : search.locations {
+        response += first ? "{\"uri\":" : ",{\"uri\":";
+        response += quoteJson(this.getUri(location.path));
+        response += ",\"range\":";
+        response += formatRange(location.range.start, location.range.end);
+        response += "}";
+        first = false;
+    }
+    response += "]";
+    this.sendResult(id, response);
 }
 
 // The definition of the name at the position of the params, in the index of the returned number. -1 if there is none

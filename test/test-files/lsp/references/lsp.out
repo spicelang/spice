@@ -1,0 +1,360 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "referencesProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ".",
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/src/lib.spice",
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 18,
+            "character": 0
+          },
+          "end": {
+            "line": 18,
+            "character": 29
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused type alias: The type alias 'Number' is unused"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 6,
+            "character": 0
+          },
+          "end": {
+            "line": 8,
+            "character": 1
+          }
+        },
+        "severity": 2,
+        "source": "spice",
+        "message": "Unused method: The method 'f<int> Box.area()' is unused"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "uri": "${ROOT}/src/lib-test.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 9
+        },
+        "end": {
+          "line": 4,
+          "character": 12
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib-test.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 22
+        },
+        "end": {
+          "line": 4,
+          "character": 25
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 12
+        },
+        "end": {
+          "line": 2,
+          "character": 15
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 6,
+          "character": 14
+        },
+        "end": {
+          "line": 6,
+          "character": 17
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/main.spice",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 9
+        },
+        "end": {
+          "line": 3,
+          "character": 12
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/main.spice",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 24
+        },
+        "end": {
+          "line": 3,
+          "character": 27
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": [
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 15
+        },
+        "end": {
+          "line": 3,
+          "character": 19
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 7,
+          "character": 16
+        },
+        "end": {
+          "line": 7,
+          "character": 20
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 7,
+          "character": 28
+        },
+        "end": {
+          "line": 7,
+          "character": 32
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/main.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 43
+        },
+        "end": {
+          "line": 4,
+          "character": 47
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": [
+    {
+      "uri": "${ROOT}/src/lib-test.spice",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 52
+        },
+        "end": {
+          "line": 5,
+          "character": 55
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 10,
+          "character": 25
+        },
+        "end": {
+          "line": 10,
+          "character": 28
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/main.spice",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 24
+        },
+        "end": {
+          "line": 5,
+          "character": 27
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": [
+    {
+      "uri": "${ROOT}/src/lib-test.spice",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 16
+        },
+        "end": {
+          "line": 5,
+          "character": 21
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/main.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 20
+        },
+        "end": {
+          "line": 4,
+          "character": 25
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": [
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 14,
+          "character": 24
+        },
+        "end": {
+          "line": 14,
+          "character": 25
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 15,
+          "character": 11
+        },
+        "end": {
+          "line": 15,
+          "character": 12
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": []
+}
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "result": [
+    {
+      "uri": "${ROOT}/src/lib.spice",
+      "range": {
+        "start": {
+          "line": 13,
+          "character": 17
+        },
+        "end": {
+          "line": 13,
+          "character": 22
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/src/main.spice",
+      "range": {
+        "start": {
+          "line": 6,
+          "character": 48
+        },
+        "end": {
+          "line": 6,
+          "character": 53
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "result": null
+}

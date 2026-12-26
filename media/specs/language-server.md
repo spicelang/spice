@@ -192,7 +192,19 @@ composed fields, and the methods. The snapshots are not affected. As in the inde
 instantiated has no types, so nothing is offered in it.
 
 References and rename must cover all files that can see a declaration, not only those reachable from one root. The server
-analyzes every root of the workspace for these requests. Rename rejects declarations in std and package files.
+searches the workspace for each request, so there is no index to keep up to date:
+
+- The root of the document is analyzed, and the name under the cursor is resolved in its index.
+- Every other source file of the workspace folders, that contains the name as a word, is analyzed with the entry of its
+  project, or on its own if that does not load it. A file that an earlier analysis has checked is skipped. Locals and
+  parameters are only visible in their file, so no other root is analyzed for them.
+- A declaration is the same in two analyses, if its file, position and kind are the same. The uses of all analyses are
+  merged.
+
+Uses in a generic body are only found, if one of these analyses instantiates it first. A method of a struct and the
+signature of the interface that it implements are different declarations.
+
+Rename rejects declarations in std and package files.
 
 ## Robustness
 
@@ -246,4 +258,6 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Scope query at a position
     - [x] Member completion on incomplete code
 - [ ] Phase 5: references and rename
-    - [ ] Workspace-wide index
+    - [x] Workspace-wide index
+    - [x] Find references
+    - [ ] Rename

@@ -1,0 +1,8 @@
+import "lib" as lib;
+
+f<int> main() {
+    lib::Box box = lib::Box{2};
+    Number n = lib::twice(box.area() + box.side);
+    int c = lib::Color::RED;
+    printf("%d %d %d", n, c, lib::identity(lib::LIMIT));
+}
