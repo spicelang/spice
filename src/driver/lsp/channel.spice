@@ -14,6 +14,14 @@ public type ILspChannel interface {
     public f<long> readSome(byte* buffer, unsigned long capacity);
 
     /**
+     * Wait until the next read would not block
+     *
+     * @param timeoutMillis Time to wait at most
+     * @return Whether there is something to read, which the end of the stream is as well
+     */
+    public f<bool> waitForInput(unsigned int timeoutMillis);
+
+    /**
      * Write all bytes of the text
      *
      * @param text Text to write

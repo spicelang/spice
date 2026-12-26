@@ -32,6 +32,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/main.spice",
+    "version": 1,
     "diagnostics": []
   }
 }
@@ -40,6 +41,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/lib/helper.spice",
+    "version": 1,
     "diagnostics": []
   }
 }

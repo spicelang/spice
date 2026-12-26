@@ -1,10 +1,20 @@
 // Raw access to file descriptors for programs, that speak a protocol over stdin and stdout. Variant for POSIX systems
 
+// The pollfd struct of the C library
+type PollFd struct {
+    int fd
+    short events
+    short revents
+}
+
+const short POLL_IN = 1s;
+
 ext f<int> dup(int /*fd*/);
 ext f<int> dup2(int /*oldFd*/, int /*newFd*/);
 ext f<long> read(int /*fd*/, byte* /*buffer*/, unsigned long /*count*/);
 ext f<long> write(int /*fd*/, byte* /*buffer*/, unsigned long /*count*/);
 ext f<int> fflush(byte* /*stream*/);
+ext f<int> poll(PollFd* /*fds*/, unsigned long /*count*/, int /*timeoutMillis*/);
 
 /**
  * Keep stdout for the caller alone: everything that is printed to stdout from now on goes to stderr. Stdin and the returned
@@ -27,6 +37,14 @@ public f<int> takeOverStdout() {
  */
 public f<long> readFromFd(int fd, byte* buffer, unsigned long capacity) {
     return read(fd, buffer, capacity);
+}
+
+/**
+ * @return Whether a read would not block within the timeout: there is input, the stream has ended or it cannot be waited for
+ */
+public f<bool> waitForFdInput(int fd, unsigned int timeoutMillis) {
+    PollFd pollFd = PollFd{fd, POLL_IN, 0s};
+    return poll(&pollFd, 1ul, cast<int>(timeoutMillis)) != 0;
 }
 
 /**

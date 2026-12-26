@@ -32,6 +32,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/main.spice",
+    "version": 1,
     "diagnostics": [
       {
         "range": {
@@ -56,6 +57,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/main.spice",
+    "version": 2,
     "diagnostics": [
       {
         "range": {
@@ -80,6 +82,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/main.spice",
+    "version": 2,
     "diagnostics": [
       {
         "range": {

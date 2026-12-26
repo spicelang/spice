@@ -35,6 +35,10 @@ public f<long> FakeChannel.readSome(byte* buffer, unsigned long capacity) {
     return cast<long>(count);
 }
 
+public f<bool> FakeChannel.waitForInput(unsigned int timeoutMillis) {
+    return true; // The whole input is there from the start
+}
+
 public f<bool> FakeChannel.writeAll(const String& text) {
     this.output += text;
     return true;

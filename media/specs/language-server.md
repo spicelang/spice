@@ -80,8 +80,12 @@ A snapshot holds only its own data, so the compile context can be destructed aft
 
 ### Scheduling
 
-An analysis runs after 200 ms without a change (phase 1: on open and save only). A running analysis is not canceled.
-Changes that arrive meanwhile are applied afterwards and trigger one new analysis.
+A document is analyzed, when it is opened or saved. A change is analyzed after 200 ms without another one. The server
+waits for the next message with a timeout on stdin, so it handles pending messages first and needs no second thread. All
+documents that changed until then are analyzed together, and so are the other programs that load one of them. A running
+analysis is not canceled. Changes that arrive meanwhile are applied afterwards and trigger one new analysis.
+
+Requests are answered from the latest snapshot, also while a change is waiting.
 
 ## Diagnostics
 
@@ -257,13 +261,14 @@ If large projects feel slow, the first candidate is caching lexed and parsed mod
     - [x] Position conversion
     - [x] Tests and docs
     - [x] VS Code extension (`spicelang/vscode-spice`)
-- [ ] Phase 2: diagnostics while typing
+- [x] Phase 2: diagnostics while typing
     - [x] Overlay file system
     - [x] Lexer and parser recovery: all syntax errors of a file are reported
     - [x] Errors of all bodies and modules: a hard error no longer stops the check
     - [x] Failed declarations: the preparation goes on behind them, and their uses are silent
     - [x] Partial trees, so that files with syntax errors are checked
     - [x] Fuzzing of recovery
+    - [x] Analysis after changes, with the versions of the documents
 - [x] Phase 3: navigation
     - [x] Symbol index
     - [x] Document symbols, go to definition, hover

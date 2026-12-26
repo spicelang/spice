@@ -32,6 +32,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/first.spice",
+    "version": 1,
     "diagnostics": []
   }
 }
@@ -40,6 +41,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/second.spice",
+    "version": 1,
     "diagnostics": []
   }
 }
@@ -48,6 +50,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/helper.spice",
+    "version": 1,
     "diagnostics": []
   }
 }
@@ -56,6 +59,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/second.spice",
+    "version": 1,
     "diagnostics": []
   }
 }
@@ -64,6 +68,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/helper.spice",
+    "version": 2,
     "diagnostics": [
       {
         "range": {
@@ -88,6 +93,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/first.spice",
+    "version": 1,
     "diagnostics": []
   }
 }
@@ -96,6 +102,7 @@
   "method": "textDocument/publishDiagnostics",
   "params": {
     "uri": "${ROOT}/second.spice",
+    "version": 1,
     "diagnostics": []
   }
 }

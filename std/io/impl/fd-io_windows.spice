@@ -6,8 +6,12 @@ ext f<int> _read(int /*fd*/, byte* /*buffer*/, unsigned int /*count*/);
 ext f<int> _write(int /*fd*/, byte* /*buffer*/, unsigned int /*count*/);
 ext f<int> _setmode(int /*fd*/, int /*mode*/);
 ext f<int> fflush(byte* /*stream*/);
+ext f<long> _get_osfhandle(int /*fd*/);
+ext f<int> PeekNamedPipe(long /*pipe*/, byte* /*buffer*/, unsigned int /*size*/, unsigned int* /*read*/, unsigned int* /*available*/, unsigned int* /*left*/);
+ext p Sleep(unsigned int /*millis*/);
 
 const int BINARY_MODE = 32768; // _O_BINARY
+const unsigned int WAIT_STEP_MILLIS = 10u;
 
 /**
  * Keep stdout for the caller alone: everything that is printed to stdout from now on goes to stderr. Stdin and the returned
@@ -32,6 +36,28 @@ public f<int> takeOverStdout() {
  */
 public f<long> readFromFd(int fd, byte* buffer, unsigned long capacity) {
     return cast<long>(_read(fd, buffer, cast<unsigned int>(capacity)));
+}
+
+/**
+ * @return Whether a read would not block within the timeout: there is input, the stream has ended or it cannot be waited for
+ */
+public f<bool> waitForFdInput(int fd, unsigned int timeoutMillis) {
+    // A pipe cannot be waited for, so its content is looked at again and again
+    const long pipe = _get_osfhandle(fd);
+    unsigned int waited = 0u;
+    while true {
+        unsigned int available = 0u;
+        // Fails at the end of the stream, and for a handle that is no pipe
+        if PeekNamedPipe(pipe, nil<byte*>, 0u, nil<unsigned int*>, &available, nil<unsigned int*>) == 0 || available > 0u {
+            return true;
+        }
+        if waited >= timeoutMillis {
+            return false;
+        }
+        Sleep(WAIT_STEP_MILLIS);
+        waited += WAIT_STEP_MILLIS;
+    }
+    return false;
 }
 
 /**

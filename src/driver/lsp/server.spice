@@ -25,6 +25,7 @@ import "@/driver/lsp/scope-query";
 import "@/driver/lsp/symbol-index";
 import "@/driver/lsp/transport";
 import "@/driver/lsp/uri";
+import "@/driver/stats/stage-timers";
 import "@/modules/fs/file-system";
 
 // Error codes of JSON-RPC and of the protocol
@@ -39,6 +40,9 @@ const int SEVERITY_ERROR = 1;
 const int SEVERITY_WARNING = 2;
 const int MESSAGE_TYPE_ERROR = 1;
 
+// Changes are analyzed, after there was none for this long
+const long ANALYSIS_DELAY_MICROS = 200000l;
+
 /**
  * An open document
  */
@@ -48,6 +52,16 @@ public type LspDocument struct {
     public String text
     public String root // Root of the last analysis of the document
     public bool unsaved // The text may differ from the file
+    public long version // Of the text, as the client counts it, -1 if it does not
+    public bool changed // The text has not been analyzed yet
+}
+
+/**
+ * The version of an open document that went into an analysis
+ */
+public type DocumentVersion struct {
+    public String path
+    public long version
 }
 
 /**
@@ -65,6 +79,7 @@ public type RootDiagnostics struct {
     public String root
     public Vector<LspDiagnostic> diagnostics
     public Vector<String> files // All files that the analysis loaded
+    public Vector<DocumentVersion> versions // Of the open documents among the files
 }
 
 /**
@@ -89,6 +104,7 @@ public type LspServer struct {
     bool shutdownRequested
     bool exitRequested
     bool utf8
+    long analysisDue // When the changed documents are analyzed, in microseconds. 0 if there are none
 }
 
 public p LspServer.ctor(ILspChannel* channel) {
@@ -97,6 +113,7 @@ public p LspServer.ctor(ILspChannel* channel) {
     this.shutdownRequested = false;
     this.exitRequested = false;
     this.utf8 = false;
+    this.analysisDue = 0l;
 }
 
 /**
@@ -106,7 +123,20 @@ public p LspServer.ctor(ILspChannel* channel) {
  */
 public f<int> LspServer.run() {
     String content;
-    while !this.exitRequested && this.transport.readMessage(content) {
+    SystemClock clock;
+    while !this.exitRequested {
+        // Messages are handled in order. Changes are analyzed, when no message is pending and there was no change for a while
+        if this.analysisDue != 0l {
+            const long remaining = this.analysisDue - clock.getMicros();
+            const unsigned int timeoutMillis = remaining > 0l ? cast<unsigned int>(remaining / 1000l) : 0u;
+            if !this.transport.waitForMessage(timeoutMillis) {
+                this.analyzeChanges();
+                continue;
+            }
+        }
+        if !this.transport.readMessage(content) {
+            break;
+        }
         this.handleMessage(content);
     }
     return this.shutdownRequested ? 0 : 1;
@@ -191,6 +221,7 @@ p LspServer.handleNotification(const String& method, JsonValue* params) {
         if index >= 0l {
             LspDocument& document = this.documents.get(cast<unsigned long>(index));
             document.unsaved = false;
+            document.changed = false;
             // Other documents may depend on the saved one, but they are analyzed again when they are saved themselves
             this.analyzeAndPublish(cast<unsigned long>(index));
         }
@@ -261,6 +292,8 @@ p LspServer.openDocument(JsonValue* params) {
     RealFileSystem realFileSystem;
     const Result<String> saved = realFileSystem.readFile(FilePath(document.path));
     document.unsaved = !saved.isOk() || saved.unwrap() != document.text;
+    document.version = getVersion(textDocument);
+    document.changed = false;
     const long existing = this.findDocument(params);
     if existing >= 0l {
         this.documents.removeAt(cast<unsigned long>(existing));
@@ -281,6 +314,10 @@ p LspServer.changeDocument(JsonValue* params) {
         LspDocument& document = this.documents.get(cast<unsigned long>(index));
         document.text = text;
         document.unsaved = true;
+        document.version = getVersion(getMember(params, "textDocument"));
+        document.changed = true;
+        SystemClock clock;
+        this.analysisDue = clock.getMicros() + ANALYSIS_DELAY_MICROS;
     }
 }
 
@@ -302,15 +339,49 @@ p LspServer.closeDocument(JsonValue* params) {
         this.publishFiles(affected);
     }
     if unsaved {
-        this.analyzeDependents(path);
+        Vector<String> analyzedRoots;
+        this.analyzeDependents(path, analyzedRoots);
     }
 }
 
+// Analyze the programs of the changed documents, and the other ones that load them
+p LspServer.analyzeChanges() {
+    this.analysisDue = 0l;
+    Vector<String> changed;
+    Vector<String> analyzedRoots;
+    for unsigned long i = 0ul; i < this.documents.getSize(); i++ {
+        if !this.documents.get(i).changed {
+            continue;
+        }
+        const String path = this.documents.get(i).path;
+        changed.pushBack(path);
+        // The analysis of another changed document may have checked this one already
+        if !this.isCheckedBy(analyzedRoots, path) {
+            this.analyzeAndPublish(i);
+            analyzedRoots.pushBack(this.documents.get(i).root);
+        }
+        this.documents.get(i).changed = false;
+    }
+    foreach const String& path : changed {
+        this.analyzeDependents(path, analyzedRoots);
+    }
+}
+
+// Whether the last analysis of one of the roots loaded the file
+f<bool> LspServer.isCheckedBy(const Vector<String>& roots, const String& path) {
+    foreach const RootDiagnostics& entry : this.results {
+        if containsPath(roots, entry.root) && containsPath(entry.files, path) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Analyze the programs again that loaded a file, whose unsaved text is gone now
-p LspServer.analyzeDependents(const String& path) {
+p LspServer.analyzeDependents(const String& path, Vector<String>& analyzedRoots) {
     Vector<String> roots;
     foreach const RootDiagnostics& entry : this.results {
-        if containsPath(entry.files, path) {
+        if containsPath(entry.files, path) && !containsPath(analyzedRoots, entry.root) {
             roots.pushBack(entry.root);
         }
     }
@@ -320,6 +391,7 @@ p LspServer.analyzeDependents(const String& path) {
                 continue;
             }
             this.analyzeAndPublish(i);
+            analyzedRoots.pushBack(root);
             // The document may have moved to another root, then another one has to check this one
             if this.documents.get(i).root == root {
                 break;
@@ -349,7 +421,16 @@ p LspServer.analyzeAndPublish(unsigned long documentIndex) {
     this.removeRoot(root, affected);
     this.keepSymbols(root, analysis);
     this.dropOutdated(analysis, affected);
-    this.results.pushBack(RootDiagnostics{root, analysis.diagnostics, analysis.files});
+    RootDiagnostics entry;
+    entry.root = root;
+    entry.diagnostics = analysis.diagnostics;
+    entry.files = analysis.files;
+    foreach const LspDocument& openDocument : this.documents {
+        if containsPath(analysis.files, openDocument.path) {
+            entry.versions.pushBack(DocumentVersion{openDocument.path, openDocument.version});
+        }
+    }
+    this.results.pushBack(entry);
     foreach const LspDiagnostic& diagnostic : analysis.diagnostics {
         if diagnostic.path.isEmpty() {
             this.showError(diagnostic.message);
@@ -466,8 +547,26 @@ p LspServer.publishFiles(const Vector<String>& paths) {
                 }
             }
         }
-        this.publish(this.getUri(path), diagnostics);
+        this.publish(this.getUri(path), this.getAnalyzedVersion(path), diagnostics);
     }
+}
+
+// The version of an open document that all analyses of it have seen, -1 if there is no such version
+f<long> LspServer.getAnalyzedVersion(const String& path) {
+    foreach const LspDocument& document : this.documents {
+        if document.path != path {
+            continue;
+        }
+        foreach const RootDiagnostics& entry : this.results {
+            foreach const DocumentVersion& analyzed : entry.versions {
+                if analyzed.path == path && analyzed.version != document.version {
+                    return -1l;
+                }
+            }
+        }
+        return document.version;
+    }
+    return -1l;
 }
 
 // The URI of the client for an open or formerly published document, so that the client recognizes it
@@ -497,9 +596,13 @@ p LspServer.rememberUri(const String& path, const String& uri) {
     this.published.pushBack(PublishedFile{path, uri});
 }
 
-p LspServer.publish(const String& uri, const Vector<LspDiagnostic>& diagnostics) {
+p LspServer.publish(const String& uri, long version, const Vector<LspDiagnostic>& diagnostics) {
     String message = String("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
     message += quoteJson(uri);
+    if version >= 0l {
+        message += ",\"version\":";
+        message += toString(version);
+    }
     message += ",\"diagnostics\":[";
     bool first = true;
     foreach const LspDiagnostic& diagnostic : diagnostics {
@@ -815,6 +918,13 @@ p LspServer.send(const String& message) {
     if !this.transport.writeMessage(message) {
         this.exitRequested = true;
     }
+}
+
+// The version of a text document item or identifier, -1 if it has none
+f<long> getVersion(JsonValue* textDocument) {
+    JsonValue* version = getMember(textDocument, "version");
+    const bool isValid = version != nil<JsonValue*> && version.isNumber() && version.getNumber() >= 0.0 && version.getNumber() <= 2147483647.0;
+    return isValid ? cast<long>(version.getNumber()) : -1l;
 }
 
 // Whether the value is a number that a line or column can be. They are 32-bit in the protocol
