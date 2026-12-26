@@ -412,7 +412,8 @@ def erase_lines_by_substring(code: str, needle: str) -> str:
 
 
 def erase_gdb_header(gdb_output: str) -> str:
-    """Remove the GDB header up to and including the 'Reading symbols from <path>' line, and the inferior message"""
+    """Remove the GDB header up to and including the 'Reading symbols from <path>' line, the inferior message and the
+    libthread_db lines"""
     pos = gdb_output.find(GDB_READING_SYMBOLS_MESSAGE)
     if pos != -1:
         line_end = gdb_output.find("\n", pos)
@@ -420,7 +421,8 @@ def erase_gdb_header(gdb_output: str) -> str:
     pos = gdb_output.find(GDB_INFERIOR_MESSAGE)
     if pos != -1:
         gdb_output = gdb_output[:pos]
-    return gdb_output
+    # The path of libthread_db depends on the distribution and the architecture
+    return "".join(line for line in gdb_output.splitlines(keepends=True) if "libthread_db" not in line)
 
 
 # -------------------- Reference files --------------------
