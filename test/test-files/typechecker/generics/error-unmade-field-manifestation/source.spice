@@ -1,0 +1,19 @@
+type N int|double;
+type T dyn;
+type G dyn;
+
+type Box<N> struct {
+    N value
+}
+
+type Outer<T> struct {
+    Box<T> inner
+}
+
+f<int> get<G>(G first, Outer<G>* outer = nil<Outer<G>*>) {
+    return 1;
+}
+
+f<int> main() {
+    int a = get("x");
+}

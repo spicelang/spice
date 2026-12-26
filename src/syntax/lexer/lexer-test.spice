@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/io/file";
 import "std/type/type-conversion";
 
 // Own imports
@@ -561,51 +560,6 @@ f<bool> testLexerStringLiteralErrors() {
     assert lexError("\"test") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '\"test'";
     assert lexError("a = \"line\nbreak\"") == "[Error|Lexer] source.spice:1:5: Tokenizing failed: token recognition error at: '\"line'\n\n[Error|Lexer] source.spice:2:6: Tokenizing failed: token recognition error at: '\"'";
     assert lexError("\"esc\\\"") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '\"esc\\\"'";
-    return true;
-}
-
-// The error cases of the LexerTests suite: the source and the expected output come from test/test-files/lexer. The runner of the
-// suite checks the binary, this checks the lexer, the engine and the renderer with the same files. The builtin tests run in the
-// repository root
-f<String> readCase(const string name, const string file) {
-    Result<String> text = readFile((String("test/test-files/lexer/") + name + "/" + file).getRaw());
-    assert text.isOk();
-    return text.unwrap();
-}
-
-p checkSuiteCase(const string name) {
-    SourceManager sourceManager;
-    sourceManager.setRootSourceFilePath(String("./source.spice"));
-    const FileId file = sourceManager.addString(String("./source.spice"), readCase(name, "source.spice"));
-    DiagnosticEngine engine;
-    const TokenStream stream = lex(sourceManager, file, engine);
-    assert stream.failed;
-    String expected = readCase(name, "exception.out");
-    // The reference files may end with a line break, the renderer does not add one
-    while expected.getLength() > 0l && expected[expected.getLength() - 1l] == '\n' {
-        expected = expected.getSubstring(0l, cast<long>(expected.getLength()) - 1l);
-    }
-    // The test runner normalizes path separators in the output of the compiler, so the reference files have a '/' for every '\'
-    const String rendered = engine.renderStop(sourceManager);
-    String normalized;
-    for unsigned long i = 0l; i < rendered.getLength(); i++ {
-        normalized += rendered[i] == '\\' ? '/' : rendered[i];
-    }
-    assert normalized == expected;
-}
-
-#[test]
-f<bool> testLexerSuiteCases() {
-    checkSuiteCase("error-block-comment-ends-in-star");
-    checkSuiteCase("error-block-comment-unterminated");
-    checkSuiteCase("error-char-literal-empty");
-    checkSuiteCase("error-char-literal-line-break");
-    checkSuiteCase("error-char-literal-too-long");
-    checkSuiteCase("error-char-literal-unterminated");
-    checkSuiteCase("error-doc-comment-unterminated");
-    checkSuiteCase("error-dots-without-third-dot");
-    checkSuiteCase("error-lexing-error");
-    checkSuiteCase("error-string-ends-in-backslash");
     return true;
 }
 

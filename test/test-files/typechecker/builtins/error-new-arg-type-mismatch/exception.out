@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:5:17:
+Builtin function argument type mismatch: Argument type 'bool' does not match template type 'int'
+
+5  value = __new<int>(flag);
+           ^^^^^^^^^^^^^^^^

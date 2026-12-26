@@ -1,0 +1,9 @@
+type IGet interface {
+    f<int> get();
+}
+
+f<int> test(IGet getter) {
+    return getter.get();
+}
+
+f<int> main() {}

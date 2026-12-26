@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:4:5:
+Generic type not contained in template: Generic field type not included in union template
+
+4  T value
+   ^

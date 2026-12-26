@@ -1,0 +1,7 @@
+type S struct {
+    int[2] a = [1.5, 2.5]
+}
+
+f<int> main() {
+    S s;
+}

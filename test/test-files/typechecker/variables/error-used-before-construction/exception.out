@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:8:5:
+No matching ctor found: Struct 'V' is not trivially constructible and has no no-args constructor.
+
+8  V v;
+   ^^^
+
+[Error|Semantic] ./source.spice:9:12:
+Used before declared: Symbol 'v' was used before declared.
+
+9  return v.x;
+          ^

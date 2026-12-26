@@ -1,0 +1,20 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:26:
+Invalid argument order: Mandatory parameters must go before any optional parameters
+
+2  dyn a = p(int x = 1, int y) {};
+                        ^^^^^
+
+[Error|Semantic] ./source.spice:2:13:
+Lambda with optional parameters: Lambdas cannot have optional parameters
+
+2  dyn a = p(int x = 1, int y) {};
+           ^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:3:15:
+Parameter type dyn not valid in function/procedure definition without default value: Type of parameter 'z' is invalid
+
+3  dyn b = p(dyn z) {};
+             ^^^^^

@@ -1,0 +1,7 @@
+f<int> main() {
+    bool flag = true;
+    unsafe {
+        heap int* value;
+        value = __new<int>(flag);
+    }
+}

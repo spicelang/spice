@@ -1,0 +1,20 @@
+import "std/iterator/iterator";
+
+type T dyn;
+
+type Idx<T> struct : IIterator<T> {
+    T value
+}
+
+f<T&> Idx.get() { return this.value; }
+
+f<int> Idx.getIdx() { return 1; }
+
+f<bool> Idx.isValid() { return true; }
+
+p Idx.next() {}
+
+f<int> main() {
+    Idx<int> idx;
+    foreach long i, int item : idx {}
+}

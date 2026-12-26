@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:5:
+Referenced undefined function: Function/procedure 'Shape.volume()' could not be found
+
+7  shape.volume();
+   ^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:8:5:
+Referenced undefined function: Function/procedure 'Shape.scale(string)' could not be found
+
+8  shape.scale("two");
+   ^^^^^^^^^^^^^^^^^^

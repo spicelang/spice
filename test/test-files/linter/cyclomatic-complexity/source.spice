@@ -32,6 +32,28 @@ f<int> simple(int x) {
     return 0;
 }
 
+// Violation: loops, ifs and case branches count as well (1 base + 2 loops + 1 if + 7 cases = 11)
+f<int> loopAndSwitch(int x) {
+    for int i = 0; i < x; i++ {
+        if i > 1 {
+            return i;
+        }
+    }
+    while x > 100 {
+        x--;
+    }
+    switch x {
+        case 1: { return 1; }
+        case 2: { return 2; }
+        case 3: { return 3; }
+        case 4: { return 4; }
+        case 5: { return 5; }
+        case 6: { return 6; }
+        case 7: { return 7; }
+    }
+    return 0;
+}
+
 f<int> main() {
-    return classify(3) + simple(1);
+    return classify(3) + simple(1) + loopAndSwitch(2);
 }

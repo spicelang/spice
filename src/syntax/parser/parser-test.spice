@@ -826,64 +826,7 @@ f<bool> testParserStrayQualifierTokenIsAnError() {
     return true;
 }
 
-// -------------------------------------------------- Suite cases and real sources --------------------------------------------------
-
-// The cases of the ParserTests suite: the source and the expected output come from test/test-files/parser. The runner of the suite
-// checks the binary, this checks the parser, the engine and the renderer with the same files. The builtin tests run in the
-// repository root
-f<String> readCase(const string name, const string file) {
-    Result<String> text = readFile((String("test/test-files/parser/") + name + "/" + file).getRaw());
-    assert text.isOk();
-    return text.unwrap();
-}
-
-p checkSuiteCase(const string name) {
-    ParseRun run = ParseRun(readCase(name, "source.spice"), true);
-    assert !run.ok();
-    String expected = readCase(name, "exception.out");
-    // The reference files may end with a line break, the renderer does not add one
-    while expected.getLength() > 0l && expected[expected.getLength() - 1l] == '\n' {
-        expected = expected.getSubstring(0l, cast<long>(expected.getLength()) - 1l);
-    }
-    // The test runner normalizes path separators in the output of the compiler, so the reference files have a '/' for every '\'
-    const String rendered = run.error();
-    String normalized;
-    for unsigned long i = 0l; i < rendered.getLength(); i++ {
-        normalized += rendered[i] == '\\' ? '/' : rendered[i];
-    }
-    assert normalized == expected;
-}
-
-#[test]
-f<bool> testParserSuiteCases() {
-    checkSuiteCase("error-alias-with-attribute"); // #1911
-    checkSuiteCase("error-case-constant-invalid");
-    checkSuiteCase("error-enum-item-value-missing-digits");
-    checkSuiteCase("error-enum-with-attribute"); // #1911
-    checkSuiteCase("error-escaped-line-break-string");
-    checkSuiteCase("error-extraneous-input");
-    checkSuiteCase("error-int-literal-missing-digits");
-    checkSuiteCase("error-int-out-of-range");
-    checkSuiteCase("error-interface-signature-start"); // #1911
-    checkSuiteCase("error-invalid-char-literal");
-    checkSuiteCase("error-invalid-char-literal-multibyte");
-    checkSuiteCase("error-invalid-escape-sequence-string");
-    checkSuiteCase("error-invalid-hex-escape-sequence-char");
-    checkSuiteCase("error-invalid-hex-escape-sequence-string");
-    checkSuiteCase("error-long-literal-missing-digits");
-    checkSuiteCase("error-nesting-too-deep");
-    checkSuiteCase("error-octal-escape-sequence-out-of-range-char");
-    checkSuiteCase("error-octal-escape-sequence-out-of-range-string");
-    checkSuiteCase("error-parsing-error");
-    checkSuiteCase("error-reserved-keyword-as-identifier");
-    checkSuiteCase("error-reserved-keyword-in-name-prefix");
-    checkSuiteCase("error-reserved-typename-as-type-identifier");
-    checkSuiteCase("error-short-literal-missing-digits");
-    checkSuiteCase("error-signed-and-unsigned");
-    checkSuiteCase("error-ulong-out-of-range");
-    checkSuiteCase("error-wrong-attribute-value-type");
-    return true;
-}
+// -------------------------------------------------- Real sources --------------------------------------------------
 
 // Parse a file of the repository. The files are valid programs. The std may use the reserved type names
 p checkParsesRealSource(const string path, bool isStd) {

@@ -1,0 +1,7 @@
+type T dyn;
+
+type U union {
+    T value
+}
+
+f<int> main() {}

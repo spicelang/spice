@@ -1,0 +1,11 @@
+type Shape interface {
+    f<int> area();
+    p scale(int factor);
+}
+
+p test(Shape* shape) {
+    shape.volume();
+    shape.scale("two");
+}
+
+f<int> main() {}

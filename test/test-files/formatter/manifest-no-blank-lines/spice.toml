@@ -1,0 +1,3 @@
+# The formatter options of this test case are configured by this manifest
+[format]
+max-blank-lines = 0

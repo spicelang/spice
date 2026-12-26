@@ -1,0 +1,9 @@
+public Later<int>* G;
+
+type T dyn;
+
+type Later<T> struct {
+    T v
+}
+
+f<int> main() {}

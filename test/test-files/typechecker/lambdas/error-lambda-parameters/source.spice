@@ -1,0 +1,4 @@
+f<int> main() {
+    dyn a = p(int x = 1, int y) {};
+    dyn b = p(dyn z) {};
+}

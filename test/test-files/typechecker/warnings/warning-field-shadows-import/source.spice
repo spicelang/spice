@@ -1,0 +1,10 @@
+import "std/math/fct" as math;
+
+type S struct {
+    int math
+}
+
+f<int> main() {
+    S s;
+    printf("%d", s.math);
+}

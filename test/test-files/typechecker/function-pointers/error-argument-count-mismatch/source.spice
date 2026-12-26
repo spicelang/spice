@@ -1,0 +1,8 @@
+f<int> twice(int value) {
+    return value * 2;
+}
+
+f<int> main() {
+    f<int>(int) fct = twice;
+    int a = fct(1, 2);
+}

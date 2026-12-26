@@ -17,63 +17,19 @@ import "@/tools/format/format-token";
 // Tests of the formatter. The cases of the FormatterTests suite run through the `format` command (WP 2.6b).
 
 /**
- * Format the given source code
+ * Format the given source code with the default configuration
  *
  * @param sourceCode Source code to format
- * @param config Formatter configuration
  * @return Formatted source code
  */
-f<String> formatForTest(const string sourceCode, const FormatConfig& config) {
+f<String> formatForTest(const string sourceCode) {
     SourceManager sourceManager;
     DiagnosticEngine engine;
     const FileId file = sourceManager.addString(String("test.spice"), String(sourceCode));
     String formatted;
-    const FormatStatus status = formatSourceCode(sourceManager, file, config, engine, formatted);
+    const FormatStatus status = formatSourceCode(sourceManager, file, FormatConfig(), engine, formatted);
     assert status == FormatStatus::OK;
     return formatted;
-}
-
-f<String> formatForTest(const string sourceCode) {
-    const FormatConfig config;
-    return formatForTest(sourceCode, config);
-}
-
-#[test]
-f<bool> testFormatterSpacing() {
-    const String formatted = formatForTest("f<int>main(){int x=-1+2*3;int* ptr=&x;Vector<Vector<int>>v;return cast<int>(*ptr)<x?x:-x;}");
-    assert formatted == "f<int> main() { int x = -1 + 2 * 3; int* ptr = &x; Vector<Vector<int>> v; return cast<int>(*ptr) < x ? x : -x; }\n";
-    return true;
-}
-
-#[test]
-f<bool> testFormatterIndentation() {
-    const String formatted = formatForTest("p foo()\n{\n  if true\n  {\n  bar(1,\n  2);\n  }\n  else {\n    baz();\n  }\n}\n");
-    assert formatted == "p foo() {\n    if true {\n        bar(1,\n            2);\n    } else {\n        baz();\n    }\n}\n";
-    return true;
-}
-
-#[test]
-f<bool> testFormatterBlankLinesAndComments() {
-    const String formatted = formatForTest("// Header\n\n\n\nimport \"std/io/file\";\n\nf<int> main() {\n\n    int a = 1;   // One\n    int bb = 2;  // Two\n\n}\n");
-    assert formatted == "// Header\n\nimport \"std/io/file\";\n\nf<int> main() {\n    int a = 1;   // One\n    int bb = 2;  // Two\n}\n";
-    return true;
-}
-
-#[test]
-f<bool> testFormatterConfig() {
-    const string sourceCode = "p foo() {\n    if true {\n        a();\n\n\n\n        b();\n    }\n}\n";
-    // Two spaces per level and no blank lines
-    FormatConfig compactConfig;
-    compactConfig.indentWidth = 2l;
-    compactConfig.maxBlankLines = 0l;
-    const String compact = formatForTest(sourceCode, compactConfig);
-    // Two blank lines in a row
-    FormatConfig looseConfig;
-    looseConfig.maxBlankLines = 2l;
-    const String loose = formatForTest(sourceCode, looseConfig);
-    assert compact == "p foo() {\n  if true {\n    a();\n    b();\n  }\n}\n";
-    assert loose == "p foo() {\n    if true {\n        a();\n\n\n        b();\n    }\n}\n";
-    return true;
 }
 
 #[test]
