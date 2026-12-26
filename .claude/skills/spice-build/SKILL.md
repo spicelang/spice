@@ -52,6 +52,10 @@ python build.py -- --backend=tpde # TPDE rejects -lto, which Release enables
 
 An optimized LTO build of the compiler takes a few minutes.
 
+If `ccache` is installed (not on Windows), `build.py`, `bootstrap.py` and `test/run-tests.py` use it for the C++ wrappers of
+the packages, by passing a link to it (`build/ccache/clang`) as `--linker-invoker`. Pass the same option when building by
+hand, to not recompile the wrappers every time.
+
 To build by hand, set `SPICE_STD_DIR=<repo>/std` and run e.g. `build/stage0/spice build -O0 --output build/spice src/main.spice`.
 
 ## Bootstrap to a fixed point

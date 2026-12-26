@@ -963,6 +963,7 @@ def build_compiler_sources(compiler: Path, output_dir: Path, executable_name: st
     output_dir.mkdir(parents=True)
     executable_path = output_dir / f"{executable_name}{EXE_SUFFIX}"
     cmd = [str(compiler), "build", *instrumentation_flags()]
+    cmd += bootstrap.ccache_flags(cmd)
     # The test build mode generates a main function, which runs all builtin tests of the source files
     if builtin_tests:
         cmd += ["--build-mode", "test"]

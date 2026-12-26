@@ -195,6 +195,29 @@ def export_std_tpde_flags() -> None:
                                 "-lstdc++ -lm -Wl,--end-group")
 
 
+def ccache_flags(build_flags: list[str]) -> list[str]:
+    """
+    Flags, that route the C++ compiles of 'spice build' through ccache, if it is installed. The compiler sources have C++
+    wrappers around LLVM and TPDE (see the llvm and tpde packages), which take much longer to compile than all the Spice code
+    of an unoptimized build. The compiler has no option for a compiler launcher, so it gets a link to ccache as its linker
+    invoker. ccache takes the name of the link as the compiler to run and passes link commands through.
+    No flags on Windows, without ccache or if the build flags select a linker invoker already
+    """
+    ccache = shutil.which("ccache")
+    if sys.platform == "win32" or ccache is None or any(flag.split("=")[0] == "--linker-invoker" for flag in build_flags):
+        return []
+    # The same compiler, that the Spice compiler picks on its own
+    invoker = next((name for name in ("clang", "gcc") if shutil.which(name)), None)
+    if invoker is None:
+        return []
+    link = ROOT_DIR / "build" / "ccache" / invoker
+    if not link.is_symlink() or os.readlink(link) != ccache:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(ccache)
+    return [f"--linker-invoker={link}"]
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
@@ -336,6 +359,8 @@ def main() -> None:
         if not os.environ.get("TPDE_FLAGS"):
             fail("TPDE libraries not found. Build them with 'python setup-deps.py --tpde' or set TPDE_FLAGS "
                  "(e.g. '-I<tpde-include-dir> <libtpde_llvm.a> <libtpde.a> ...')")
+
+    build_flags += ccache_flags(build_flags)
 
     # Stage 1: built by the stage0 compiler
     compiler = build_stage(stage0_compiler, 1, work_dir, build_flags, args.stage_timeout, args.verbose, source_dir)

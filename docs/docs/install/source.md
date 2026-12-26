@@ -47,6 +47,9 @@ python build.py --build-type Release
 It builds the compiler with the stage0 compiler, optimized and with link-time optimization, to `build/spice`. Without
 `--build-type`, the build is unoptimized with debug info, which is quicker to build and meant for working on the compiler.
 
+If `ccache` is installed, the build scripts use it for the C++ wrappers around LLVM and TPDE, so that a rebuild does not
+compile them again (not on Windows).
+
 ### Bootstrap
 To check that the compiler builds itself reproducibly, run:
 ```sh
