@@ -136,21 +136,6 @@
       {
         "range": {
           "start": {
-            "line": 5,
-            "character": 0
-          },
-          "end": {
-            "line": 7,
-            "character": 1
-          }
-        },
-        "severity": 2,
-        "source": "spice",
-        "message": "Unused method: The method 'f<int> Shape.area()' is unused"
-      },
-      {
-        "range": {
-          "start": {
             "line": 9,
             "character": 0
           },

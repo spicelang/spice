@@ -1,0 +1,12 @@
+public type Rectangle struct {
+    public int width
+    public int height
+}
+
+public f<int> Rectangle.area() {
+    return this.width * this.height;
+}
+
+f<int> Rectangle.perimeter() {
+    return 2 * (this.width + this.height);
+}

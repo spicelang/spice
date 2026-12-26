@@ -422,7 +422,7 @@ p UnusedWarnings.checkMethods(DeclId owner, const DeclHeader& ownerHeader) {
         const DeclHeader& header = this.sema.decls.get(method);
         // An implicit member has no syntax: it is the default of the struct
         if !isNodeId(header.node) || this.text(header.name).startsWith("_") || this.sema.instances.getInstanceCount(method) == 0ul || this.isFunctionUsed(method) ||
-            this.isTestOnlyOutsideTestBuild(this.sema.decls.getFunction(method)) {
+            (this.libraryOutput && header.isPublic) || this.isTestOnlyOutsideTestBuild(this.sema.decls.getFunction(method)) {
             continue;
         }
         const FunctionInstance& first = this.sema.instances.functions.get(Id<FunctionInstance>(this.sema.instances.getInstanceIndex(method, 0ul)));
