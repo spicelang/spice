@@ -250,7 +250,7 @@ public f<Vector<ModuleId>> ModuleGraph.findOsRequiringModule(ModuleId start) {
     // The result is a list with zero or one entry
     Vector<ModuleId> found;
     Vector<bool> visited = Vector<bool>(this.modules.size(), false);
-    const bool _ = this.findOsRequiringModuleRec(start, visited, found);
+    this.findOsRequiringModuleRec(start, visited, found);
     return found;
 }
 

@@ -438,7 +438,7 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     }
     const TypedExpr item = makeTemporaryExpr(noSirId(), iteratorItemType);
     StructAssignment outcome;
-    const QualType _ = this.ctx.exprs.checkAssignment(AssignmentMode::FOREACH_ITEM, node.itemVarDecl, itemType, item, outcome);
+    this.ctx.exprs.checkAssignment(AssignmentMode::FOREACH_ITEM, node.itemVarDecl, itemType, item, outcome);
     if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
         parts.itemCtor = outcome.ctor;
     }

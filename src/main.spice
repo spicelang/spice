@@ -87,7 +87,7 @@ f<int> main(int argc, string[] argv) {
     const int compileExitCode = compile(resolver, raw, options, plan);
     // The private output dir of the run and the test command is removed again, unless it holds more than the executable
     if plan.createPrivateOutputDir {
-        const bool _ = removePrivateOutputDir(options);
+        removePrivateOutputDir(options);
     }
     return compileExitCode;
 }

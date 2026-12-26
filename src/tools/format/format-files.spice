@@ -150,7 +150,7 @@ public f<bool> writeSourceFile(const FilePath& filePath, const String& originalC
         error = "Source file at path '" + path + "' cannot be written. Its original code is in '" + backupPath + "'";
         return false;
     }
-    const bool _ = deleteFile(backupPath.getRaw());
+    deleteFile(backupPath.getRaw());
     return true;
 }
 
@@ -186,7 +186,7 @@ public f<bool> writeBackupFile(const String& backupPath, const String& originalC
     }
     File file = openResult.unwrap();
     if !writeAndCloseFile(file, originalCode) {
-        const bool _ = deleteFile(backupPath.getRaw()); // Best effort. This run created the file, so it may remove it
+        deleteFile(backupPath.getRaw()); // Best effort. This run created the file, so it may remove it
         return false;
     }
     return true;

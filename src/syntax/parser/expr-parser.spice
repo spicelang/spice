@@ -524,25 +524,25 @@ public f<NodeId> ExprParser.parseConstant() {
     } else if this.state.currentTokenIs(TokenType::INT_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_INT;
         node.isUnsigned = isUnsignedLiteral(this.state.tokenText(token));
-        const long _ = this.literals.parseNumeric(token, isNegative, 32u);
+        this.literals.parseNumeric(token, isNegative, 32u);
         this.state.expect(TokenType::INT_LIT);
     } else if this.state.currentTokenIs(TokenType::SHORT_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_SHORT;
         node.isUnsigned = isUnsignedLiteral(this.state.tokenText(token));
-        const long _ = this.literals.parseNumeric(token, isNegative, 16u);
+        this.literals.parseNumeric(token, isNegative, 16u);
         this.state.expect(TokenType::SHORT_LIT);
     } else if this.state.currentTokenIs(TokenType::LONG_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_LONG;
         node.isUnsigned = isUnsignedLiteral(this.state.tokenText(token));
-        const long _ = this.literals.parseNumeric(token, isNegative, 64u);
+        this.literals.parseNumeric(token, isNegative, 64u);
         this.state.expect(TokenType::LONG_LIT);
     } else if this.state.currentTokenIs(TokenType::CHAR_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_CHAR;
-        const char _ = this.literals.parseChar(token);
+        this.literals.parseChar(token);
         this.state.expect(TokenType::CHAR_LIT);
     } else if this.state.currentTokenIs(TokenType::STRING_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_STRING;
-        const String _ = this.literals.parseString(token);
+        this.literals.parseString(token);
         this.state.expect(TokenType::STRING_LIT);
     } else if this.state.currentTokenIs(TokenType::TRUE) {
         node.primitiveValueType = PrimitiveValueType::TYPE_BOOL;

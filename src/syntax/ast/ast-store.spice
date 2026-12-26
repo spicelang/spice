@@ -134,7 +134,7 @@ public const f<NodeId> AstStore.getChild(const ChildRange& range, unsigned int i
  */
 public f<NodeId> AstStore.reserveNode() {
     const NodeId id = makeNodeId(cast<unsigned int>(this.nodes.size()));
-    const Id<AstNode> _ = this.nodes.push(AstNode());
+    this.nodes.push(AstNode());
     return id;
 }
 
@@ -142,7 +142,7 @@ public f<NodeId> AstStore.reserveNode() {
 f<NodeId> AstStore.claimNode(NodeId reserved, AstNodeKind kind, unsigned int index) {
     if !isNodeId(reserved) {
         const NodeId id = makeNodeId(cast<unsigned int>(this.nodes.size()));
-        const Id<AstNode> _ = this.nodes.push(AstNode(kind, index));
+        this.nodes.push(AstNode(kind, index));
         return id;
     }
     assert this.nodes.get(reserved).kind == AstNodeKind::INVALID;
@@ -157,7 +157,7 @@ public f<NodeId> AstStore.addEntry(EntryNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ENTRY, cast<unsigned int>(this.entryNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<EntryNode> _ = this.entryNodes.push(node);
+    this.entryNodes.push(node);
     return id;
 }
 public const f<EntryNode&> AstStore.getEntry(NodeId id) {
@@ -170,7 +170,7 @@ public f<NodeId> AstStore.addConstant(ConstantNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::CONSTANT, cast<unsigned int>(this.constantNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ConstantNode> _ = this.constantNodes.push(node);
+    this.constantNodes.push(node);
     return id;
 }
 public const f<ConstantNode&> AstStore.getConstant(NodeId id) {
@@ -183,7 +183,7 @@ public f<NodeId> AstStore.addAttr(AttrNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ATTR, cast<unsigned int>(this.attrNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<AttrNode> _ = this.attrNodes.push(node);
+    this.attrNodes.push(node);
     return id;
 }
 public const f<AttrNode&> AstStore.getAttr(NodeId id) {
@@ -196,7 +196,7 @@ public f<NodeId> AstStore.addAttrLst(AttrLstNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ATTR_LST, cast<unsigned int>(this.attrLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<AttrLstNode> _ = this.attrLstNodes.push(node);
+    this.attrLstNodes.push(node);
     return id;
 }
 public const f<AttrLstNode&> AstStore.getAttrLst(NodeId id) {
@@ -209,7 +209,7 @@ public f<NodeId> AstStore.addQualifier(QualifierNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::QUALIFIER, cast<unsigned int>(this.qualifierNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<QualifierNode> _ = this.qualifierNodes.push(node);
+    this.qualifierNodes.push(node);
     return id;
 }
 public const f<QualifierNode&> AstStore.getQualifier(NodeId id) {
@@ -222,7 +222,7 @@ public f<NodeId> AstStore.addQualifierLst(QualifierLstNode node, const Span& spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::QUALIFIER_LST, cast<unsigned int>(this.qualifierLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<QualifierLstNode> _ = this.qualifierLstNodes.push(node);
+    this.qualifierLstNodes.push(node);
     return id;
 }
 public const f<QualifierLstNode&> AstStore.getQualifierLst(NodeId id) {
@@ -249,7 +249,7 @@ public f<NodeId> AstStore.addBaseDataType(BaseDataTypeNode node, const Span& spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::BASE_DATA_TYPE, cast<unsigned int>(this.baseDataTypeNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<BaseDataTypeNode> _ = this.baseDataTypeNodes.push(node);
+    this.baseDataTypeNodes.push(node);
     return id;
 }
 public const f<BaseDataTypeNode&> AstStore.getBaseDataType(NodeId id) {
@@ -290,7 +290,7 @@ public f<NodeId> AstStore.addMainFctDef(MainFctDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::MAIN_FCT_DEF, cast<unsigned int>(this.mainFctDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<MainFctDefNode> _ = this.mainFctDefNodes.push(node);
+    this.mainFctDefNodes.push(node);
     return id;
 }
 public const f<MainFctDefNode&> AstStore.getMainFctDef(NodeId id) {
@@ -317,7 +317,7 @@ public f<NodeId> AstStore.addFctDef(FctDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FCT_DEF, cast<unsigned int>(this.fctDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<FctDefNode> _ = this.fctDefNodes.push(node);
+    this.fctDefNodes.push(node);
     return id;
 }
 public const f<FctDefNode&> AstStore.getFctDef(NodeId id) {
@@ -330,7 +330,7 @@ public f<NodeId> AstStore.addProcDef(ProcDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::PROC_DEF, cast<unsigned int>(this.procDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ProcDefNode> _ = this.procDefNodes.push(node);
+    this.procDefNodes.push(node);
     return id;
 }
 public const f<ProcDefNode&> AstStore.getProcDef(NodeId id) {
@@ -343,7 +343,7 @@ public f<NodeId> AstStore.addStructDef(StructDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::STRUCT_DEF, cast<unsigned int>(this.structDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<StructDefNode> _ = this.structDefNodes.push(node);
+    this.structDefNodes.push(node);
     return id;
 }
 public const f<StructDefNode&> AstStore.getStructDef(NodeId id) {
@@ -356,7 +356,7 @@ public f<NodeId> AstStore.addInterfaceDef(InterfaceDefNode node, const Span& spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::INTERFACE_DEF, cast<unsigned int>(this.interfaceDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<InterfaceDefNode> _ = this.interfaceDefNodes.push(node);
+    this.interfaceDefNodes.push(node);
     return id;
 }
 public const f<InterfaceDefNode&> AstStore.getInterfaceDef(NodeId id) {
@@ -369,7 +369,7 @@ public f<NodeId> AstStore.addUnionDef(UnionDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::UNION_DEF, cast<unsigned int>(this.unionDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<UnionDefNode> _ = this.unionDefNodes.push(node);
+    this.unionDefNodes.push(node);
     return id;
 }
 public const f<UnionDefNode&> AstStore.getUnionDef(NodeId id) {
@@ -382,7 +382,7 @@ public f<NodeId> AstStore.addEnumDef(EnumDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ENUM_DEF, cast<unsigned int>(this.enumDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<EnumDefNode> _ = this.enumDefNodes.push(node);
+    this.enumDefNodes.push(node);
     return id;
 }
 public const f<EnumDefNode&> AstStore.getEnumDef(NodeId id) {
@@ -395,7 +395,7 @@ public f<NodeId> AstStore.addGenericTypeDef(GenericTypeDefNode node, const Span&
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::GENERIC_TYPE_DEF, cast<unsigned int>(this.genericTypeDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<GenericTypeDefNode> _ = this.genericTypeDefNodes.push(node);
+    this.genericTypeDefNodes.push(node);
     return id;
 }
 public const f<GenericTypeDefNode&> AstStore.getGenericTypeDef(NodeId id) {
@@ -408,7 +408,7 @@ public f<NodeId> AstStore.addAliasDef(AliasDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ALIAS_DEF, cast<unsigned int>(this.aliasDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<AliasDefNode> _ = this.aliasDefNodes.push(node);
+    this.aliasDefNodes.push(node);
     return id;
 }
 public const f<AliasDefNode&> AstStore.getAliasDef(NodeId id) {
@@ -421,7 +421,7 @@ public f<NodeId> AstStore.addGlobalVarDef(GlobalVarDefNode node, const Span& spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::GLOBAL_VAR_DEF, cast<unsigned int>(this.globalVarDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<GlobalVarDefNode> _ = this.globalVarDefNodes.push(node);
+    this.globalVarDefNodes.push(node);
     return id;
 }
 public const f<GlobalVarDefNode&> AstStore.getGlobalVarDef(NodeId id) {
@@ -434,7 +434,7 @@ public f<NodeId> AstStore.addExtDecl(ExtDeclNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::EXT_DECL, cast<unsigned int>(this.extDeclNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ExtDeclNode> _ = this.extDeclNodes.push(node);
+    this.extDeclNodes.push(node);
     return id;
 }
 public const f<ExtDeclNode&> AstStore.getExtDecl(NodeId id) {
@@ -447,7 +447,7 @@ public f<NodeId> AstStore.addImportDef(ImportDefNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::IMPORT_DEF, cast<unsigned int>(this.importDefNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ImportDefNode> _ = this.importDefNodes.push(node);
+    this.importDefNodes.push(node);
     return id;
 }
 public const f<ImportDefNode&> AstStore.getImportDef(NodeId id) {
@@ -460,7 +460,7 @@ public f<NodeId> AstStore.addUnsafeBlock(UnsafeBlockNode node, const Span& span)
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::UNSAFE_BLOCK, cast<unsigned int>(this.unsafeBlockNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<UnsafeBlockNode> _ = this.unsafeBlockNodes.push(node);
+    this.unsafeBlockNodes.push(node);
     return id;
 }
 public const f<UnsafeBlockNode&> AstStore.getUnsafeBlock(NodeId id) {
@@ -473,7 +473,7 @@ public f<NodeId> AstStore.addForLoop(ForLoopNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FOR_LOOP, cast<unsigned int>(this.forLoopNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ForLoopNode> _ = this.forLoopNodes.push(node);
+    this.forLoopNodes.push(node);
     return id;
 }
 public const f<ForLoopNode&> AstStore.getForLoop(NodeId id) {
@@ -486,7 +486,7 @@ public f<NodeId> AstStore.addForeachLoop(ForeachLoopNode node, const Span& span)
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FOREACH_LOOP, cast<unsigned int>(this.foreachLoopNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ForeachLoopNode> _ = this.foreachLoopNodes.push(node);
+    this.foreachLoopNodes.push(node);
     return id;
 }
 public const f<ForeachLoopNode&> AstStore.getForeachLoop(NodeId id) {
@@ -499,7 +499,7 @@ public f<NodeId> AstStore.addWhileLoop(WhileLoopNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::WHILE_LOOP, cast<unsigned int>(this.whileLoopNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<WhileLoopNode> _ = this.whileLoopNodes.push(node);
+    this.whileLoopNodes.push(node);
     return id;
 }
 public const f<WhileLoopNode&> AstStore.getWhileLoop(NodeId id) {
@@ -512,7 +512,7 @@ public f<NodeId> AstStore.addDoWhileLoop(DoWhileLoopNode node, const Span& span)
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::DO_WHILE_LOOP, cast<unsigned int>(this.doWhileLoopNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<DoWhileLoopNode> _ = this.doWhileLoopNodes.push(node);
+    this.doWhileLoopNodes.push(node);
     return id;
 }
 public const f<DoWhileLoopNode&> AstStore.getDoWhileLoop(NodeId id) {
@@ -525,7 +525,7 @@ public f<NodeId> AstStore.addIfStmt(IfStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::IF_STMT, cast<unsigned int>(this.ifStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<IfStmtNode> _ = this.ifStmtNodes.push(node);
+    this.ifStmtNodes.push(node);
     return id;
 }
 public const f<IfStmtNode&> AstStore.getIfStmt(NodeId id) {
@@ -538,7 +538,7 @@ public f<NodeId> AstStore.addElseStmt(ElseStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ELSE_STMT, cast<unsigned int>(this.elseStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ElseStmtNode> _ = this.elseStmtNodes.push(node);
+    this.elseStmtNodes.push(node);
     return id;
 }
 public const f<ElseStmtNode&> AstStore.getElseStmt(NodeId id) {
@@ -551,7 +551,7 @@ public f<NodeId> AstStore.addSwitchStmt(SwitchStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::SWITCH_STMT, cast<unsigned int>(this.switchStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<SwitchStmtNode> _ = this.switchStmtNodes.push(node);
+    this.switchStmtNodes.push(node);
     return id;
 }
 public const f<SwitchStmtNode&> AstStore.getSwitchStmt(NodeId id) {
@@ -564,7 +564,7 @@ public f<NodeId> AstStore.addCaseBranch(CaseBranchNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::CASE_BRANCH, cast<unsigned int>(this.caseBranchNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<CaseBranchNode> _ = this.caseBranchNodes.push(node);
+    this.caseBranchNodes.push(node);
     return id;
 }
 public const f<CaseBranchNode&> AstStore.getCaseBranch(NodeId id) {
@@ -577,7 +577,7 @@ public f<NodeId> AstStore.addDefaultBranch(DefaultBranchNode node, const Span& s
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::DEFAULT_BRANCH, cast<unsigned int>(this.defaultBranchNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<DefaultBranchNode> _ = this.defaultBranchNodes.push(node);
+    this.defaultBranchNodes.push(node);
     return id;
 }
 public const f<DefaultBranchNode&> AstStore.getDefaultBranch(NodeId id) {
@@ -590,7 +590,7 @@ public f<NodeId> AstStore.addAnonymousBlockStmt(AnonymousBlockStmtNode node, con
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ANONYMOUS_BLOCK_STMT, cast<unsigned int>(this.anonymousBlockStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<AnonymousBlockStmtNode> _ = this.anonymousBlockStmtNodes.push(node);
+    this.anonymousBlockStmtNodes.push(node);
     return id;
 }
 public const f<AnonymousBlockStmtNode&> AstStore.getAnonymousBlockStmt(NodeId id) {
@@ -603,7 +603,7 @@ public f<NodeId> AstStore.addStmtLst(StmtLstNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::STMT_LST, cast<unsigned int>(this.stmtLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<StmtLstNode> _ = this.stmtLstNodes.push(node);
+    this.stmtLstNodes.push(node);
     return id;
 }
 public const f<StmtLstNode&> AstStore.getStmtLst(NodeId id) {
@@ -616,7 +616,7 @@ public f<NodeId> AstStore.addTypeLstWithEllipsis(TypeLstWithEllipsisNode node, c
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::TYPE_LST_WITH_ELLIPSIS, cast<unsigned int>(this.typeLstWithEllipsisNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<TypeLstWithEllipsisNode> _ = this.typeLstWithEllipsisNodes.push(node);
+    this.typeLstWithEllipsisNodes.push(node);
     return id;
 }
 public const f<TypeLstWithEllipsisNode&> AstStore.getTypeLstWithEllipsis(NodeId id) {
@@ -629,7 +629,7 @@ public f<NodeId> AstStore.addTypeAltsLst(TypeAltsLstNode node, const Span& span)
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::TYPE_ALTS_LST, cast<unsigned int>(this.typeAltsLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<TypeAltsLstNode> _ = this.typeAltsLstNodes.push(node);
+    this.typeAltsLstNodes.push(node);
     return id;
 }
 public const f<TypeAltsLstNode&> AstStore.getTypeAltsLst(NodeId id) {
@@ -642,7 +642,7 @@ public f<NodeId> AstStore.addDeclStmt(DeclStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::DECL_STMT, cast<unsigned int>(this.declStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<DeclStmtNode> _ = this.declStmtNodes.push(node);
+    this.declStmtNodes.push(node);
     return id;
 }
 public const f<DeclStmtNode&> AstStore.getDeclStmt(NodeId id) {
@@ -655,7 +655,7 @@ public f<NodeId> AstStore.addParamLst(ParamLstNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::PARAM_LST, cast<unsigned int>(this.paramLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ParamLstNode> _ = this.paramLstNodes.push(node);
+    this.paramLstNodes.push(node);
     return id;
 }
 public const f<ParamLstNode&> AstStore.getParamLst(NodeId id) {
@@ -668,7 +668,7 @@ public f<NodeId> AstStore.addArgLst(ArgLstNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ARG_LST, cast<unsigned int>(this.argLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ArgLstNode> _ = this.argLstNodes.push(node);
+    this.argLstNodes.push(node);
     return id;
 }
 public const f<ArgLstNode&> AstStore.getArgLst(NodeId id) {
@@ -681,7 +681,7 @@ public f<NodeId> AstStore.addEnumItem(EnumItemNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ENUM_ITEM, cast<unsigned int>(this.enumItemNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<EnumItemNode> _ = this.enumItemNodes.push(node);
+    this.enumItemNodes.push(node);
     return id;
 }
 public const f<EnumItemNode&> AstStore.getEnumItem(NodeId id) {
@@ -694,7 +694,7 @@ public f<NodeId> AstStore.addEnumItemLst(EnumItemLstNode node, const Span& span)
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ENUM_ITEM_LST, cast<unsigned int>(this.enumItemLstNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<EnumItemLstNode> _ = this.enumItemLstNodes.push(node);
+    this.enumItemLstNodes.push(node);
     return id;
 }
 public const f<EnumItemLstNode&> AstStore.getEnumItemLst(NodeId id) {
@@ -707,7 +707,7 @@ public f<NodeId> AstStore.addField(FieldNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FIELD, cast<unsigned int>(this.fieldNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<FieldNode> _ = this.fieldNodes.push(node);
+    this.fieldNodes.push(node);
     return id;
 }
 public const f<FieldNode&> AstStore.getField(NodeId id) {
@@ -720,7 +720,7 @@ public f<NodeId> AstStore.addSignature(SignatureNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::SIGNATURE, cast<unsigned int>(this.signatureNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<SignatureNode> _ = this.signatureNodes.push(node);
+    this.signatureNodes.push(node);
     return id;
 }
 public const f<SignatureNode&> AstStore.getSignature(NodeId id) {
@@ -733,7 +733,7 @@ public f<NodeId> AstStore.addExprStmt(ExprStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::EXPR_STMT, cast<unsigned int>(this.exprStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ExprStmtNode> _ = this.exprStmtNodes.push(node);
+    this.exprStmtNodes.push(node);
     return id;
 }
 public const f<ExprStmtNode&> AstStore.getExprStmt(NodeId id) {
@@ -746,7 +746,7 @@ public f<NodeId> AstStore.addModAttr(ModAttrNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::MOD_ATTR, cast<unsigned int>(this.modAttrNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ModAttrNode> _ = this.modAttrNodes.push(node);
+    this.modAttrNodes.push(node);
     return id;
 }
 public const f<ModAttrNode&> AstStore.getModAttr(NodeId id) {
@@ -759,7 +759,7 @@ public f<NodeId> AstStore.addTopLevelDefAttr(TopLevelDefAttrNode node, const Spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::TOP_LEVEL_DEF_ATTR, cast<unsigned int>(this.topLevelDefAttrNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<TopLevelDefAttrNode> _ = this.topLevelDefAttrNodes.push(node);
+    this.topLevelDefAttrNodes.push(node);
     return id;
 }
 public const f<TopLevelDefAttrNode&> AstStore.getTopLevelDefAttr(NodeId id) {
@@ -772,7 +772,7 @@ public f<NodeId> AstStore.addLambdaAttr(LambdaAttrNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::LAMBDA_ATTR, cast<unsigned int>(this.lambdaAttrNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<LambdaAttrNode> _ = this.lambdaAttrNodes.push(node);
+    this.lambdaAttrNodes.push(node);
     return id;
 }
 public const f<LambdaAttrNode&> AstStore.getLambdaAttr(NodeId id) {
@@ -799,7 +799,7 @@ public f<NodeId> AstStore.addReturnStmt(ReturnStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::RETURN_STMT, cast<unsigned int>(this.returnStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ReturnStmtNode> _ = this.returnStmtNodes.push(node);
+    this.returnStmtNodes.push(node);
     return id;
 }
 public const f<ReturnStmtNode&> AstStore.getReturnStmt(NodeId id) {
@@ -812,7 +812,7 @@ public f<NodeId> AstStore.addBreakStmt(BreakStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::BREAK_STMT, cast<unsigned int>(this.breakStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<BreakStmtNode> _ = this.breakStmtNodes.push(node);
+    this.breakStmtNodes.push(node);
     return id;
 }
 public const f<BreakStmtNode&> AstStore.getBreakStmt(NodeId id) {
@@ -825,7 +825,7 @@ public f<NodeId> AstStore.addContinueStmt(ContinueStmtNode node, const Span& spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::CONTINUE_STMT, cast<unsigned int>(this.continueStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ContinueStmtNode> _ = this.continueStmtNodes.push(node);
+    this.continueStmtNodes.push(node);
     return id;
 }
 public const f<ContinueStmtNode&> AstStore.getContinueStmt(NodeId id) {
@@ -838,7 +838,7 @@ public f<NodeId> AstStore.addFallthroughStmt(FallthroughStmtNode node, const Spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FALLTHROUGH_STMT, cast<unsigned int>(this.fallthroughStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<FallthroughStmtNode> _ = this.fallthroughStmtNodes.push(node);
+    this.fallthroughStmtNodes.push(node);
     return id;
 }
 public const f<FallthroughStmtNode&> AstStore.getFallthroughStmt(NodeId id) {
@@ -851,7 +851,7 @@ public f<NodeId> AstStore.addAssertStmt(AssertStmtNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ASSERT_STMT, cast<unsigned int>(this.assertStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<AssertStmtNode> _ = this.assertStmtNodes.push(node);
+    this.assertStmtNodes.push(node);
     return id;
 }
 public const f<AssertStmtNode&> AstStore.getAssertStmt(NodeId id) {
@@ -864,7 +864,7 @@ public f<NodeId> AstStore.addStaticAssertStmt(StaticAssertStmtNode node, const S
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::STATIC_ASSERT_STMT, cast<unsigned int>(this.staticAssertStmtNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<StaticAssertStmtNode> _ = this.staticAssertStmtNodes.push(node);
+    this.staticAssertStmtNodes.push(node);
     return id;
 }
 public const f<StaticAssertStmtNode&> AstStore.getStaticAssertStmt(NodeId id) {
@@ -877,7 +877,7 @@ public f<NodeId> AstStore.addAssignExpr(AssignExprNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ASSIGN_EXPR, cast<unsigned int>(this.assignExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<AssignExprNode> _ = this.assignExprNodes.push(node);
+    this.assignExprNodes.push(node);
     return id;
 }
 public const f<AssignExprNode&> AstStore.getAssignExpr(NodeId id) {
@@ -890,7 +890,7 @@ public f<NodeId> AstStore.addTernaryExpr(TernaryExprNode node, const Span& span)
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::TERNARY_EXPR, cast<unsigned int>(this.ternaryExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<TernaryExprNode> _ = this.ternaryExprNodes.push(node);
+    this.ternaryExprNodes.push(node);
     return id;
 }
 public const f<TernaryExprNode&> AstStore.getTernaryExpr(NodeId id) {
@@ -903,7 +903,7 @@ public f<NodeId> AstStore.addLogicalOrExpr(LogicalOrExprNode node, const Span& s
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::LOGICAL_OR_EXPR, cast<unsigned int>(this.logicalOrExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<LogicalOrExprNode> _ = this.logicalOrExprNodes.push(node);
+    this.logicalOrExprNodes.push(node);
     return id;
 }
 public const f<LogicalOrExprNode&> AstStore.getLogicalOrExpr(NodeId id) {
@@ -916,7 +916,7 @@ public f<NodeId> AstStore.addLogicalAndExpr(LogicalAndExprNode node, const Span&
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::LOGICAL_AND_EXPR, cast<unsigned int>(this.logicalAndExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<LogicalAndExprNode> _ = this.logicalAndExprNodes.push(node);
+    this.logicalAndExprNodes.push(node);
     return id;
 }
 public const f<LogicalAndExprNode&> AstStore.getLogicalAndExpr(NodeId id) {
@@ -929,7 +929,7 @@ public f<NodeId> AstStore.addBitwiseOrExpr(BitwiseOrExprNode node, const Span& s
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::BITWISE_OR_EXPR, cast<unsigned int>(this.bitwiseOrExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<BitwiseOrExprNode> _ = this.bitwiseOrExprNodes.push(node);
+    this.bitwiseOrExprNodes.push(node);
     return id;
 }
 public const f<BitwiseOrExprNode&> AstStore.getBitwiseOrExpr(NodeId id) {
@@ -942,7 +942,7 @@ public f<NodeId> AstStore.addBitwiseXorExpr(BitwiseXorExprNode node, const Span&
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::BITWISE_XOR_EXPR, cast<unsigned int>(this.bitwiseXorExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<BitwiseXorExprNode> _ = this.bitwiseXorExprNodes.push(node);
+    this.bitwiseXorExprNodes.push(node);
     return id;
 }
 public const f<BitwiseXorExprNode&> AstStore.getBitwiseXorExpr(NodeId id) {
@@ -955,7 +955,7 @@ public f<NodeId> AstStore.addBitwiseAndExpr(BitwiseAndExprNode node, const Span&
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::BITWISE_AND_EXPR, cast<unsigned int>(this.bitwiseAndExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<BitwiseAndExprNode> _ = this.bitwiseAndExprNodes.push(node);
+    this.bitwiseAndExprNodes.push(node);
     return id;
 }
 public const f<BitwiseAndExprNode&> AstStore.getBitwiseAndExpr(NodeId id) {
@@ -968,7 +968,7 @@ public f<NodeId> AstStore.addEqualityExpr(EqualityExprNode node, const Span& spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::EQUALITY_EXPR, cast<unsigned int>(this.equalityExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<EqualityExprNode> _ = this.equalityExprNodes.push(node);
+    this.equalityExprNodes.push(node);
     return id;
 }
 public const f<EqualityExprNode&> AstStore.getEqualityExpr(NodeId id) {
@@ -981,7 +981,7 @@ public f<NodeId> AstStore.addRelationalExpr(RelationalExprNode node, const Span&
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::RELATIONAL_EXPR, cast<unsigned int>(this.relationalExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<RelationalExprNode> _ = this.relationalExprNodes.push(node);
+    this.relationalExprNodes.push(node);
     return id;
 }
 public const f<RelationalExprNode&> AstStore.getRelationalExpr(NodeId id) {
@@ -1036,7 +1036,7 @@ public f<NodeId> AstStore.addCastExpr(CastExprNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::CAST_EXPR, cast<unsigned int>(this.castExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<CastExprNode> _ = this.castExprNodes.push(node);
+    this.castExprNodes.push(node);
     return id;
 }
 public const f<CastExprNode&> AstStore.getCastExpr(NodeId id) {
@@ -1049,7 +1049,7 @@ public f<NodeId> AstStore.addPrefixUnaryExpr(PrefixUnaryExprNode node, const Spa
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::PREFIX_UNARY_EXPR, cast<unsigned int>(this.prefixUnaryExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<PrefixUnaryExprNode> _ = this.prefixUnaryExprNodes.push(node);
+    this.prefixUnaryExprNodes.push(node);
     return id;
 }
 public const f<PrefixUnaryExprNode&> AstStore.getPrefixUnaryExpr(NodeId id) {
@@ -1062,7 +1062,7 @@ public f<NodeId> AstStore.addPostfixUnaryExpr(PostfixUnaryExprNode node, const S
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::POSTFIX_UNARY_EXPR, cast<unsigned int>(this.postfixUnaryExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<PostfixUnaryExprNode> _ = this.postfixUnaryExprNodes.push(node);
+    this.postfixUnaryExprNodes.push(node);
     return id;
 }
 public const f<PostfixUnaryExprNode&> AstStore.getPostfixUnaryExpr(NodeId id) {
@@ -1089,7 +1089,7 @@ public f<NodeId> AstStore.addValue(ValueNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::VALUE, cast<unsigned int>(this.valueNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ValueNode> _ = this.valueNodes.push(node);
+    this.valueNodes.push(node);
     return id;
 }
 public const f<ValueNode&> AstStore.getValue(NodeId id) {
@@ -1116,7 +1116,7 @@ public f<NodeId> AstStore.addArrayInitialization(ArrayInitializationNode node, c
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ARRAY_INITIALIZATION, cast<unsigned int>(this.arrayInitializationNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<ArrayInitializationNode> _ = this.arrayInitializationNodes.push(node);
+    this.arrayInitializationNodes.push(node);
     return id;
 }
 public const f<ArrayInitializationNode&> AstStore.getArrayInitialization(NodeId id) {
@@ -1143,7 +1143,7 @@ public f<NodeId> AstStore.addLambdaFunc(LambdaFuncNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::LAMBDA_FUNC, cast<unsigned int>(this.lambdaFuncNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<LambdaFuncNode> _ = this.lambdaFuncNodes.push(node);
+    this.lambdaFuncNodes.push(node);
     return id;
 }
 public const f<LambdaFuncNode&> AstStore.getLambdaFunc(NodeId id) {
@@ -1156,7 +1156,7 @@ public f<NodeId> AstStore.addLambdaProc(LambdaProcNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::LAMBDA_PROC, cast<unsigned int>(this.lambdaProcNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<LambdaProcNode> _ = this.lambdaProcNodes.push(node);
+    this.lambdaProcNodes.push(node);
     return id;
 }
 public const f<LambdaProcNode&> AstStore.getLambdaProc(NodeId id) {
@@ -1169,7 +1169,7 @@ public f<NodeId> AstStore.addLambdaExpr(LambdaExprNode node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::LAMBDA_EXPR, cast<unsigned int>(this.lambdaExprNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<LambdaExprNode> _ = this.lambdaExprNodes.push(node);
+    this.lambdaExprNodes.push(node);
     return id;
 }
 public const f<LambdaExprNode&> AstStore.getLambdaExpr(NodeId id) {
@@ -1182,7 +1182,7 @@ public f<NodeId> AstStore.addFunctionDataType(FunctionDataTypeNode node, const S
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FUNCTION_DATA_TYPE, cast<unsigned int>(this.functionDataTypeNodes.size()));
     node.header.id = id;
     node.header.span = span;
-    const Id<FunctionDataTypeNode> _ = this.functionDataTypeNodes.push(node);
+    this.functionDataTypeNodes.push(node);
     return id;
 }
 public const f<FunctionDataTypeNode&> AstStore.getFunctionDataType(NodeId id) {

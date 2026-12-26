@@ -705,7 +705,7 @@ f<NodeId> DeclParser.parseEnumItem() {
         const TokenType nextType = this.state.tokenAt(1l);
         if this.state.currentTokenIs(TokenType::INT_LIT) && (nextType == TokenType::COMMA || nextType == TokenType::RBRACE) {
             node.valueSpan = this.state.stream.getSpan();
-            const long _ = this.literals.parseNumeric(this.state.stream.getToken(), false, 32u);
+            this.literals.parseNumeric(this.state.stream.getToken(), false, 32u);
             this.state.expect(TokenType::INT_LIT);
         } else {
             node.value = this.exprs.parseTernaryExpr();

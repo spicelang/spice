@@ -328,7 +328,7 @@ p BodyChecker.checkStaticAssert(NodeId def) {
     checked.cleanups = ctx.cleanups;
     checked.locals = ctx.exportLocals();
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
-    const SirBodyId _ = this.bodies.add(checked);
+    this.bodies.add(checked);
 }
 
 /**

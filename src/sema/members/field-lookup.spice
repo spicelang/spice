@@ -87,7 +87,7 @@ public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& struct
         return own;
     }
     StructInstanceId id;
-    const bool _ = this.instances.findStruct(structType.id, id);
+    this.instances.findStruct(structType.id, id);
     const StructInstance& instance = this.instances.structs.get(id);
     MemberTable& members = this.names.getMemberTable(instance.decl);
     // The field is not in this struct: look into the composed fields, which are plain struct fields (the resolver rejects `compose` on anything else)

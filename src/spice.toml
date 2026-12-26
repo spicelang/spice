@@ -17,3 +17,7 @@ entry = "main.spice"
 llvm = "^0.2.3"
 manifest = "^0.1.1"
 tpde = "^0.1.2"
+
+# The compiler sources discard return values where only the side effect counts. The stage0 compiler does not read this table before 0.31.4
+[lint.warnings]
+unused-return-value = "ignore"

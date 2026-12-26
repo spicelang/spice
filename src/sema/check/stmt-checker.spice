@@ -284,13 +284,13 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
         }
         // The elements of an array are constructed, if a default value of their struct is no constant
         if is(types, localType, TypeKind::ARRAY) && !node.isFctParam && !node.isForEachItem && !this.ctx.exprs.checkElementCtor(id, localType, defaultCtor) {
-            const LocalId _ = this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
+            this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
             return noSirId();
         }
         // A struct is constructed with its constructor without arguments. Without one, the variable keeps the invalid type of its declaration
         // and is not initialized, so a use of it is the error of a symbol that is used before it is declared
         if is(types, localType, TypeKind::STRUCT) && !node.isFctParam && !node.isForEachItem && !this.ctx.exprs.checkDefaultCtor(id, localType, defaultCtor) {
-            const LocalId _ = this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
+            this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
             return noSirId();
         }
     }
@@ -836,7 +836,7 @@ f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
  * @param defNode The definition of the function: the error is reported there
  */
 public p StmtChecker.checkMissingReturn(SirId body, NodeId defNode) {
-    const bool _ = this.checkReturnsOnAllPaths(body, defNode, "function");
+    this.checkReturnsOnAllPaths(body, defNode, "function");
 }
 
 /**

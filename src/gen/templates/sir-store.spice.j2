@@ -81,7 +81,7 @@ public const f<{{ l.type }}> SirStore.get{{ l.type }}(const IdRange& range, unsi
 // Add a {{ n.kind }} node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.add{{ n.name }}({{ n.struct }} node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::{{ n.kind }}, cast<unsigned int>(this.{{ n.var }}.size())));
+    this.nodes.push(SirNodeEntry(SirKind::{{ n.kind }}, cast<unsigned int>(this.{{ n.var }}.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;

@@ -96,5 +96,5 @@ public f<TypeId> nominal(TypeStore& store, Interner& interner, TypeKind kind, st
  * Declare an external global of the type in the module, so that the printed IR shows the type: a scalar inline, a struct as its own `%name = type` line
  */
 public p declareGlobal(CodegenUnit& unit, TypeId id, string name) {
-    const llvm::Value _ = unit.module.addGlobal(unit.types.lower(id), name);
+    unit.module.addGlobal(unit.types.lower(id), name);
 }

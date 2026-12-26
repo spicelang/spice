@@ -280,7 +280,7 @@ public p CompileProgress.printAboveBar(const String& output) {
     if !this.enabled { return; }
     LockGuard _guard = LockGuard(this.mutex);
     this.bar.clear();
-    const int _ = fprintf(__stderr(), "%s", output.getRaw());
+    fprintf(__stderr(), "%s", output.getRaw());
 }
 
 /**
