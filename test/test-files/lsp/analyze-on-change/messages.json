@@ -1,0 +1,136 @@
+[
+  {
+    "method": "initialize",
+    "id": 1,
+    "params": {
+      "capabilities": {}
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"lib\";\n\nf<int> main() {\n    printf(\"%d\", twice(1));\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\";\n\nf<int> main() {\n    printf(\"%d\", twice(true));\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "awaitDiagnostics": {
+      "file": "main.spice",
+      "version": 2
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 3
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\";\n\nf<int> main() {\n    printf(\"%d\", thrice(1));\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 4
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\";\n\nf<int> main() {\n    printf(\"%d\", missing);\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "awaitDiagnostics": {
+      "file": "main.spice",
+      "version": 4
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 5
+      },
+      "contentChanges": [
+        {
+          "text": "import \"lib\";\n\nf<int> main() {\n    printf(\"%d\", twice(1));\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "awaitDiagnostics": {
+      "file": "main.spice",
+      "version": 5
+    }
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/lib.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "public f<int> twice(int v) {\n    return v * 2;\n}\n"
+      }
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/lib.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "public f<int> double2(int v) {\n    return v * 2;\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "awaitDiagnostics": {
+      "file": "lib.spice",
+      "version": 2
+    }
+  },
+  {
+    "method": "shutdown",
+    "id": 2
+  },
+  {
+    "method": "exit"
+  }
+]

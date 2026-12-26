@@ -61,6 +61,14 @@ f<bool> LspTransport.readLine(String& line) {
 }
 
 /**
+ * @param timeoutMillis Time to wait at most
+ * @return Whether there is something to read within the timeout
+ */
+public f<bool> LspTransport.waitForMessage(unsigned int timeoutMillis) {
+    return this.position < this.filled || this.channel.waitForInput(timeoutMillis);
+}
+
+/**
  * @param content Receives the content of the next message
  * @return Whether there was a message. False at the end of the stream and for a broken frame, after which the stream cannot be read further
  */

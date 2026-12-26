@@ -18,13 +18,13 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
 
 ## Features
 
-- **Diagnostics:** The errors and warnings of the compiler, when a file is opened or saved. Unsaved changes of other open
-  files are included. Lint findings are not.
+- **Diagnostics:** The errors and warnings of the compiler, when a file is opened or saved, and shortly after you stop typing.
+  Unsaved changes of all open files are included. Lint findings are not.
 - **Formatting:** Formats a document like the [format command](format.md), including unsaved changes. A document with a
   syntax error is left as it is.
 - **Outline:** The declarations of a file, including unsaved changes.
 - **Go to definition and hover:** Where a name is declared, and the declaration with its doc comment. Both know the
-  program as it was last checked, so save the file to find new or moved names.
+  program as it was last checked, which is shortly after a change.
 - **References:** All uses of a name in the source files of the workspace, also of programs that are not open. Hidden
   folders and installed packages are left out. The server checks the programs for each request, so a name that many files
   use in a large project takes some seconds.
@@ -36,7 +36,7 @@ compiler does, e.g. via the `SPICE_STD_DIR` environment variable.
   value, of which an imported type only offers the public ones. The server checks the current text for this, so it also
   works with unsaved changes, but takes as long as a check of the program.
 
-The server is at an early stage. It does not check while you type, and it has no lint quick fixes yet. Names in a
+The server is at an early stage. It has no lint quick fixes yet. Names in a
 generic function or struct that is never used cannot be navigated or found, and members behind a `.` in it are not offered. A rename does not change
 the names in such a body, or in code of other targets.
 

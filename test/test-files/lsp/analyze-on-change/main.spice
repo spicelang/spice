@@ -1,0 +1,5 @@
+import "lib";
+
+f<int> main() {
+    printf("%d", twice(1));
+}

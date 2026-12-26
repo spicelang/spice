@@ -22,6 +22,10 @@ public f<long> StdioChannel.readSome(byte* buffer, unsigned long capacity) {
     return readFromFd(0, buffer, capacity);
 }
 
+public f<bool> StdioChannel.waitForInput(unsigned int timeoutMillis) {
+    return waitForFdInput(0, timeoutMillis);
+}
+
 public f<bool> StdioChannel.writeAll(const String& text) {
     unsigned long written = 0ul;
     const unsigned long length = text.getLength();

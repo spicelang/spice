@@ -1,0 +1,145 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "referencesProvider": true,
+      "renameProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ".",
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 1,
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 2,
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 3,
+            "character": 17
+          },
+          "end": {
+            "line": 3,
+            "character": 28
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Referenced undefined function: Function/procedure 'twice(bool)' could not be found"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 4,
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 3,
+            "character": 17
+          },
+          "end": {
+            "line": 3,
+            "character": 24
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Referenced undefined variable: The variable 'missing' could not be found"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 5,
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/lib.spice",
+    "version": 1,
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/lib.spice",
+    "version": 2,
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 5,
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 3,
+            "character": 17
+          },
+          "end": {
+            "line": 3,
+            "character": 25
+          }
+        },
+        "severity": 1,
+        "source": "spice",
+        "message": "Referenced undefined function: Function/procedure/struct 'twice' could not be found"
+      }
+    ]
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": null
+}

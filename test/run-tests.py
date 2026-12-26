@@ -868,7 +868,8 @@ def exec_lsp_test_case(result: TestResult, test_case: TestCase) -> None:
     """
     Run a language server test case: copy its project, send the messages of messages.json to the 'lsp' subcommand and compare
     the messages of the server against lsp.out. '${ROOT}' stands for the URI of the project dir. A step
-    {"write": file, "text": text} is not sent, but changes a file of the project.
+    {"write": file, "text": text} is not sent, but changes a file of the project. A step {"awaitDiagnostics": {"file": file,
+    "version": n}} waits for the diagnostics of that version of a document, which the server sends on its own after a change.
     """
     project_dir = prepare_artifact_dir(test_case) / "project"
     shutil.copytree(test_case.path, project_dir)
@@ -902,6 +903,18 @@ def exec_lsp_test_case(result: TestResult, test_case: TestCase) -> None:
 
     try:
         for step in steps:
+            if "awaitDiagnostics" in step:
+                awaited = step["awaitDiagnostics"]
+                while (message := receive()) is not None:
+                    keep(message)
+                    params = message.get("params", {})
+                    if params.get("version") == awaited["version"] and params.get("uri") == f"{root_uri}/{awaited['file']}":
+                        break
+                # The answer to an unknown request comes behind all messages of the analysis
+                send({"method": "test/sync", "id": "sync"})
+                while (message := receive()) is not None and message.get("id") != "sync":
+                    keep(message)
+                continue
             if "write" not in step:
                 send(step)
                 continue
