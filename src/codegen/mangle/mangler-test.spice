@@ -311,14 +311,24 @@ f<bool> testMangleSymbolNames() {
     return true;
 }
 
+f<String> mangleNameOf(string name, bool expectNested) {
+    String out;
+    assert mangleName(out, String(name)) == expectNested;
+    return out;
+}
+
 #[test]
-f<bool> testMangleSplitLikeGetline() {
-    // Empty tokens between two delimiters stay, a trailing one does not
-    const Vector<String> tokens = splitLikeGetline(String("a::b:"), ':');
-    assert tokens.getSize() == 3ul;
-    assert tokens.get(0ul) == "a";
-    assert tokens.get(1ul) == "";
-    assert tokens.get(2ul) == "b";
-    assert splitLikeGetline(String(), ':').isEmpty();
+f<bool> testMangleNameFragments() {
+    assert mangleNameOf("abc", false) == "3abc";
+    assert mangleNameOf("a::b", true) == "N1a1b";
+    assert mangleNameOf("a/bc", true) == "N1a2bc";
+    // An empty fragment only counts in front of a '/'
+    assert mangleNameOf("a//b", true) == "N1a01b";
+    assert mangleNameOf("/a", true) == "N01a";
+    assert mangleNameOf("a/", false) == "1a";
+    assert mangleNameOf("a/:b", true) == "N1a1b";
+    assert mangleNameOf("a:", false) == "1a";
+    assert mangleNameOf("::", false) == "";
+    assert mangleNameOf("", false) == "";
     return true;
 }
