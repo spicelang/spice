@@ -1,9 +1,80 @@
 [Error|Compiler]:
 Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
 
-[Error|Semantic] ./source.spice:6:22:
-Limit of the compile-time evaluation exceeded: The memory limit of the evaluation is exceeded
-in constant evaluation of 'stopsAtTheMemoryLimit' called at ./source.spice:12:15
+[Error|Semantic] ./source.spice:5:46:
+Limit of the compile-time evaluation exceeded: The call depth limit of the evaluation is exceeded
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:5:46
+in constant evaluation of 'stopsAtTheCallDepthLimit' called at ./source.spice:17:15
 
-6  byte* leak = malloc(10000000l);
-                ^^^^^^^^^^^^^^^^^
+5  (4 * (5 + (6 * (7 + stopsAtTheCallDepthLimit(n + 1)))))));
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:11:22:
+Limit of the compile-time evaluation exceeded: The memory limit of the evaluation is exceeded
+in constant evaluation of 'stopsAtTheMemoryLimit' called at ./source.spice:18:15
+
+11  byte* leak = malloc(10000000l);
+                 ^^^^^^^^^^^^^^^^^

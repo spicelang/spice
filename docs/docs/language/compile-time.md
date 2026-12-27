@@ -244,7 +244,7 @@ chain of calls that led to it.
 
 ## Limits
 
-The evaluation of one `static_assert` or one global variable stops with an error after 10 million steps, at a call depth of 512 or if it
+The evaluation of one `static_assert` or one global variable stops with an error after 10 million steps, at a call depth of 64 or if it
 allocates more than 256 MiB. Work on memory counts as steps too: every 64 bytes that are allocated, read, written or copied
 count as one, so a few calls like `memcpy` on large blocks cannot run without end. These limits cannot be changed.
 

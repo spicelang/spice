@@ -20,7 +20,7 @@ import "@/sema/check/call-checker-test";
 
 // Tests of the compile-time interpreter on checked bodies: the source is checked as a module, the functions are evaluated through the demand-driven body check.
 // What a program can observe is covered by the reference tests (static-assert/*-eval-* of the type checker and comptime/* of the IR generator). The tests here
-// check, that an evaluation frees all of its heap memory, and the call depth limit with a low one, as the default one overflows the stack of Windows.
+// check, that an evaluation frees all of its heap memory.
 
 // The scalars of x86-64
 type TestLayout struct : ITargetLayout {}
@@ -63,7 +63,7 @@ public p RunHost.prepareDefaults(TypeId _aggregate) {}
 public p RunHost.prepareImplicitMember(TypeId _structType, bool _isCopy) {}
 
 // Evaluate `main`-less source: the function with the name is called with the arguments
-f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail, EvalLimits limits = EvalLimits(),
+f<EvalStatus> evaluate(const string source, const string name, const Vector<ConstValue>& args, ConstValue& value, String& detail,
     unsigned long* liveBytes = nil<unsigned long*>) {
     CallRun run = CallRun(String(source), true, false);
     assert run.isClean();
@@ -88,7 +88,7 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
     ICalleeBodies* calleesPtr = &callees;
     env.bodies = calleesPtr;
     env.resolved = &run.sema.resolved;
-    Evaluator evaluator = Evaluator(env, limits);
+    Evaluator evaluator = Evaluator(env, EvalLimits());
     const EvalStatus status = evaluator.evaluateCall(findFunction(run, name), args, value);
     detail = evaluator.detail;
     if liveBytes != nil<unsigned long*> {
@@ -98,24 +98,12 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
 }
 
 #[test]
-f<bool> testEvaluatorStopsAtTheCallDepthLimit() {
-    EvalLimits limits;
-    limits.callDepth = 64u;
-    Vector<ConstValue> args;
-    args.pushBack(makeConstInt(0));
-    ConstValue value;
-    String detail;
-    assert evaluate("f<int> down(int n) {\n    return down(n + 1);\n}\n", "down", args, value, detail, limits) == EvalStatus::LIMIT;
-    return true;
-}
-
-#[test]
 f<bool> testEvaluatorAllocatesAndFreesHeapMemory() {
     const string source = "f<int> run() {\n    heap int* value = __new<int>(5);\n    *value += 1;\n    return *value;\n}\n";
     ConstValue value;
     String detail;
     unsigned long live = 1ul;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &live) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, &live) == EvalStatus::OK;
     assert value.asInt() == 6;
     // The cleanup of the scope freed the memory
     assert live == 0ul;
@@ -128,7 +116,7 @@ f<bool> testEvaluatorBuildsStructsOnTheHeap() {
     ConstValue value;
     String detail;
     unsigned long live = 1ul;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &live) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, &live) == EvalStatus::OK;
     assert value.asInt() == 42;
     assert live == 0ul;
     return true;
@@ -142,7 +130,7 @@ f<bool> testEvaluatorFreesHeapMemoryOnEveryExit() {
     ConstValue value;
     String detail;
     unsigned long live = 1ul;
-    assert evaluate(source, "run", args, value, detail, EvalLimits(), &live) == EvalStatus::OK;
+    assert evaluate(source, "run", args, value, detail, &live) == EvalStatus::OK;
     assert value.asInt() == 0 + 1 + 2 + 4 + 5 + 6;
     assert live == 0ul;
     return true;
@@ -154,7 +142,7 @@ f<bool> testEvaluatorMovesHeapPointers() {
     ConstValue value;
     String detail;
     unsigned long live = 1ul;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &live) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, &live) == EvalStatus::OK;
     assert value.asInt() == 7;
     // The source of the move owns nothing anymore, so the memory is freed once
     assert live == 0ul;
@@ -173,7 +161,7 @@ f<bool> testEvaluatorBuildsObjectsOnTheHeapWithConstructors() {
     ConstValue value;
     String detail;
     unsigned long live = 1ul;
-    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &live) == EvalStatus::OK;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, &live) == EvalStatus::OK;
     assert value.asInt() == 6;
     assert live == 0ul;
     return true;
@@ -191,7 +179,7 @@ f<bool> testEvaluatorReleasesThePairOfEveryRound() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, &liveBytes) == EvalStatus::OK;
     // (0 + 0) + (1 + 10) + (2 + 20), and no pair stays behind
     assert value.asInt() == 33;
     assert liveBytes == 0ul;
@@ -205,7 +193,7 @@ f<bool> testEvaluatorPassesCapturingLambdasDown() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, &liveBytes) == EvalStatus::OK;
     assert value.asInt() == 30;
     assert liveBytes == 0ul;
     return true;
@@ -217,7 +205,7 @@ f<bool> testEvaluatorCopiesHeapFieldsOfImplicitCopyConstructors() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, &liveBytes) == EvalStatus::OK;
     // The copy keeps the 7, the original has the 9, the copy of the nil pointer is nil, and every allocation is freed by the destructors
     assert value.asInt() == 7000 + 90 + 100 + 1;
     assert liveBytes == 0ul;
@@ -230,7 +218,7 @@ f<bool> testEvaluatorMovesHeapFieldsOfImplicitMoveConstructors() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, &liveBytes) == EvalStatus::OK;
     // The pointer is taken over and the source is nil, so the destructors free the memory once
     assert value.asInt() == 7000 + 100 + 3;
     assert liveBytes == 0ul;
@@ -245,7 +233,7 @@ f<bool> testEvaluatorCallsMemoryIntrinsics() {
     ConstValue value;
     unsigned long liveBytes = 1ul;
     String detail;
-    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, EvalLimits(), &liveBytes) == EvalStatus::OK;
+    assert evaluate(source.getRaw(), "run", Vector<ConstValue>(), value, detail, &liveBytes) == EvalStatus::OK;
     assert value.asInt() == 1121;
     assert liveBytes == 0ul;
     return true;
