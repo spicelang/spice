@@ -1,0 +1,9 @@
+ext f<int> abs(int x);
+
+f<int> rejectsWhatItCannotRun() {
+    return abs(-1);
+}
+
+static_assert(rejectsWhatItCannotRun() == 0, "rejects what it cannot run");
+
+f<int> main() {}

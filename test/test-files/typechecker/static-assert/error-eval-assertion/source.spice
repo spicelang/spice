@@ -1,0 +1,30 @@
+f<int> reportsAFailedAssert() {
+    assert 1 == 2;
+    return 1;
+}
+
+type Data union {
+    int number
+    double real
+}
+
+type Holder struct {
+    Data data
+}
+
+f<int> reportsAnInactiveUnionField() {
+    Data d;
+    return d.number;
+}
+
+f<int> reportsAnInactiveUnionField2() {
+    Data d;
+    d.real = 1.0;
+    return d.number;
+}
+
+static_assert(reportsAFailedAssert() == 0, "reports a failed assert");
+static_assert(reportsAnInactiveUnionField() == 0, "reports an inactive union field");
+static_assert(reportsAnInactiveUnionField2() == 0, "reports an inactive union field");
+
+f<int> main() {}

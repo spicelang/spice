@@ -1,0 +1,76 @@
+f<int> twice(int x) {
+    return x * 2;
+}
+
+f<int> callsAFunctionPointer() {
+    f<int>(int) fn = twice;
+    return fn(21);
+}
+
+f<int> inc(int x) {
+    return x + 1;
+}
+
+f<int> dec(int x) {
+    return x - 1;
+}
+
+f<int> apply(f<int>(int) fn, int x) {
+    return fn(fn(x));
+}
+
+f<int> passesFunctionPointersOn() {
+    f<int>(int) chosen = 3 > 2 ? inc : dec;
+    return apply(chosen, 10) * 10 + apply(dec, 10);
+}
+
+p bump(int& x) {
+    x += 5;
+}
+
+f<int> callsAProcedurePointer() {
+    int v = 1;
+    p(int&) fn = bump;
+    fn(v);
+    fn(v);
+    return v;
+}
+
+f<int> callsALambdaWithoutCaptures() {
+    f<int>(int, int) add = f<int>(int a, int b) {
+        return a + b;
+    };
+    return add(40, 2);
+}
+
+f<int> readsAndWritesCapturedVariables() {
+    int base = 100;
+    int calls = 0;
+    f<int>(int) fn = f<int>(int x) {
+        calls++;
+        return base + x;
+    };
+    const int first = fn(1);
+    const int second = fn(2);
+    return first + second + calls;
+}
+
+f<int> runsLambdasInsideLambdas() {
+    int offset = 3;
+    f<int>(int) outer = f<int>(int x) {
+        f<int>(int) inner = f<int>(int y) {
+            return y * 2 + offset;
+        };
+        return inner(x) + offset;
+    };
+    return outer(10);
+}
+
+static_assert(callsAFunctionPointer() == 42, "calls a function pointer");
+static_assert(passesFunctionPointersOn() == 128, "passes function pointers on");
+static_assert(callsAProcedurePointer() == 11, "calls a procedure pointer");
+static_assert(callsALambdaWithoutCaptures() == 42, "calls a lambda without captures");
+static_assert(readsAndWritesCapturedVariables() == 205, "reads and writes captured variables");
+static_assert(runsLambdasInsideLambdas() == 26, "runs lambdas inside lambdas");
+
+f<int> main() {}

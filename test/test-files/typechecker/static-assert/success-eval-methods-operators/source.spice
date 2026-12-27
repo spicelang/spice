@@ -1,0 +1,211 @@
+type Counter struct {
+    int value
+    int step
+}
+
+p Counter.ctor(int start) {
+    this.value = start;
+    this.step = 2;
+}
+
+p Counter.bump() {
+    this.value += this.step;
+}
+
+f<int> Counter.get() {
+    return this.value;
+}
+
+f<int> runsConstructorsAndMethods() {
+    Counter c = Counter(5);
+    c.bump();
+    c.bump();
+    return c.get();
+}
+
+f<int> bumpTwice(Counter& counter) {
+    counter.bump();
+    counter.bump();
+    return counter.get();
+}
+
+f<int> callsMethodsThroughPointersAndReferences() {
+    Counter c = Counter(1);
+    Counter* ptr = &c;
+    ptr.bump();
+    return bumpTwice(c) * 10 + ptr.get();
+}
+
+f<int> copiesObjectsThatHaveConstructors() {
+    Counter c = Counter(1);
+    Counter d = c;
+    d.bump();
+    return c.get() * 10 + d.get();
+}
+
+type Guard struct {
+    int* counter
+}
+
+p Guard.ctor(int* counter) {
+    this.counter = counter;
+}
+
+p Guard.dtor() {
+    *this.counter += 1;
+}
+
+f<int> runsDestructorsAtTheEndOfTheScope() {
+    int drops = 0;
+    {
+        Guard first = Guard(&drops);
+        Guard second = Guard(&drops);
+    }
+    for int i = 0; i < 3; i++ {
+        Guard inLoop = Guard(&drops);
+        if i == 1 { continue; }
+    }
+    return drops;
+}
+
+type Vec struct {
+    int x
+    int y
+}
+
+f<Vec> operator+(const Vec& a, const Vec& b) {
+    return Vec{a.x + b.x, a.y + b.y};
+}
+
+f<bool> operator==(const Vec& a, const Vec& b) {
+    return a.x == b.x && a.y == b.y;
+}
+
+f<int> callsOverloadedOperators() {
+    Vec a = Vec{1, 2};
+    Vec b = Vec{10, 20};
+    Vec c = a + b + b;
+    return (c == Vec{21, 42}) ? c.x * 100 + c.y : -1;
+}
+
+type Row struct {
+    int a
+    int b
+}
+
+f<int&> operator[](Row& row, int index) {
+    return index == 0 ? row.a : row.b;
+}
+
+f<int> usesReferencesThatOverloadsReturn() {
+    Row row = Row{1, 2};
+    row[1] = 40;
+    int& second = row[1];
+    second += 2;
+    return row[0] * 100 + row[1];
+}
+
+type Box struct {
+    int value
+}
+
+f<int> operator+(const Box& left, const Box& right) {
+    return left.value + right.value;
+}
+
+f<Box> change(Box& box) {
+    box.value = 10;
+    return Box{5};
+}
+
+// The left operand is read after the call of `change`
+f<int> readsOperandsAfterTheyWereVisited() {
+    Box box = Box{1};
+    return box + change(box);
+}
+
+type Total struct {
+    int sum
+}
+
+p operator+=(Total& total, int amount) {
+    total.sum += amount;
+}
+
+f<int> yieldsTrueForProcedureOverloads() {
+    Total total = Total{1};
+    const bool ok = (total += 41);
+    return ok ? total.sum : -1;
+}
+
+type Shape interface {
+    f<int> area();
+}
+
+type Square struct : Shape {
+    int side
+}
+
+f<int> Square.area() {
+    return this.side * this.side;
+}
+
+f<int> callsInterfaceMethodsOfAStructDirectly() {
+    Square square;
+    square.side = 4;
+    return square.area();
+}
+
+type Shape2 interface {
+    f<int> area();
+    f<int> twice();
+}
+
+type Named interface {
+    f<int> id();
+}
+
+f<int> Shape2.twice() {
+    return this.area() * 2;
+}
+
+type Square2 struct : Shape2, Named {
+    int side
+}
+
+f<int> Square2.area() {
+    return this.side * this.side;
+}
+
+f<int> Square2.id() {
+    return 7 + this.side;
+}
+
+f<int> measure(Shape2& shape) {
+    return shape.area() * 1000 + shape.twice();
+}
+
+f<int> name(Named* named) {
+    return named.id();
+}
+
+f<int> dispatchesVirtualCalls() {
+    Square2 square;
+    square.side = 4;
+    Square2 copy = square;
+    copy.side = 1;
+    return measure(square) * 100 + name(&copy) * 10 + square.twice();
+}
+
+static_assert(runsConstructorsAndMethods() == 9, "runs constructors and methods");
+static_assert(callsMethodsThroughPointersAndReferences() == 77, "calls methods through pointers and references");
+static_assert(copiesObjectsThatHaveConstructors() == 13, "copies objects that have constructors");
+static_assert(runsDestructorsAtTheEndOfTheScope() == 5, "runs destructors at the end of the scope");
+static_assert(callsOverloadedOperators() == 2142, "calls overloaded operators");
+static_assert(usesReferencesThatOverloadsReturn() == 142, "uses references that overloads return");
+static_assert(readsOperandsAfterTheyWereVisited() == 15, "reads operands after they were visited");
+static_assert(yieldsTrueForProcedureOverloads() == 42, "yields true for procedure overloads");
+static_assert(callsInterfaceMethodsOfAStructDirectly() == 16, "calls interface methods of a struct directly");
+static_assert(dispatchesVirtualCalls() == 1603312, "dispatches virtual calls");
+
+f<int> main() {}

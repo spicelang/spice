@@ -1,0 +1,14 @@
+ext f<byte*> malloc(long);
+
+f<int> stopsAtTheMemoryLimit() {
+    int total = 0;
+    while true {
+        byte* leak = malloc(10000000l);
+        total++;
+    }
+    return total;
+}
+
+static_assert(stopsAtTheMemoryLimit() == 0, "stops at the memory limit");
+
+f<int> main() {}

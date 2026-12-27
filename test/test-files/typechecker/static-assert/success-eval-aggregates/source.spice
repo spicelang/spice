@@ -1,0 +1,141 @@
+type Point struct {
+    int x
+    int y
+}
+
+f<int> buildsStructsAndReadsFields() {
+    Point pt = Point{3, 4};
+    pt.y += 10;
+    return pt.x * 100 + pt.y;
+}
+
+f<int> assignsFieldsOfALocalStruct() {
+    Point pt;
+    pt.x = 5;
+    pt.y = 6;
+    return pt.x + pt.y;
+}
+
+type Padded struct {
+    byte tag
+    int value
+}
+
+// { byte, int } has three bytes of padding that nobody wrote
+f<int> copiesStructsWithPadding() {
+    Padded a = Padded{cast<byte>(1), 40};
+    Padded b = a;
+    b.value += 2;
+    return b.value + cast<int>(b.tag);
+}
+
+type Line struct {
+    Point from
+    Point to
+}
+
+f<int> evaluatesNestedStructs() {
+    Line l = Line{Point{1, 2}, Point{10, 20}};
+    l.to.x -= l.from.x;
+    return l.to.x + l.to.y + l.from.y;
+}
+
+f<int> sumsAnArray() {
+    int[5] values = [1, 2, 3, 4, 5];
+    int total = 0;
+    for int i = 0; i < 5; i++ {
+        total += values[i];
+    }
+    return total;
+}
+
+f<int> writesArrayElements(int n) {
+    int[8] squares;
+    for int i = 0; i < 8; i++ {
+        squares[i] = i * i;
+    }
+    return squares[n];
+}
+
+f<int> reportsAnIndexOutsideOfAnArray(int n) {
+    int[3] values = [1, 2, 3];
+    return values[n];
+}
+
+f<Point> shifted(Point pt, int by) {
+    Point moved = Point{pt.x + by, pt.y + by};
+    return moved;
+}
+
+f<int> handsStructsToAndFromFunctions() {
+    Point a = Point{1, 2};
+    Point b = shifted(a, 10);
+    return b.x * 100 + b.y + a.x;
+}
+
+f<int> assignsWholeStructsAndArrays() {
+    Point a = Point{1, 2};
+    Point b = Point{3, 4};
+    a = b;
+    b.x = 100;
+    int[2] first = [5, 6];
+    int[2] second = [7, 8];
+    first = second;
+    second[0] = 0;
+    return a.x + a.y + first[0] + first[1];
+}
+
+f<int> storesTheZeroDefaultOnTheHeap() {
+    heap int* value = __new<int>();
+    return *value;
+}
+
+f<int> sum(int[] values, int count) {
+    int total = 0;
+    unsafe {
+        for int i = 0; i < count; i++ {
+            total += values[i];
+        }
+    }
+    return total;
+}
+
+f<int> passesSizedArraysForUnsizedParameters() {
+    int[3] values = [7, 8, 9];
+    return sum(values, 3);
+}
+
+type Data union {
+    int number
+    double real
+}
+
+type Holder struct {
+    Data data
+}
+
+f<int> readsAndWritesUnions() {
+    Data d;
+    d.number = 5;
+    Data copy = d;
+    d.real = 2.5;
+    d.real = d.real * 2.0;
+    Holder holder;
+    holder.data.number = 1;
+    return copy.number * 100 + cast<int>(d.real) * 10 + holder.data.number;
+}
+
+static_assert(buildsStructsAndReadsFields() == 314, "builds structs and reads fields");
+static_assert(assignsFieldsOfALocalStruct() == 11, "assigns fields of a local struct");
+static_assert(copiesStructsWithPadding() == 43, "copies structs with padding");
+static_assert(evaluatesNestedStructs() == 31, "evaluates nested structs");
+static_assert(sumsAnArray() == 15, "sums an array");
+static_assert(writesArrayElements(7) == 49, "writes array elements");
+static_assert(reportsAnIndexOutsideOfAnArray(2) == 3, "reports an index outside of an array");
+static_assert(handsStructsToAndFromFunctions() == 1113, "hands structs to and from functions");
+static_assert(assignsWholeStructsAndArrays() == 22, "assigns whole structs and arrays");
+static_assert(storesTheZeroDefaultOnTheHeap() == 0, "stores the zero default on the heap");
+static_assert(passesSizedArraysForUnsizedParameters() == 24, "passes sized arrays for unsized parameters");
+static_assert(readsAndWritesUnions() == 551, "reads and writes unions");
+
+f<int> main() {}
