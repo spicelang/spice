@@ -13,7 +13,7 @@ error or empty state `data` is never constructed, because the constructors `Resu
 
 | Place                          | What it does with `data`                                                                                     | Legacy                                                                             |
 |--------------------------------|--------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
-| Preamble of a constructor      | Calls the default constructor of a struct field, stores the default value, zero-initializes (debug builds)    | `createCtorBodyPreamble` (TC:7731-7778), `generateCtorBodyPreamble` (IRG:6743-6827) |
+| Preamble of a constructor      | Calls the default constructor of a struct field, stores the default value, zero-initializes    | `createCtorBodyPreamble` (TC:7731-7778), `generateCtorBodyPreamble` (IRG:6743-6827) |
 | Implicit copy and move ctor    | Copies the field with the copy constructor of its type, a `heap` field with a transfer, the rest bit by bit   | `createCopyCtorBodyPreamble`, `generateCopyCtorBodyPreamble` (IRG:6869-6940, 6983-7041) |
 | End of every destructor        | Destructs every field of the struct, also after the body of a destructor that the source declares            | `getVarsGoingOutOfScope` (`scope.spice:652-691`), `generateDtorBodyPreamble` (IRG:7054-7101) |
 
@@ -71,7 +71,7 @@ mangling are the same as without the attribute, so no existing program and no ex
 ### Constructors
 
 The preamble of a constructor skips a manual field: no call of its default constructor, no default value and no
-zero-initialization, also not in debug and test builds. The bytes are whatever the memory held. The check that the struct of a field has a no-args
+zero-initialization, in no build mode. The bytes are whatever the memory held. The check that the struct of a field has a no-args
 constructor (the cases `error-missing-no-args-ctor-*`) leaves out manual fields.
 
 ### Copy and move constructor, destructor
@@ -220,7 +220,7 @@ with a call of one of its constructors. The check ignores constructors that dele
    skipping the field silently in the implicit members preferred?
 3. **Assignment.** Never destructs the old value (proposed), or should an assignment to a manual field whose struct
    declares a state flag be able to opt in?
-4. **Zero-initialization.** A manual field is not zeroed in debug builds (proposed, so debug and release behave the same),
+4. **Zero-initialization.** A manual field is not zeroed in any build (proposed, so debug and release behave the same),
    or keep the zeroing as a debugging help?
 5. **Composition and interfaces.** `compose` fields are rejected (proposed). Is there a use for a manual composed field
    that outweighs the vtable problem?
