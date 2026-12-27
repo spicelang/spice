@@ -100,6 +100,16 @@ p writeArrayLitAttrs(StringStream& out, ISirNames* _names, const SirStore& store
     if node.actualSize != 0ul && startSirAttr(out, any, skip, "actualSize") {
         out << "=" << toString(cast<long>(node.actualSize));
     }
+    if node.elementCtors.count > 0u && startSirAttr(out, any, skip, "elementCtors") {
+        out << "=[";
+        for unsigned int i = 0u; i < node.elementCtors.count; i++ {
+            if i > 0u {
+                out << ", ";
+            }
+            out << "#" << toString(cast<long>(store.getIdIndex(node.elementCtors, i)));
+        }
+        out << "]";
+    }
 }
 
 p writeFieldInitAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {

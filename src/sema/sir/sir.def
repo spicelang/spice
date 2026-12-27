@@ -76,6 +76,7 @@ node NIL value
 node ARRAY_LIT value
   list elements: EXPR
   field actualSize: unsigned long
+  ids elementCtors: FunctionInstanceId
 
 node FIELD_INIT value
   child expr: EXPR

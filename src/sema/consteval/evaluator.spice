@@ -1363,6 +1363,12 @@ f<bool> Evaluator.evalArrayLit(Frame& frame, SirId id, const ConstPointer& dest)
     if !this.getSize(QualType(arrayNode.inner, node.header.valueType.quals), node.header.span, elementSize) {
         return false;
     }
+    // A copy constructor does not run at compile time, like the one of a field of a struct literal
+    for unsigned int i = 0u; i < node.elementCtors.count; i++ {
+        if isFunctionInstanceId(frame.body.store.getFunctionInstanceId(node.elementCtors, i)) {
+            return this.unsupported(SirKind::ARRAY_LIT, node.header.span);
+        }
+    }
     for unsigned int i = 0u; i < node.elements.count; i++ {
         if !this.evalInto(frame, frame.body.store.getChild(node.elements, i), dest.advance(cast<unsigned long>(i) * elementSize)) {
             return false;

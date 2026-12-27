@@ -228,6 +228,8 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
     const ChildRange range = this.ctx.ast.getArgLst(node.itemLst).args;
     QualType actualItemType = makeSimpleQualType(store, TypeKind::DYN);
     Vector<SirId> elements;
+    Vector<unsigned int> elementCtors; // The indices of the copy constructors, none for an element that needs none
+    bool needsElementCtor = false;
     for unsigned int i = 0u; i < range.count; i++ {
         const NodeId itemNode = this.ctx.ast.getChild(range, i);
         const TypedExpr item = this.ctx.exprs.checkExpr(itemNode);
@@ -245,6 +247,14 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
             return makeUnresolvedExpr(store);
         }
         elements.pushBack(item.node);
+        // A struct that belongs to someone else is copied into the element. A temporary is not taken over: arrays do not destruct their elements yet, so
+        // the temporary stays tracked and is destructed at the end of the scope
+        StructAssignment outcome;
+        if is(store, item.valueType, TypeKind::STRUCT) && !item.isTemporary {
+            this.structs.perform(itemNode, item.valueType, item, true, false, outcome);
+        }
+        elementCtors.pushBack(outcome.ctor.index);
+        needsElementCtor = needsElementCtor || isFunctionInstanceId(outcome.ctor);
     }
     DerivationError error = DerivationError::NONE;
     const QualType arrayType = toArr(store, actualItemType, cast<unsigned long>(range.count), true, error);
@@ -255,6 +265,9 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
     ArrayLitNode literal;
     literal.elements = this.ctx.sir.addChildren(elements);
     literal.actualSize = cast<unsigned long>(range.count);
+    if needsElementCtor {
+        literal.elementCtors = this.ctx.sir.addIds(elementCtors);
+    }
     return makeTemporaryExpr(this.ctx.sir.addArrayLit(literal, arrayType, this.ctx.getSpan(id)), arrayType);
 }
 

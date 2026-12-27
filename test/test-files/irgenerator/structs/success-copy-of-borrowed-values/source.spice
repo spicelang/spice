@@ -1,0 +1,41 @@
+// TEST: --sanitizer=address
+
+type H struct {
+    String s
+}
+
+type Wrapper struct {
+    H h
+}
+
+f<H> getItem(H[1]& items) {
+    result = items[0];
+}
+
+f<int> main() {
+    H local = H{String("local")};
+    Wrapper wrapper = Wrapper{H{String("field")}};
+    H* pointer = &local;
+    H[1] items = [H{String("item")}];
+
+    // A 'dyn' variable gets a copy of a struct, that belongs to someone else
+    {
+        dyn a = local;
+        dyn b = wrapper.h;
+        dyn c = *pointer;
+        dyn d = items[0];
+        printf("%s %s %s %s\n", a.s, b.s, c.s, d.s);
+    }
+
+    // An item of a subscript is copied by an assignment
+    {
+        H assigned = H{String("old")};
+        Wrapper target = Wrapper{H{String("old")}};
+        assigned = items[0];
+        target.h = items[0];
+        H returned = getItem(items);
+        printf("%s %s %s\n", assigned.s, target.h.s, returned.s);
+    }
+
+    printf("%s %s %s\n", local.s, wrapper.h.s, items[0].s);
+}

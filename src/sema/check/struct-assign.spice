@@ -243,7 +243,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
     }
     outcome.isMove = this.isMoveCtor(outcome.ctor);
     // the type checker has looked up the constructor all the same). A declaration is left alone.
-    outcome.takesBitwise = !isDecl && !isReturn && value.isSubscriptItem && !isRef(store, value.valueType);
+    outcome.takesBitwise = !isDecl && !isReturn && value.isSubscriptItem && !isRef(store, value.valueType) && this.ctx.doesAllowUnsafeOperations();
     return structType;
 }
 
