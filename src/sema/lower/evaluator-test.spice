@@ -20,7 +20,7 @@ import "@/sema/check/call-checker-test";
 
 // Tests of the compile-time interpreter on checked bodies: the source is checked as a module, the functions are evaluated through the demand-driven body check.
 // What a program can observe is covered by the reference tests (static-assert/*-eval-* of the type checker and comptime/* of the IR generator). The tests here
-// check, that an evaluation frees all of its heap memory.
+// check, that an evaluation frees all of its heap memory, and the call depth limit with a low one, as the default one overflows the stack of Windows.
 
 // The scalars of x86-64
 type TestLayout struct : ITargetLayout {}
@@ -95,6 +95,18 @@ f<EvalStatus> evaluate(const string source, const string name, const Vector<Cons
         *liveBytes = evaluator.getLiveBytes();
     }
     return status;
+}
+
+#[test]
+f<bool> testEvaluatorStopsAtTheCallDepthLimit() {
+    EvalLimits limits;
+    limits.callDepth = 64u;
+    Vector<ConstValue> args;
+    args.pushBack(makeConstInt(0));
+    ConstValue value;
+    String detail;
+    assert evaluate("f<int> down(int n) {\n    return down(n + 1);\n}\n", "down", args, value, detail, limits) == EvalStatus::LIMIT;
+    return true;
 }
 
 #[test]
