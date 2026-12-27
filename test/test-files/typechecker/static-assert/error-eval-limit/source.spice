@@ -1,5 +1,10 @@
 ext f<byte*> malloc(long);
 
+// The nested expression takes the most stack per call, so this also checks, that the limit is reached before the stack of the compiler overflows
+f<int> stopsAtTheCallDepthLimit(int n) {
+    return 1 + (2 * (3 + (4 * (5 + (6 * (7 + stopsAtTheCallDepthLimit(n + 1)))))));
+}
+
 f<int> stopsAtTheMemoryLimit() {
     int total = 0;
     while true {
@@ -9,6 +14,7 @@ f<int> stopsAtTheMemoryLimit() {
     return total;
 }
 
+static_assert(stopsAtTheCallDepthLimit(0) == 0, "stops at the call depth limit");
 static_assert(stopsAtTheMemoryLimit() == 0, "stops at the memory limit");
 
 f<int> main() {}

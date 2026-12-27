@@ -115,6 +115,13 @@ f<int> returnsTheResultVariableAtTheEndOfAFunction() {
     result += 2;
 }
 
+// 64 nested calls are the most, that the call depth limit allows
+f<int> recursesUpToTheCallDepthLimit(int n) {
+    if n == 0 { return 0; }
+    return recursesUpToTheCallDepthLimit(n - 1) + 1;
+}
+
+static_assert(recursesUpToTheCallDepthLimit(63) == 63, "recurses up to the call depth limit");
 static_assert(returnsAConstant() == 42, "returns a constant");
 static_assert(computesWithParameters(6, 7) == 43, "computes with parameters");
 static_assert(runsLoopsAndLocals(100) == 5050, "runs loops and locals");

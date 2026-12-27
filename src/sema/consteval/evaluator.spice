@@ -134,7 +134,8 @@ public type EvalEnv struct {
 
 public type EvalLimits struct {
     public unsigned long steps = 10000000ul
-    public unsigned int callDepth = 512u
+    // Every call recurses in the interpreter, with up to ~11 KB of stack per level. 64 levels fit into the 1 MB main thread stack of Windows
+    public unsigned int callDepth = 64u
     public unsigned long memory = 268435456ul
 }
 

@@ -140,7 +140,7 @@ A tree-walker over a `SirBody`:
   [Demand-driven body check](#demand-driven-body-check).
 - A virtual call through an interface reference resolves the vtable entry of the dynamic type, like at runtime.
 - There is no memoization of calls in the first version.
-- Fixed limits (`EvalLimits`): 10 million steps, call depth 512, 256 MiB of allocations. Exceeding a limit is an
+- Fixed limits (`EvalLimits`): 10 million steps, call depth 64, 256 MiB of allocations. Exceeding a limit is an
   error (`COMPTIME_LIMIT`) with the call chain.
 
 #### Inferred usability
