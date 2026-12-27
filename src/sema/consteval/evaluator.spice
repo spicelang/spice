@@ -1395,16 +1395,16 @@ f<bool> Evaluator.evalStructLit(Frame& frame, SirId id, const ConstPointer& dest
     }
     for unsigned int i = 0u; i < node.fieldInits.count; i++ {
         const FieldInitNode& fieldInit = frame.body.store.getFieldInit(frame.body.store.getChild(node.fieldInits, i));
-        if isFunctionInstanceId(fieldInit.ctorFn) {
-            return this.unsupported(SirKind::FIELD_INIT, fieldInit.header.span);
-        }
         Vector<unsigned long> path;
         path.pushBack(cast<unsigned long>(i)); // The fields are the elements of the struct, as no interface and no vtable pointer come first
         unsigned long offset = 0ul;
         if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, structType.id, path, offset) {
             return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), fieldInit.header.span);
         }
-        if !this.evalInto(frame, fieldInit.expr, dest.advance(offset)) {
+        // A field with a copy or move constructor is built by it from the value, which stays with its owner
+        const ConstPointer field = dest.advance(offset);
+        if !(isFunctionInstanceId(fieldInit.ctorFn) ? this.copyConstruct(frame, fieldInit.ctorFn, fieldInit.expr, field, fieldInit.header.span) :
+            this.evalInto(frame, fieldInit.expr, field)) {
             return false;
         }
     }
