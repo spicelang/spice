@@ -1,8 +1,26 @@
 // TEST: --build-mode=release
 
+type Pair struct {
+    int first
+    bool second
+}
+
+type Holder struct {
+    int* pointer
+}
+
+p Holder.ctor() {}
+
 f<int> main() {
     int declared;
     declared = 1;
     assert declared == 2; // Not checked in a release build
     printf("%d\n", declared);
+
+    // Variables without initializer and fields behind a constructor have their default values, like in a debug build
+    int number;
+    int[3] numbers;
+    Pair pair;
+    Holder holder = Holder();
+    printf("%d %d %d %d %d\n", number, numbers[2], pair.first, pair.second, holder.pointer == nil<int*>);
 }

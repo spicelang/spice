@@ -133,8 +133,6 @@ public p FunctionEmitter.declareExt(DeclId decl) {
 public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
     assert isSirId(body.root);
     FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.sources, this.model);
-    // A release build does not store the default values (a union always starts in its unset state)
-    ctx.storeDefaults = !this.unit.settings.releaseBuild;
     ctx.elideFieldGeps = spec.isImplicit;
     ctx.inCtorBody = spec.isCtor;
     // The entry function is `f<int> main()`

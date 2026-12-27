@@ -66,7 +66,7 @@ public type TargetSettings struct {
     public String debugFileDir // The directory of the source file, as spelled
     public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
     public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
-    public bool releaseBuild = false // The release build mode: a variable without initializer gets no default value (except for unions)
+    public bool releaseBuild = false // The release build mode: assertions are not generated
     public TargetSanitizer sanitizer = TargetSanitizer::NONE
     public bool codeCoverage = false // The optimizer adds the gcov instrumentation pass
     public bool useLifetimeMarkers = false // `llvm.lifetime.start/end` for the stack slots. The address and the memory sanitizer need them

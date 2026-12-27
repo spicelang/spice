@@ -22,34 +22,39 @@ define noundef i32 @main() #0 !dbg !16 {
   %2 = xor i64 %1, 87960930222080, !dbg !22
   %3 = inttoptr i64 %2 to ptr, !dbg !22
   call void @llvm.memset.p0.i64(ptr align 4 %3, i8 -1, i64 4, i1 false), !dbg !22
-  %4 = load i32, ptr %i, align 4, !dbg !23
-  %5 = ptrtoint ptr %i to i64, !dbg !23
-  %6 = xor i64 %5, 87960930222080, !dbg !23
-  %7 = inttoptr i64 %6 to ptr, !dbg !23
-  %_msld = load i32, ptr %7, align 4, !dbg !23
+  %4 = ptrtoint ptr %i to i64, !dbg !22
+  %5 = xor i64 %4, 87960930222080, !dbg !22
+  %6 = inttoptr i64 %5 to ptr, !dbg !22
+  store i32 0, ptr %6, align 4, !dbg !22
+  store i32 0, ptr %i, align 4, !dbg !22
+  %7 = load i32, ptr %i, align 4, !dbg !23
+  %8 = ptrtoint ptr %i to i64, !dbg !23
+  %9 = xor i64 %8, 87960930222080, !dbg !23
+  %10 = inttoptr i64 %9 to ptr, !dbg !23
+  %_msld = load i32, ptr %10, align 4, !dbg !23
   %_msprop = or i32 %_msld, 0, !dbg !23
-  %8 = add i32 %4, 1, !dbg !23
-  %9 = ptrtoint ptr %i to i64, !dbg !23
-  %10 = xor i64 %9, 87960930222080, !dbg !23
-  %11 = inttoptr i64 %10 to ptr, !dbg !23
-  store i32 %_msprop, ptr %11, align 4, !dbg !23
-  store i32 %8, ptr %i, align 4, !dbg !23
-  %12 = load i32, ptr %i, align 4, !dbg !24
-  %13 = ptrtoint ptr %i to i64, !dbg !24
-  %14 = xor i64 %13, 87960930222080, !dbg !24
-  %15 = inttoptr i64 %14 to ptr, !dbg !24
-  %_msld1 = load i32, ptr %15, align 4, !dbg !24
+  %11 = add i32 %7, 1, !dbg !23
+  %12 = ptrtoint ptr %i to i64, !dbg !23
+  %13 = xor i64 %12, 87960930222080, !dbg !23
+  %14 = inttoptr i64 %13 to ptr, !dbg !23
+  store i32 %_msprop, ptr %14, align 4, !dbg !23
+  store i32 %11, ptr %i, align 4, !dbg !23
+  %15 = load i32, ptr %i, align 4, !dbg !24
+  %16 = ptrtoint ptr %i to i64, !dbg !24
+  %17 = xor i64 %16, 87960930222080, !dbg !24
+  %18 = inttoptr i64 %17 to ptr, !dbg !24
+  %_msld1 = load i32, ptr %18, align 4, !dbg !24
   store i32 %_msld1, ptr getelementptr (i8, ptr @__msan_va_arg_tls, i64 8), align 8, !dbg !24
   store i64 0, ptr @__msan_va_arg_overflow_size_tls, align 8, !dbg !24
   %_mscmp = icmp ne i32 %_msld1, 0, !dbg !24
-  br i1 %_mscmp, label %16, label %17, !dbg !24, !prof !25
+  br i1 %_mscmp, label %19, label %20, !dbg !24, !prof !25
 
-16:                                               ; preds = %0
+19:                                               ; preds = %0
   call void @__msan_warning_noreturn() #6, !dbg !24
   unreachable, !dbg !24
 
-17:                                               ; preds = %0
-  %18 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %12), !dbg !24
+20:                                               ; preds = %0
+  %21 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %15), !dbg !24
   call void @llvm.lifetime.end.p0(ptr %i), !dbg !26
   ret i32 0, !dbg !26
 }

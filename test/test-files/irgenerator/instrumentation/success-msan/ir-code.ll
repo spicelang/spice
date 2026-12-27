@@ -13,7 +13,7 @@ source_filename = "source.spice"
 @__msan_va_arg_overflow_size_tls = external thread_local(initialexec) global i64
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone sanitize_memory uwtable
-define dso_local noundef i32 @main() #0 {
+define noundef i32 @main() #0 {
   call void @llvm.donothing()
   %i = alloca i32, align 4
   call void @llvm.lifetime.start.p0(ptr %i)
@@ -21,34 +21,39 @@ define dso_local noundef i32 @main() #0 {
   %2 = xor i64 %1, 87960930222080
   %3 = inttoptr i64 %2 to ptr
   call void @llvm.memset.p0.i64(ptr align 4 %3, i8 -1, i64 4, i1 false)
-  %4 = load i32, ptr %i, align 4
-  %5 = ptrtoint ptr %i to i64
-  %6 = xor i64 %5, 87960930222080
-  %7 = inttoptr i64 %6 to ptr
-  %_msld = load i32, ptr %7, align 4
+  %4 = ptrtoint ptr %i to i64
+  %5 = xor i64 %4, 87960930222080
+  %6 = inttoptr i64 %5 to ptr
+  store i32 0, ptr %6, align 4
+  store i32 0, ptr %i, align 4
+  %7 = load i32, ptr %i, align 4
+  %8 = ptrtoint ptr %i to i64
+  %9 = xor i64 %8, 87960930222080
+  %10 = inttoptr i64 %9 to ptr
+  %_msld = load i32, ptr %10, align 4
   %_msprop = or i32 %_msld, 0
-  %8 = add i32 %4, 1
-  %9 = ptrtoint ptr %i to i64
-  %10 = xor i64 %9, 87960930222080
-  %11 = inttoptr i64 %10 to ptr
-  store i32 %_msprop, ptr %11, align 4
-  store i32 %8, ptr %i, align 4
-  %12 = load i32, ptr %i, align 4
-  %13 = ptrtoint ptr %i to i64
-  %14 = xor i64 %13, 87960930222080
-  %15 = inttoptr i64 %14 to ptr
-  %_msld1 = load i32, ptr %15, align 4
+  %11 = add i32 %7, 1
+  %12 = ptrtoint ptr %i to i64
+  %13 = xor i64 %12, 87960930222080
+  %14 = inttoptr i64 %13 to ptr
+  store i32 %_msprop, ptr %14, align 4
+  store i32 %11, ptr %i, align 4
+  %15 = load i32, ptr %i, align 4
+  %16 = ptrtoint ptr %i to i64
+  %17 = xor i64 %16, 87960930222080
+  %18 = inttoptr i64 %17 to ptr
+  %_msld1 = load i32, ptr %18, align 4
   store i32 %_msld1, ptr getelementptr (i8, ptr @__msan_va_arg_tls, i64 8), align 8
   store i64 0, ptr @__msan_va_arg_overflow_size_tls, align 8
   %_mscmp = icmp ne i32 %_msld1, 0
-  br i1 %_mscmp, label %16, label %17, !prof !6
+  br i1 %_mscmp, label %19, label %20, !prof !6
 
-16:                                               ; preds = %0
+19:                                               ; preds = %0
   call void @__msan_warning_noreturn() #6
   unreachable
 
-17:                                               ; preds = %0
-  %18 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %12)
+20:                                               ; preds = %0
+  %21 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %15)
   call void @llvm.lifetime.end.p0(ptr %i)
   ret i32 0
 }

@@ -81,7 +81,6 @@ public type FnEmitContext struct {
     public Vector<llvm::Value> localAddrs // The address of each variable, indexed by `LocalId`. `Value()` as long as the variable has none
     public LocalId resultLocal // The `result` variable of the body, `noLocalId()` for a procedure and for a body that has none
     public bool blockTerminated // The current block ends in a terminator: the statements after it are unreachable and emit nothing
-    public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
     public llvm::Value preambleThis // The loaded this pointer that the statements of a preamble share, `Value()` outside of one or before the first use
     public CaptureLayout captureLayout // The captures of the lambda that the body belongs to
     public Vector<llvm::Value> captureAddrs // The address of each capture of the body of a lambda, by the index of the capture
@@ -121,7 +120,6 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.inCtorBody = false;
     this.inPreamble = false;
     this.privateThis = false;
-    this.storeDefaults = true;
     this.returnsReference = false;
     this.returnsPointer = false;
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
