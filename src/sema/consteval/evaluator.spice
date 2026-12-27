@@ -1363,14 +1363,12 @@ f<bool> Evaluator.evalArrayLit(Frame& frame, SirId id, const ConstPointer& dest)
     if !this.getSize(QualType(arrayNode.inner, node.header.valueType.quals), node.header.span, elementSize) {
         return false;
     }
-    // A copy constructor does not run at compile time, like the one of a field of a struct literal
-    for unsigned int i = 0u; i < node.elementCtors.count; i++ {
-        if isFunctionInstanceId(frame.body.store.getFunctionInstanceId(node.elementCtors, i)) {
-            return this.unsupported(SirKind::ARRAY_LIT, node.header.span);
-        }
-    }
     for unsigned int i = 0u; i < node.elements.count; i++ {
-        if !this.evalInto(frame, frame.body.store.getChild(node.elements, i), dest.advance(cast<unsigned long>(i) * elementSize)) {
+        const SirId element = frame.body.store.getChild(node.elements, i);
+        const ConstPointer target = dest.advance(cast<unsigned long>(i) * elementSize);
+        // The list is empty, if no element needs a constructor
+        const FunctionInstanceId copyCtor = node.elementCtors.count > 0u ? frame.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
+        if !(isFunctionInstanceId(copyCtor) ? this.copyConstruct(frame, copyCtor, element, target, node.header.span) : this.evalInto(frame, element, target)) {
             return false;
         }
     }
@@ -3003,6 +3001,25 @@ f<bool> Evaluator.bindReference(Frame& frame, SirId expr, const QualType& refere
     return this.evalInto(frame, expr, target);
 }
 
+// The argument of a copy or move constructor: they take the object that they copy from by reference
+f<bool> Evaluator.pushSourceArg(Frame& frame, SirId source, const Span& span, Vector<ConstPointer>& args) {
+    ConstPointer object;
+    ConstPointer slot;
+    if !this.evalRefTarget(frame, source, object) || !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, slot) {
+        return false;
+    }
+    args.pushBack(slot);
+    return this.storePointer(slot, object, span);
+}
+
+// Build an object with the copy constructor of the value that `source` names
+f<bool> Evaluator.copyConstruct(Frame& frame, FunctionInstanceId ctor, SirId source, const ConstPointer& object, const Span& span) {
+    Vector<ConstPointer> args;
+    const bool ok = this.pushSourceArg(frame, source, span, args) && this.callConstructor(ctor, object, args, span);
+    this.releaseAll(args);
+    return ok;
+}
+
 // A variable that a constructor builds: the constructor, the copy or the move constructor runs on its memory
 f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
     const DeclNode& node = frame.body.store.getDecl(id);
@@ -3022,14 +3039,7 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
         const Vector<QualType> paramTypes = this.env.functions.get(node.ctorFn).paramTypes;
         ok = this.evalArgs(frame, node.args, paramTypes, args);
     } else if node.kind != InitKind::DEFAULT {
-        // The copy and the move constructor take the object that they copy from by reference
-        ConstPointer source;
-        ConstPointer slot;
-        ok = this.evalRefTarget(frame, node.init, source) && this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, node.header.span, slot);
-        if ok {
-            args.pushBack(slot);
-            ok = this.storePointer(slot, source, node.header.span);
-        }
+        ok = this.pushSourceArg(frame, node.init, node.header.span, args);
     }
     ok = ok && this.declareLocal(frame, node.local, node.header.span) &&
         this.callConstructor(node.ctorFn, frame.locals.get(node.local.index), args, node.header.span);
