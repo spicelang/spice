@@ -41,6 +41,11 @@ f<Wrapper<T>> wrap<T>(const T& value) {
     return Wrapper<T>{value};
 }
 
+// A call that returns a reference is a temporary, but the struct behind the reference belongs to someone else: it is copied too
+f<Box> boxOfElement(const Vector<String>& values) {
+    return Box{values.get(0)};
+}
+
 f<int> main() {
     Box b;
     {
@@ -77,6 +82,16 @@ f<int> main() {
 
     printf("wrappedStr: %s\n", wrappedStr.value.getRaw());
     printf("wrappedVec: %d %d %d\n", wrappedVec.value.get(0), wrappedVec.value.get(1), wrappedVec.value.get(2));
+
+    // Field values sourced from a call that returns a reference, of a plain and of a generic struct
+    Vector<String> strings;
+    strings.pushBack(String("element"));
+    {
+        Box fromElement = boxOfElement(strings);
+        Wrapper<String> wrappedElement = Wrapper<String>{strings.get(0)};
+        printf("fromElement: %s %s\n", fromElement.content.getRaw(), wrappedElement.value.getRaw());
+    }
+    printf("element: %s\n", strings.get(0).getRaw());
 
     return 0;
 }

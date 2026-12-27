@@ -243,7 +243,8 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, "Given type of the field value does not match declaration", false, rule);
 }
 
-// A struct that a reference refers to initializes a field: the rvalue reference is moved, any other one is copied, except for the value of a call (no variable)
+// A struct that a reference refers to initializes a field: the rvalue reference is moved, any other one is copied, also the one that a call returns. The call
+// is a temporary, but the struct behind its reference belongs to someone else
 f<bool> AssignRules.decideFieldOfReference(NodeId node, const QualType& contained, const TypedExpr& rhs, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType structType = toNonConst(contained);
@@ -255,7 +256,7 @@ f<bool> AssignRules.decideFieldOfReference(NodeId node, const QualType& containe
     outcome.isStruct = true;
     if isRValueRef(store, rhs.valueType) {
         outcome.ctor = this.structs.implicitMoveCtor(contained, node);
-    } else if !rhs.isTemporary {
+    } else {
         outcome.ctor = this.structs.implicitCopyCtor(structType, node);
     }
     outcome.isMove = this.structs.isMoveCtor(outcome.ctor);

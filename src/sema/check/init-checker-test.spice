@@ -146,8 +146,8 @@ f<bool> testStructFieldsAreTakenOverOrCopied() {
     return true;
 }
 
-// The value of a field that is an rvalue reference to a struct is moved, with the move constructor. The value of a call that returns a reference has no variable, so
-// it is not copied
+// The value of a field that is an rvalue reference to a struct is moved, with the move constructor. The value of a call that returns a reference is copied, since
+// the struct belongs to someone else
 #[test]
 f<bool> testFieldOfAReference() {
     BuiltinRunOptions options;
@@ -157,7 +157,7 @@ f<bool> testFieldOfAReference() {
     assert countFieldCtors(moved, moved.getLastBody()) == 1ul;
     BuiltinRun call = BuiltinRun((String(MOVABLE) + holder + "f<M&> get(M& m) {\n    return m;\n}\n\np test(M m) {\n    H h = H{get(m), 5};\n}\n").getRaw(), options);
     assert call.isClean();
-    assert countFieldCtors(call, call.getLastBody()) == 0ul;
+    assert countFieldCtors(call, call.getLastBody()) == 1ul;
     return true;
 }
 
