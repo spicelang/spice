@@ -228,8 +228,8 @@ define dso_local noundef i32 @main() #4 {
   %29 = load i64, ptr %b.addr12, align 8
   %30 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.8, i32 noundef %28, i64 noundef %29)
   store i32 10, ptr %ten, align 4
-  store ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTV5Inner, i64 0, i32 0, i32 2), ptr %literal, align 8
   %31 = load i32, ptr %ten, align 4
+  store ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTV5Inner, i64 0, i32 0, i32 2), ptr %literal, align 8
   %32 = getelementptr inbounds nuw %struct.Inner, ptr %literal, i32 0, i32 1
   store i32 %31, ptr %32, align 4
   %33 = getelementptr inbounds nuw %struct.Inner, ptr %literal, i32 0, i32 2

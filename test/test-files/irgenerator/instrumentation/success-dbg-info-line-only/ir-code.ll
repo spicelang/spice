@@ -28,14 +28,14 @@ define internal void @_Z3fctRi(ptr dead_on_unwind noalias writable sret(%struct.
   %ts = alloca %struct.TestStruct, align 8
   store ptr %1, ptr %ref, align 8, !dbg !14
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %3, ptr noundef @anon.string.0), !dbg !15
+  %4 = load %struct.String, ptr %3, align 8, !dbg !15
+  %5 = load ptr, ptr %ref, align 8, !dbg !16
+  %6 = load i32, ptr %5, align 4, !dbg !16
   store i64 6, ptr %ts, align 8, !dbg !16
-  %4 = load %struct.String, ptr %3, align 8, !dbg !16
-  %5 = getelementptr inbounds nuw %struct.TestStruct, ptr %ts, i32 0, i32 1, !dbg !16
-  store %struct.String %4, ptr %5, align 8, !dbg !16
-  %6 = load ptr, ptr %ref, align 8, !dbg !16
-  %7 = load i32, ptr %6, align 4, !dbg !16
+  %7 = getelementptr inbounds nuw %struct.TestStruct, ptr %ts, i32 0, i32 1, !dbg !16
+  store %struct.String %4, ptr %7, align 8, !dbg !16
   %8 = getelementptr inbounds nuw %struct.TestStruct, ptr %ts, i32 0, i32 2, !dbg !16
-  store i32 %7, ptr %8, align 4, !dbg !16
+  store i32 %6, ptr %8, align 4, !dbg !16
   %9 = load %struct.TestStruct, ptr %ts, align 8, !dbg !17
   store %struct.TestStruct %9, ptr %0, align 8, !dbg !18
   ret void, !dbg !18

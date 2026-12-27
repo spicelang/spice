@@ -281,10 +281,10 @@ cond.exit.L66C20:                                 ; preds = %cond.false.L66C20, 
   call void @_ZN3Obj4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %a14)
   %27 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.11)
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %1, ptr noundef @anon.string.0)
-  call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %2, ptr noundef @anon.string.1)
   %28 = load %struct.String, ptr %1, align 8
-  store %struct.String %28, ptr %pair, align 8
+  call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %2, ptr noundef @anon.string.1)
   %29 = load %struct.String, ptr %2, align 8
+  store %struct.String %28, ptr %pair, align 8
   %30 = getelementptr inbounds nuw %struct.Pair, ptr %pair, i32 0, i32 1
   store %struct.String %29, ptr %30, align 8
   store ptr @anon.string.2, ptr %3, align 8

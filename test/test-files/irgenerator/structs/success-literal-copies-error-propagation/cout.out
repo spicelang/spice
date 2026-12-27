@@ -1,0 +1,33 @@
+-- struct fails
+copy 101
+move 1002
+dtor 1002
+dtor 101
+dtor 2
+dtor 1
+-- struct succeeds
+copy 101
+move 1002
+dtor 1002
+dtor 101
+dtor 2
+dtor 1
+-- array fails
+copy 103
+copy 104
+dtor 104
+dtor 103
+dtor 4
+dtor 3
+-- array succeeds
+copy 103
+copy 104
+dtor 1
+dtor 4
+dtor 3
+-- fails before the copy
+dtor 5
+-- fails after the literal
+copy 106
+dtor 6
+0 1 0 1 0 0

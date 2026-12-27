@@ -253,6 +253,7 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
         if is(store, item.valueType, TypeKind::STRUCT) && !item.isTemporary {
             this.structs.perform(itemNode, item.valueType, item, true, false, outcome);
         }
+        this.recordLiteralCopy(itemNode, item.valueType, item.node, outcome.ctor);
         elementCtors.pushBack(outcome.ctor.index);
         needsElementCtor = needsElementCtor || isFunctionInstanceId(outcome.ctor);
     }
@@ -269,6 +270,21 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
         literal.elementCtors = this.ctx.sir.addIds(elementCtors);
     }
     return makeTemporaryExpr(this.ctx.sir.addArrayLit(literal, arrayType, this.ctx.getSpan(id)), arrayType);
+}
+
+// A value that a literal copies or moves has to be destructed, if a later value returns an error out of the literal
+p InitChecker.recordLiteralCopy(NodeId valueNode, const QualType& valueType, SirId value, FunctionInstanceId ctor) {
+    if !isFunctionInstanceId(ctor) {
+        return;
+    }
+    const QualType copyType = removeReferenceWrapper(*this.ctx.types, valueType);
+    if isTriviallyDestructible(this.structs.queries, copyType) {
+        return;
+    }
+    const FunctionInstanceId dtor = this.structs.implicitDtor(copyType, valueNode);
+    if isFunctionInstanceId(dtor) {
+        this.ctx.addLiteralCopy(valueNode, copyType, value, dtor);
+    }
 }
 
 /**
@@ -420,6 +436,7 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Ve
         fieldInit.expr = value.node;
         fieldInit.fieldIndex = Id<FieldTag>(i);
         fieldInit.ctorFn = outcome.ctor;
+        this.recordLiteralCopy(valueNode, fieldType, value.node, outcome.ctor);
         fieldInits.pushBack(this.ctx.sir.addFieldInit(fieldInit, fieldType, this.ctx.getSpan(valueNode)));
     }
     return true;

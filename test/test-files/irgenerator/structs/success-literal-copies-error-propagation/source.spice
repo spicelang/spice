@@ -1,0 +1,79 @@
+// The copies that a literal makes are destructed, if a later value returns an error out of the literal
+
+type H struct {
+    int n
+}
+
+p H.ctor(int n) {
+    this.n = n;
+}
+
+p H.ctor(const H& other) {
+    this.n = other.n + 100;
+    printf("copy %d\n", this.n);
+}
+
+p H.ctor(H&& other) {
+    this.n = other.n + 1000;
+    printf("move %d\n", this.n);
+}
+
+p H.dtor() {
+    printf("dtor %d\n", this.n);
+}
+
+type Pair struct {
+    H first
+    H second
+    int i
+}
+
+f<Result<int>> getNumber(bool fail) {
+    if fail {
+        return err<int>(Error("failed"));
+    }
+    return ok(1);
+}
+
+f<Result<int>> buildStruct(bool fail) {
+    H one = H(1);
+    H two = H(2);
+    Pair pair = Pair{one, move(two), getNumber(fail)!};
+    return ok(pair.i);
+}
+
+f<Result<int>> buildArray(bool fail) {
+    H one = H(3);
+    H two = H(4);
+    H[3] all = [one, two, H(getNumber(fail)!)];
+    return ok(all[0].n);
+}
+
+f<Result<int>> failBeforeCopy() {
+    H one = H(5);
+    Pair pair = Pair{H(getNumber(true)!), one, 0};
+    return ok(pair.i);
+}
+
+f<Result<int>> failAfterLiteral() {
+    H one = H(6);
+    H[1] all = [one];
+    const int number = getNumber(true)!;
+    return ok(number + all[0].n);
+}
+
+f<int> main() {
+    printf("-- struct fails\n");
+    Result<int> structError = buildStruct(true);
+    printf("-- struct succeeds\n");
+    Result<int> structValue = buildStruct(false);
+    printf("-- array fails\n");
+    Result<int> arrayError = buildArray(true);
+    printf("-- array succeeds\n");
+    Result<int> arrayValue = buildArray(false);
+    printf("-- fails before the copy\n");
+    Result<int> before = failBeforeCopy();
+    printf("-- fails after the literal\n");
+    Result<int> after = failAfterLiteral();
+    printf("%d %d %d %d %d %d\n", structError.isOk(), structValue.isOk(), arrayError.isOk(), arrayValue.isOk(), before.isOk(), after.isOk());
+}

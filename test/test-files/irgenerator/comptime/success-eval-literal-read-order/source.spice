@@ -1,0 +1,113 @@
+// A literal takes each value where it is written: a later value cannot change what an earlier one took, but an earlier one can change what a later one takes
+
+type H struct {
+    int n
+    int* target // The copy constructor writes to it, if it is set
+}
+
+p H.ctor(const H& other) {
+    this.n = other.n;
+    this.target = other.target;
+    if this.target != nil<int*> {
+        unsafe {
+            *this.target = 7;
+        }
+    }
+}
+
+type R struct {
+    int n
+    R** slot // The copy constructor points it to `next`, if it is set
+    R* next
+}
+
+p R.ctor(const R& other) {
+    this.n = other.n;
+    this.slot = other.slot;
+    this.next = other.next;
+    if this.slot != nil<R**> {
+        unsafe {
+            *this.slot = this.next;
+        }
+    }
+}
+
+type Ints struct {
+    int first
+    int second
+}
+
+type Mixed struct {
+    H h
+    int i
+}
+
+f<int> bump(int& value) {
+    value = 2;
+    return 3;
+}
+
+f<H> bumpAndMake(H& value) {
+    value.n = 4;
+    result = H{5, nil<int*>};
+}
+
+f<int> plainElements() {
+    int v = 1;
+    int[2] all = [v, bump(v)];
+    return all[0] * 10 + all[1];
+}
+
+f<int> plainFields() {
+    int v = 1;
+    Ints ints = Ints{v, bump(v)};
+    return ints.first * 10 + ints.second;
+}
+
+f<int> copiedElement() {
+    H source = H{1, nil<int*>};
+    H[2] all = [source, bumpAndMake(source)];
+    return all[0].n * 10 + all[1].n;
+}
+
+f<int> copiedField() {
+    int v = 1;
+    H source = H{1, nil<int*>};
+    source.target = &v;
+    // The first `v` is read before the copy constructor writes it, the second one after that
+    Ints before = Ints{v, 0};
+    Mixed after = Mixed{source, v};
+    return before.first * 10 + after.i;
+}
+
+f<int> repointedSource() {
+    R old = R{1, nil<R**>, nil<R*>};
+    R replacement = R{2, nil<R**>, nil<R*>};
+    R* current = &old;
+    R redirect = R{0, nil<R**>, nil<R*>};
+    redirect.slot = &current;
+    redirect.next = &replacement;
+    unsafe {
+        R[2] all = [redirect, *current];
+        return all[1].n;
+    }
+}
+
+const int PLAIN_ELEMENTS = plainElements();
+static_assert(PLAIN_ELEMENTS == 13, "An element is read too late at compile time");
+const int PLAIN_FIELDS = plainFields();
+static_assert(PLAIN_FIELDS == 13, "A field is read too late at compile time");
+const int COPIED_ELEMENT = copiedElement();
+static_assert(COPIED_ELEMENT == 15, "An element is copied too late at compile time");
+const int COPIED_FIELD = copiedField();
+static_assert(COPIED_FIELD == 17, "A field after a copy is read at the wrong time at compile time");
+const int REPOINTED_SOURCE = repointedSource();
+static_assert(REPOINTED_SOURCE == 2, "The source of a copy is resolved at the wrong time at compile time");
+
+f<int> main() {
+    printf("%d %d\n", PLAIN_ELEMENTS, plainElements());
+    printf("%d %d\n", PLAIN_FIELDS, plainFields());
+    printf("%d %d\n", COPIED_ELEMENT, copiedElement());
+    printf("%d %d\n", COPIED_FIELD, copiedField());
+    printf("%d %d\n", REPOINTED_SOURCE, repointedSource());
+}

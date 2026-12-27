@@ -199,19 +199,21 @@ f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
     const ArrayLitNode& node = ctx.body.store.getArrayLit(id);
     Vector<ExprResult> items;
     Vector<QualType> itemTypes;
-    Vector<FunctionInstanceId> copyCtors;
     for unsigned int i = 0u; i < node.elements.count; i++ {
         const SirId item = ctx.body.store.getChild(node.elements, i);
-        items.pushBack(this.emit(item));
-        itemTypes.pushBack(this.getType(item));
+        ExprResult result = this.emit(item);
+        const QualType itemType = this.getType(item);
         // The list is empty, if no element needs a constructor
-        copyCtors.pushBack(node.elementCtors.count > 0u ? ctx.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId());
+        const FunctionInstanceId copyCtor = node.elementCtors.count > 0u ? ctx.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
+        readLiteralValue(ctx, result, itemType, copyCtor, false, item);
+        items.pushBack(result);
+        itemTypes.pushBack(itemType);
     }
-    return emitArrayLiteral(ctx, items, itemTypes, node.actualSize, copyCtors);
+    return emitArrayLiteral(ctx, items, itemTypes, node.actualSize);
 }
 
 /**
- * `Struct{a, b}`: without values it is the default value of the struct. The field values are visited in order, then the struct is built
+ * `Struct{a, b}`: without values it is the default value of the struct. The field values are evaluated and read in order, then the struct is built
  */
 f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
@@ -222,16 +224,18 @@ f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
     }
     Vector<ExprResult> fields;
     Vector<QualType> valueTypes;
-    Vector<FunctionInstanceId> copyCtors;
     for unsigned int i = 0u; i < node.fieldInits.count; i++ {
         const FieldInitNode& fieldInit = ctx.body.store.getFieldInit(ctx.body.store.getChild(node.fieldInits, i));
-        fields.pushBack(this.emit(fieldInit.expr));
-        valueTypes.pushBack(this.getType(fieldInit.expr));
-        copyCtors.pushBack(fieldInit.ctorFn);
+        ExprResult result = this.emit(fieldInit.expr);
+        const QualType valueType = this.getType(fieldInit.expr);
+        const bool bindsReference = is(*ctx.store, ctx.model.instances.structs.get(node.structInstance).fieldTypes.get(i), TypeKind::REF);
+        readLiteralValue(ctx, result, valueType, fieldInit.ctorFn, bindsReference, fieldInit.expr);
+        fields.pushBack(result);
+        valueTypes.pushBack(valueType);
     }
     const StructInstance& instance = ctx.model.instances.structs.get(node.structInstance);
     const StructDecl& structDecl = ctx.model.decls.structs.get(ctx.model.decls.get(instance.decl).slot);
-    ExprResult literal = emitStructLiteral(ctx, structType, instance, structDecl, fields, valueTypes, copyCtors);
+    ExprResult literal = emitStructLiteral(ctx, structType, instance, structDecl, fields, valueTypes);
     ctx.bindValueTemp(id, literal.ptr); // The storage is the temporary that keeps track of the destruction
     return literal;
 }

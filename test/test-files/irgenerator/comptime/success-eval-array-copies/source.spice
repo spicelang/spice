@@ -16,24 +16,9 @@ f<int> sumOfCopies() {
     return all[0].n * 1000 + all[1].n * 100 + all[0].copies * 10 + all[1].copies;
 }
 
-f<H> bumpAndMake(H& value) {
-    value.n = 7;
-    result = H{3, 0};
-}
-
-// An element is copied after all elements were evaluated, so a later element changes what is copied
-f<int> copiedAfterBump() {
-    H source = H{1, 0};
-    H[2] all = [source, bumpAndMake(source)];
-    return all[0].n * 10 + all[1].n;
-}
-
 const int AT_COMPILE_TIME = sumOfCopies();
 static_assert(AT_COMPILE_TIME == 1211, "The elements are not copied at compile time");
-const int BUMPED = copiedAfterBump();
-static_assert(BUMPED == 73, "The element is copied too early at compile time");
 
 f<int> main() {
     printf("%d %d\n", AT_COMPILE_TIME, sumOfCopies());
-    printf("%d %d\n", BUMPED, copiedAfterBump());
 }

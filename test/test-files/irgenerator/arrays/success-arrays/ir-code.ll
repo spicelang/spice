@@ -9,10 +9,10 @@ define dso_local noundef i32 @main() #0 {
   %1 = alloca [3 x i32], align 4
   %intArray = alloca [3 x i32], align 4
   store i32 2, ptr %value0, align 4
-  %2 = getelementptr inbounds [3 x i32], ptr %1, i64 0
-  %3 = load i32, ptr %value0, align 4
-  store i32 %3, ptr %2, align 4
-  %4 = getelementptr inbounds i32, ptr %2, i64 1
+  %2 = load i32, ptr %value0, align 4
+  %3 = getelementptr inbounds [3 x i32], ptr %1, i64 0
+  store i32 %2, ptr %3, align 4
+  %4 = getelementptr inbounds i32, ptr %3, i64 1
   store i32 7, ptr %4, align 4
   %5 = getelementptr inbounds i32, ptr %4, i64 1
   store i32 4, ptr %5, align 4

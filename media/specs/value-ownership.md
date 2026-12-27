@@ -116,6 +116,10 @@ rely on.
 `dyn` only infers the type. It then goes through `decide` like a declaration with that type. A value of a `T&` infers the
 reference type, so `dyn x = ref` binds `x` to the referent and copies nothing.
 
+A struct or array literal takes each value where it is written, from left to right: the value is copied, moved or read
+before the next one is evaluated. A later value cannot change what an earlier one took. The code generator and the
+constant evaluator both follow this order.
+
 ### 3. Non-copyable structs
 
 A struct cannot be copied, if it declares no copy constructor and

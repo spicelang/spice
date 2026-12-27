@@ -7,8 +7,8 @@ source_filename = "source.spice"
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
 define dso_local noundef i32 @main() #0 {
-  %str = alloca %struct.Struct, align 8
   %1 = alloca i32, align 4
+  %str = alloca %struct.Struct, align 8
   store i32 123, ptr %1, align 4
   store ptr %1, ptr %str, align 8
   %ref.addr = getelementptr inbounds %struct.Struct, ptr %str, i64 0, i32 0

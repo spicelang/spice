@@ -15,6 +15,7 @@ import "@/codegen/llvm/vtable-layout";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -24,25 +25,54 @@ import "@/sema/types/type-store";
 const string ANON_GLOBAL_ARRAY_NAME = "anon.array.";
 
 /**
+ * Take a value of a literal where it is written, so a later value cannot change it: copy it with its copy constructor, take the address that a reference is
+ * bound to or load it
+ *
+ * @param ctx The context of the function
+ * @param item The result of the value, which keeps what was taken
+ * @param itemType The type of the value
+ * @param copyCtor The copy constructor of the value, if it needs one
+ * @param bindsReference Whether the value initializes a reference
+ * @param value The expression of the value
+ */
+public p readLiteralValue(FnEmitContext& ctx, ExprResult& item, const QualType& itemType, FunctionInstanceId copyCtor, bool bindsReference, SirId value) {
+    if isFunctionInstanceId(copyCtor) {
+        // The copy constructor builds the copy from the value, which stays with its owner
+        const llvm::Value originalPtr = resolveAddress(ctx, item);
+        const llvm::Type llvmType = lowerReferenced(ctx, itemType); // The value can be a reference, the copy is a struct
+        const llvm::Value copyPtr = ctx.insertAlloca(llvmType, String("literal.copy"));
+        Vector<llvm::Value> ctorArgs;
+        ctorArgs.pushBack(originalPtr);
+        emitCtorOrDtorCall(ctx, copyPtr, copyCtor, ctorArgs);
+        // An error propagation in a later value destructs the copy by this address. A value with temporaries is wrapped in their scope
+        const bool isScoped = ctx.body.store.getKind(value) == SirKind::EXPR_SCOPE;
+        ctx.bindArgCopyTemp(isScoped ? ctx.body.store.getExprScope(value).expr : value, copyPtr);
+        item = makeValueResult(ctx.unit.builder.createLoad(copyPtr, llvmType));
+    } else if bindsReference {
+        resolveAddress(ctx, item);
+    } else {
+        resolveValue(ctx, item, itemType);
+    }
+}
+
+/**
  * The value of an array literal. Constant items make a constant array in a global, others are stored to a stack slot item by item. The items are evaluated
- * already, in order
+ * and read already, in order
  *
  * @param ctx The context of the function
  * @param items The results of the items, in order
  * @param itemTypes The types of the items
  * @param actualSize The number of items
- * @param copyCtors The copy constructor of each item, if it needs one
  * @return The result: the global array and its constant, or the stack slot
  */
-public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& items, const Vector<QualType>& itemTypes, unsigned long actualSize,
-    const Vector<FunctionInstanceId>& copyCtors) {
+public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& items, const Vector<QualType>& itemTypes, unsigned long actualSize) {
     // An empty array has nothing to emit
     if actualSize == 0ul {
         return ExprResult();
     }
     bool canBeConstant = true;
     for unsigned long i = 0ul; i < items.getSize(); i++ {
-        canBeConstant = canBeConstant && !items.get(i).constant.isNull() && !isFunctionInstanceId(copyCtors.get(i));
+        canBeConstant = canBeConstant && !items.get(i).constant.isNull();
     }
     assert !items.isEmpty();
     const llvm::Type itemType = ctx.lower(itemTypes.get(0ul));
@@ -75,18 +105,7 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
     firstIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
     llvm::Value currentItemAddress = builder.createInBoundsGEP(arrayType, arrayAddr, firstIndex);
     for unsigned long i = 0ul; i < items.getSize(); i++ {
-        llvm::Value itemValue;
-        if isFunctionInstanceId(copyCtors.get(i)) {
-            // The copy constructor builds the element from the value, which stays with its owner
-            const llvm::Value originalPtr = resolveAddress(ctx, items.get(i));
-            const llvm::Value itemCopyPtr = ctx.insertAlloca(itemType, String("item.copy"));
-            Vector<llvm::Value> ctorArgs;
-            ctorArgs.pushBack(originalPtr);
-            emitCtorOrDtorCall(ctx, itemCopyPtr, copyCtors.get(i), ctorArgs);
-            itemValue = builder.createLoad(itemCopyPtr, itemType);
-        } else {
-            itemValue = resolveValue(ctx, items.get(i), itemTypes.get(i));
-        }
+        const llvm::Value itemValue = resolveValue(ctx, items.get(i), itemTypes.get(i));
         if i >= 1ul {
             Vector<llvm::Value> nextIndex;
             nextIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 1ul));
@@ -99,7 +118,7 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
 
 /**
  * The value of a struct literal with field values: a constant if every field value is one and no field is a reference, else a stack slot to which the fields
- * are stored. A field with a copy constructor is built by it from the value
+ * are stored. The values are evaluated and read already, in order
  *
  * @param ctx The context of the function
  * @param structType The type of the literal
@@ -107,10 +126,9 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
  * @param structDecl The declaration of the struct
  * @param fields The results of the field values, in the order of the fields
  * @param fieldTypes The types of the field values
- * @param copyCtors The copy constructor of each field, if it needs one
  */
 public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& structType, const StructInstance& instance, const StructDecl& structDecl,
-    Vector<ExprResult>& fields, const Vector<QualType>& valueTypes, const Vector<FunctionInstanceId>& copyCtors) {
+    Vector<ExprResult>& fields, const Vector<QualType>& valueTypes) {
     const bool hasVTablePtr = structDecl.hasSynthesizedVTablePtr();
     const unsigned long interfaceCount = instance.interfaceTypes.getSize();
     bool canBeConstant = true;
@@ -153,15 +171,6 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
         if is(*ctx.store, fieldType, TypeKind::REF) {
             // A reference to a struct might be bound to a reference to an interface, which the struct implements
             itemValue = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, fields.get(i)), fieldType, valueTypes.get(i));
-        } else if isFunctionInstanceId(copyCtors.get(i)) {
-            // The copy constructor builds the field from the value, which stays with its owner
-            const llvm::Value originalPtr = resolveAddress(ctx, fields.get(i));
-            const llvm::Type fieldLLVMType = ctx.lower(fieldType);
-            const llvm::Value fieldCopyPtr = ctx.insertAlloca(fieldLLVMType, String("field.copy"));
-            Vector<llvm::Value> ctorArgs;
-            ctorArgs.pushBack(originalPtr);
-            emitCtorOrDtorCall(ctx, fieldCopyPtr, copyCtors.get(i), ctorArgs);
-            itemValue = builder.createLoad(fieldCopyPtr, fieldLLVMType);
         } else {
             // A pointer to a struct might be stored as pointer to an interface, which the struct implements
             itemValue = convertToInterfacePtrIfRequired(ctx, resolveValue(ctx, fields.get(i), valueTypes.get(i)), fieldType, valueTypes.get(i));

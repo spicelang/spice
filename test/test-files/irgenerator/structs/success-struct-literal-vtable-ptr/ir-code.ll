@@ -78,8 +78,8 @@ define dso_local noundef i32 @main() #2 {
   %10 = zext i1 %9 to i32
   %11 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %6, i32 noundef %10)
   store i32 2, ptr %two, align 4
-  store ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTV5Local, i64 0, i32 0, i32 2), ptr %literal, align 8
   %12 = load i32, ptr %two, align 4
+  store ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTV5Local, i64 0, i32 0, i32 2), ptr %literal, align 8
   %13 = getelementptr inbounds nuw %struct.Local, ptr %literal, i32 0, i32 1
   store i32 %12, ptr %13, align 4
   %a.addr1 = getelementptr inbounds %struct.Local, ptr %literal, i64 0, i32 1
@@ -106,8 +106,8 @@ define dso_local noundef i32 @main() #2 {
   %29 = icmp eq ptr %27, %28
   %30 = zext i1 %29 to i32
   %31 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %26, i32 noundef %30)
-  store ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTV11ImportedBoxIiE, i64 0, i32 0, i32 2), ptr %box, align 8
   %32 = load i32, ptr %two, align 4
+  store ptr getelementptr inbounds ({ [2 x ptr] }, ptr @_ZTV11ImportedBoxIiE, i64 0, i32 0, i32 2), ptr %box, align 8
   %33 = getelementptr inbounds nuw %struct.ImportedBox, ptr %box, i32 0, i32 1
   store i32 %32, ptr %33, align 4
   %value.addr3 = getelementptr inbounds %struct.ImportedBox, ptr %box, i64 0, i32 1
