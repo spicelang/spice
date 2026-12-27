@@ -31,16 +31,18 @@ const string ANON_GLOBAL_ARRAY_NAME = "anon.array.";
  * @param items The results of the items, in order
  * @param itemTypes The types of the items
  * @param actualSize The number of items
+ * @param copyCtors The copy constructor of each item, if it needs one
  * @return The result: the global array and its constant, or the stack slot
  */
-public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& items, const Vector<QualType>& itemTypes, unsigned long actualSize) {
+public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& items, const Vector<QualType>& itemTypes, unsigned long actualSize,
+    const Vector<FunctionInstanceId>& copyCtors) {
     // An empty array has nothing to emit
     if actualSize == 0ul {
         return ExprResult();
     }
     bool canBeConstant = true;
     for unsigned long i = 0ul; i < items.getSize(); i++ {
-        canBeConstant = canBeConstant && !items.get(i).constant.isNull();
+        canBeConstant = canBeConstant && !items.get(i).constant.isNull() && !isFunctionInstanceId(copyCtors.get(i));
     }
     assert !items.isEmpty();
     const llvm::Type itemType = ctx.lower(itemTypes.get(0ul));
@@ -73,7 +75,18 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
     firstIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
     llvm::Value currentItemAddress = builder.createInBoundsGEP(arrayType, arrayAddr, firstIndex);
     for unsigned long i = 0ul; i < items.getSize(); i++ {
-        const llvm::Value itemValue = resolveValue(ctx, items.get(i), itemTypes.get(i));
+        llvm::Value itemValue;
+        if isFunctionInstanceId(copyCtors.get(i)) {
+            // The copy constructor builds the element from the value, which stays with its owner
+            const llvm::Value originalPtr = resolveAddress(ctx, items.get(i));
+            const llvm::Value itemCopyPtr = ctx.insertAlloca(itemType, String("item.copy"));
+            Vector<llvm::Value> ctorArgs;
+            ctorArgs.pushBack(originalPtr);
+            emitCtorOrDtorCall(ctx, itemCopyPtr, copyCtors.get(i), ctorArgs);
+            itemValue = builder.createLoad(itemCopyPtr, itemType);
+        } else {
+            itemValue = resolveValue(ctx, items.get(i), itemTypes.get(i));
+        }
         if i >= 1ul {
             Vector<llvm::Value> nextIndex;
             nextIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 1ul));

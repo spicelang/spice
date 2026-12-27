@@ -175,18 +175,9 @@ def known_failures() -> dict[str, str]:
         return {case.name: outcome for case in cases
                 if case.destination in destinations.split() and case.source in sources.split() and case.kind in kinds.split()}
 
-    counted = " ".join(name for name, kind in KINDS.items() if kind.counted)
-    owning = f"{counted} plain"
     everything = " ".join(KINDS)
     references = "refParam constRefParam refCall constRefCall ternaryPlace move vectorBack vectorGet"
     return {
-        # 'dyn' does not run the struct rules
-        **group("memory", "declDyn", "local field deref arrayItem", owning),
-        # An assignment takes the item of a subscript over bit by bit
-        **group("memory", "assign fieldAssign resultVar", "arrayItem", owning),
-        **group("operations", "arrayAssign", "arrayItem", counted),
-        # An array literal copies its elements bit by bit
-        **group("operations", "arrayLiteral", "local field deref arrayItem", counted),
         # An array literal rejects a value of a reference type next to a value
         **group("rejected", "arrayLiteral", references, everything),
         **group("rejected", "arrayLiteral", "ternaryMixed", "trivial"),

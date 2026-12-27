@@ -42,7 +42,7 @@ RESOLVED_IDS = [("FunctionInstanceId", "Function", "getFunctionName"), ("StructI
                 ("StringId", "String", "getStringText"), ("SirBodyId", "Body", "getBodyName")]
 # The enums whose first member is a real choice and no neutral default: the attributes of the tree form write them always, the others only if they differ from the first member
 ALWAYS_PRINTED_ENUMS = {"ConvKind", "BuiltinKind"}
-ID_LISTS = {"LocalId": "Id<LocalTag>", "FieldIndex": "Id<FieldTag>"}  # the types of an `ids` member and their constructor
+ID_LISTS = {"LocalId": "Id<LocalTag>", "FieldIndex": "Id<FieldTag>", "FunctionInstanceId": "Id<FunctionInstance>"}  # the types of an `ids` member and their constructor
 
 
 @dataclass
@@ -251,7 +251,7 @@ def emit_nodes(d: Definition, group: str) -> str:
 
 def emit_store(d: Definition) -> str:
     imports = ['"std/data/vector"', '"@/base/id"', '"@/base/id-vec"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() \
-        + ['"@/sema/types/type-store"', '"@/source/span"']
+        + ['"@/sema/model/instances"', '"@/sema/types/type-store"', '"@/source/span"']
     id_lists = [{"type": ty, "ctor": ctor} for ty, ctor in ID_LISTS.items()]
     return render("sir-store.spice.j2", GENERATOR, DEF_PATH, imports=imports, id_lists=id_lists, **views(d))
 

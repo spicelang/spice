@@ -72,6 +72,10 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
             }
             return stripped;
         }
+        // A struct that belongs to someone else is copied. A value of a reference type binds, so it is left alone
+        if is(store, rhsType, TypeKind::STRUCT) {
+            return this.structs.perform(node, rhsType, rhs, isDecl, isReturn, outcome);
+        }
         return rhsType;
     }
     // An rvalue can bind to a const reference only

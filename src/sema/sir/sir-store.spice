@@ -14,6 +14,7 @@ import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/model/instances";
 import "@/sema/types/type-store";
 import "@/source/span";
 
@@ -150,6 +151,10 @@ public const f<LocalId> SirStore.getLocalId(const IdRange& range, unsigned int i
 
 public const f<FieldIndex> SirStore.getFieldIndex(const IdRange& range, unsigned int i) {
     return Id<FieldTag>(this.getIdIndex(range, i));
+}
+
+public const f<FunctionInstanceId> SirStore.getFunctionInstanceId(const IdRange& range, unsigned int i) {
+    return Id<FunctionInstance>(this.getIdIndex(range, i));
 }
 
 // Add a LOCAL_REF node. The header is completed here: the id, the type and the span

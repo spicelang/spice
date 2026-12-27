@@ -52,12 +52,14 @@ public type ArrayLitNode struct {
     public SirHeader header
     public SirRange elements // EXPR
     public unsigned long actualSize
+    public IdRange elementCtors // FunctionInstanceId
 }
 
 public p ArrayLitNode.ctor() {
     this.header = SirHeader(SirKind::ARRAY_LIT);
     this.elements = SirRange();
     this.actualSize = 0ul;
+    this.elementCtors = IdRange();
 }
 
 /**

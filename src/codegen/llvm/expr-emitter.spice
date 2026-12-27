@@ -199,12 +199,15 @@ f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
     const ArrayLitNode& node = ctx.body.store.getArrayLit(id);
     Vector<ExprResult> items;
     Vector<QualType> itemTypes;
+    Vector<FunctionInstanceId> copyCtors;
     for unsigned int i = 0u; i < node.elements.count; i++ {
         const SirId item = ctx.body.store.getChild(node.elements, i);
         items.pushBack(this.emit(item));
         itemTypes.pushBack(this.getType(item));
+        // The list is empty, if no element needs a constructor
+        copyCtors.pushBack(node.elementCtors.count > 0u ? ctx.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId());
     }
-    return emitArrayLiteral(ctx, items, itemTypes, node.actualSize);
+    return emitArrayLiteral(ctx, items, itemTypes, node.actualSize, copyCtors);
 }
 
 /**

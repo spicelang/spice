@@ -147,6 +147,10 @@ error. This catches a destination that nobody taught about ownership, even if no
 An array destructs its elements when its lifetime ends, in the reverse order of their construction, and an assignment to
 an element destructs the old value like any other overwrite. This removes the leak of today.
 
+Until then, a temporary in an array literal stays a temporary of its own, which is destructed at the end of its scope. If
+the array lives longer, e.g. it was declared outside of the block that assigns the literal, it refers to freed memory.
+With this step the array takes the temporary over.
+
 It changes programs that free the members of the elements of an array themselves, which would free them a second time. A
 release note announces the change.
 

@@ -171,6 +171,8 @@ p writeArrayLit(StringStream& out, const SirStore& store, SirId id) {
     writeSirChildren(out, store, node.elements);
     out << ", actualSize=";
     out << toString(cast<long>(node.actualSize));
+    out << ", elementCtors=";
+    writeSirIds(out, store, node.elementCtors);
     out << ")";
 }
 
