@@ -15,6 +15,7 @@ import "@/codegen/llvm/vtable-layout";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -32,8 +33,9 @@ const string ANON_GLOBAL_ARRAY_NAME = "anon.array.";
  * @param itemType The type of the value
  * @param copyCtor The copy constructor of the value, if it needs one
  * @param bindsReference Whether the value initializes a reference
+ * @param value The expression of the value
  */
-public p readLiteralValue(FnEmitContext& ctx, ExprResult& item, const QualType& itemType, FunctionInstanceId copyCtor, bool bindsReference) {
+public p readLiteralValue(FnEmitContext& ctx, ExprResult& item, const QualType& itemType, FunctionInstanceId copyCtor, bool bindsReference, SirId value) {
     if isFunctionInstanceId(copyCtor) {
         // The copy constructor builds the copy from the value, which stays with its owner
         const llvm::Value originalPtr = resolveAddress(ctx, item);
@@ -42,6 +44,9 @@ public p readLiteralValue(FnEmitContext& ctx, ExprResult& item, const QualType& 
         Vector<llvm::Value> ctorArgs;
         ctorArgs.pushBack(originalPtr);
         emitCtorOrDtorCall(ctx, copyPtr, copyCtor, ctorArgs);
+        // An error propagation in a later value destructs the copy by this address. A value with temporaries is wrapped in their scope
+        const bool isScoped = ctx.body.store.getKind(value) == SirKind::EXPR_SCOPE;
+        ctx.bindArgCopyTemp(isScoped ? ctx.body.store.getExprScope(value).expr : value, copyPtr);
         item = makeValueResult(ctx.unit.builder.createLoad(copyPtr, llvmType));
     } else if bindsReference {
         resolveAddress(ctx, item);

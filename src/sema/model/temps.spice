@@ -28,6 +28,7 @@ public type TempInfo struct {
     public unsigned int scope
     public unsigned int producer
     public bool taken // Somebody took the temporary over, so its scope does not destruct it
+    public FunctionInstanceId literalCopyDtor // Of the copy of a value of a literal: only an error propagation out of the literal destructs it, with this
 }
 
 public p TempInfo.ctor() {
@@ -36,9 +37,11 @@ public p TempInfo.ctor() {
     this.scope = 0u;
     this.producer = UINT_MAX_VALUE;
     this.taken = false;
+    this.literalCopyDtor = noFunctionInstanceId();
 }
 
-// The suffix of the copy that the caller makes of the argument of an external function. The function does not destruct its by-value parameters, so the caller has to
+// The suffix of a copy of the value of an expression: the one that the caller makes of the argument of an external function, which does not destruct its by-value
+// parameters, so the caller has to, and the one that a literal makes of a value, which the literal owns once it is complete
 public inline f<unsigned int> argCopySuffix() {
     return UINT_MAX_VALUE;
 }

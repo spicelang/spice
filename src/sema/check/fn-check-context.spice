@@ -18,6 +18,7 @@ import "@/sema/lifetime/lifetime-tracker";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/place-entry";
+import "@/sema/model/instances";
 import "@/sema/model/temps";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
@@ -290,6 +291,13 @@ public f<TempId> FnCheckContext.addTemp(NodeId declNode, const QualType& tempTyp
  */
 public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& copyType, SirId argValue) {
     return this.lifetime.insertTemp(argNode, argCopySuffix(), copyType, this.getScopeId(), argValue.index);
+}
+
+/**
+ * Record the copy that a literal makes of a value (`LifetimeTracker.insertLiteralCopy`)
+ */
+public p FnCheckContext.addLiteralCopy(NodeId valueNode, const QualType& copyType, SirId value, FunctionInstanceId dtor) {
+    this.lifetime.insertLiteralCopy(valueNode, copyType, this.getScopeId(), value.index, dtor);
 }
 
 /**

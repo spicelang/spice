@@ -205,7 +205,7 @@ f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
         const QualType itemType = this.getType(item);
         // The list is empty, if no element needs a constructor
         const FunctionInstanceId copyCtor = node.elementCtors.count > 0u ? ctx.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
-        readLiteralValue(ctx, result, itemType, copyCtor, false);
+        readLiteralValue(ctx, result, itemType, copyCtor, false, item);
         items.pushBack(result);
         itemTypes.pushBack(itemType);
     }
@@ -229,7 +229,7 @@ f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
         ExprResult result = this.emit(fieldInit.expr);
         const QualType valueType = this.getType(fieldInit.expr);
         const bool bindsReference = is(*ctx.store, ctx.model.instances.structs.get(node.structInstance).fieldTypes.get(i), TypeKind::REF);
-        readLiteralValue(ctx, result, valueType, fieldInit.ctorFn, bindsReference);
+        readLiteralValue(ctx, result, valueType, fieldInit.ctorFn, bindsReference, fieldInit.expr);
         fields.pushBack(result);
         valueTypes.pushBack(valueType);
     }

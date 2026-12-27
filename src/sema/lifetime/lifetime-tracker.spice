@@ -8,6 +8,7 @@ import "@/base/id";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/place-entry";
+import "@/sema/model/instances";
 import "@/sema/model/temps";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -202,6 +203,22 @@ public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix
     const TempId id = Id<TempTag>(cast<unsigned int>(this.temps.getSize()));
     this.temps.pushBack(info);
     return id;
+}
+
+/**
+ * Record the copy that a literal makes of a value. No scope destructs it, as the literal takes it over, only an error propagation out of the literal does
+ *
+ * @param declNode The node of the value
+ * @param copyType The type of the copy
+ * @param scope The scope that is open
+ * @param producer The index of the SIR node of the value, the copy is made right after it
+ * @param dtor The destructor of the copy
+ */
+public p LifetimeTracker.insertLiteralCopy(NodeId declNode, const QualType& copyType, unsigned int scope, unsigned int producer, FunctionInstanceId dtor) {
+    const TempId id = this.insertTemp(declNode, argCopySuffix(), copyType, scope, producer);
+    TempInfo& info = this.temps.get(cast<unsigned long>(id.index));
+    info.taken = true;
+    info.literalCopyDtor = dtor;
 }
 
 /**
