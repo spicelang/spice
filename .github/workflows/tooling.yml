@@ -16,6 +16,8 @@ on:
       - tools/test_fuzz_frontend.py
       - tools/fuzz_comptime.py
       - tools/test_fuzz_comptime.py
+      - tools/fuzz_ownership.py
+      - tools/test_fuzz_ownership.py
       - .github/workflows/tooling.yml
   pull_request:
     paths:
@@ -28,6 +30,8 @@ on:
       - tools/test_fuzz_frontend.py
       - tools/fuzz_comptime.py
       - tools/test_fuzz_comptime.py
+      - tools/fuzz_ownership.py
+      - tools/test_fuzz_ownership.py
       - .github/workflows/tooling.yml
   workflow_dispatch:
 
@@ -65,3 +69,4 @@ jobs:
           python -m unittest tools/test_check_commit_message.py
           python -m unittest tools/test_fuzz_frontend.py
           python -m unittest tools/test_fuzz_comptime.py
+          python -m unittest tools/test_fuzz_ownership.py

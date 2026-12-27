@@ -104,6 +104,9 @@ The helper scripts are Python-based and cross-platform.
 - Compare the compile-time evaluation of random expressions with the runtime (reduces the first 20 differences and
   saves them to `build/fuzz-comptime/`):
     - `python tools/fuzz_comptime.py --compiler build/spice --count 20000`
+- Check the value ownership rules: stores every kind of struct value into every kind of destination and fails on a new failure,
+  and on a known one, that is fixed but still listed in `known_failures()` of the script:
+    - `python tools/fuzz_ownership.py --compiler build/spice`
 - See `python test/run-tests.py --help` for all options.
 - Compile all complete programs in the docs (`spice` code blocks with `f<int> main(`) with a built compiler. A
   `<!-- doc-test: skip <reason> -->` or `<!-- doc-test: expect-error <message> -->` comment in front of a code block

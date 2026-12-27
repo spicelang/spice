@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Matrix test of the value ownership rules of the Spice compiler (media/specs/value-ownership.md).
+
+Every case is one program, that stores one kind of value (the source) into one kind of destination, for one kind of struct. The program is built with
+AddressSanitizer and has to run without a report. The constructors and destructors of the counted struct types print a line each, so two more rules are
+checked:
+
+- every constructed value is destructed exactly once,
+- the statement under test copies and moves as often as the ownership of the source demands.
+
+Arrays do not destruct their elements yet. Cases with an array therefore run without the leak check and may construct more values than they
+destruct, until ARRAYS_DESTRUCT is set. A struct, that cannot be copied, has to be rejected where a copy is needed.
+
+The cases, that are known to fail, are listed in known_failures(). The run fails on every other failure, and on every known failure, that does not fail anymore, so
+the list can only shrink.
+
+Usage:
+    python tools/fuzz_ownership.py --compiler build/spice [--jobs N] [--filter PATTERN] [--out DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import os
+import re
+import shutil
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+EXE_SUFFIX = ".exe" if os.name == "nt" else ""
+TIMEOUT = 120
+ARRAYS_DESTRUCT = False  # Whether arrays destruct their elements
+NOT_COPYABLE = "cannot be copied"  # Part of the error message for a copy of a struct, that cannot be copied
+
+# Ownership of a source
+OWNED, PLACE, EXPIRING = "owned", "place", "expiring"
+
+
+@dataclass(frozen=True)
+class Source:
+    expression: str
+    ownership: str
+    is_reference: bool = False  # The expression has a reference type, so a 'dyn' variable binds to it
+
+
+SOURCES = {
+    "local": Source("loc", PLACE),
+    "refParam": Source("a", PLACE, True),
+    "constRefParam": Source("cr", PLACE, True),
+    "refCall": Source("getRef(a)", PLACE, True),
+    "constRefCall": Source("getConstRef(a)", PLACE, True),
+    "field": Source("w.h", PLACE),
+    "arrayItem": Source("arr[1]", PLACE),
+    "vectorGet": Source("vec.get(0)", PLACE, True),
+    "vectorBack": Source("vec.back()", PLACE, True),
+    "deref": Source("*ptr", PLACE),
+    "ternaryPlace": Source("(flag ? a : b)", PLACE, True),
+    "ternaryMixed": Source("(flag ? a : make())", PLACE),
+    "ctorCall": Source("{T}()", OWNED),
+    "valueCall": Source("make()", OWNED),
+    "ternaryOwned": Source("(flag ? make() : make())", OWNED),
+    "move": Source("move(loc)", EXPIRING),
+}
+
+
+@dataclass(frozen=True)
+class Destination:
+    statement: str = ""  # '{e}' is the source expression and '{T}' the struct type
+    function: str = ""  # A function, that the statement calls, with the body '{body}'
+    binds_reference: bool = False  # 'dyn' binds to a source of a reference type instead of copying it
+    elides_local: bool = False  # A local, that is returned, is passed on without a copy
+    counts: bool = True  # Whether the number of copies and moves of the statement is checked
+    in_array: bool = False  # The destination is an element of an array
+    copies_always: bool = False  # Stores a copy, whatever the source is
+
+
+DESTINATIONS = {
+    "decl": Destination("{T} x = {e};"),
+    "declDyn": Destination("dyn x = {e};", binds_reference=True),
+    "declConst": Destination("const {T} x = {e};"),
+    "assign": Destination("{T} x = {T}();\n    BEGIN x = {e};"),
+    "fieldAssign": Destination("Wrapper x = Wrapper{{{T}()}};\n    BEGIN x.h = {e};"),
+    "literalField": Destination("Wrapper x = Wrapper{{{e}}};"),
+    "genericField": Destination("Box<{T}> x = Box<{T}>{{{e}}};"),
+    "arrayLiteral": Destination("{T}[2] x = [{e}, make()];", in_array=True),
+    "arrayAssign": Destination("{T}[2] x;\n    BEGIN x[0] = {e};", in_array=True),
+    "byValueArg": Destination("byValue({e});"),
+    "lambdaArg": Destination("p({T}) l = p({T} item) {{}};\n    BEGIN l({e});"),
+    "returnValue": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    return {e};\n}}", elides_local=True),
+    "resultVar": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    result = {e};\n}}"),
+    "pushBack": Destination("Vector<{T}> x;\n    BEGIN x.pushBack({e});", counts=False, copies_always=True),
+    "inLambda": Destination("p() l = p() {{ {T} x = {e}; }};\n    BEGIN l();"),
+}
+
+
+@dataclass(frozen=True)
+class Kind:
+    definition: str
+    name: str  # The type of the values
+    counted: bool  # Whether the constructors and destructors are counted
+    movable: bool = False
+    copyable: bool = True
+    value: str = "{}.s"  # Reads the content of a value
+    value_format: str = "%s"
+
+
+def counted_struct(move: bool) -> str:
+    text = ('type H struct {\n    String s\n}\n\npublic p H.ctor() {\n    this.s = String("a value, that is long enough to live on the heap");\n'
+            '    printf("C\\n");\n}\n\npublic p H.ctor(const H& other) {\n    this.s = other.s;\n    printf("K\\n");\n}\n\npublic p H.dtor() {\n    printf("D\\n");\n}\n')
+    if move:
+        text += '\npublic p H.ctor(H&& other) {\n    this.s = other.s;\n    printf("M\\n");\n}\n'
+    return text
+
+
+KINDS = {
+    "copy": Kind(counted_struct(False), "H", True),
+    "move": Kind(counted_struct(True), "H", True, True),
+    "nested": Kind(counted_struct(False) + "\ntype N struct {\n    H h\n}\n", "N", True, value="{}.h.s"),
+    "generic": Kind(counted_struct(False) + "\ntype T dyn;\ntype G<T> struct {\n    T v\n}\n", "G<H>", True, value="{}.v.s"),
+    "plain": Kind("type H struct {\n    String s\n}\n\np H.ctor() {\n    this.s = String(\"a value, that is long enough to live on the heap\");\n}\n",
+                  "H", False),
+    "trivial": Kind("type H struct {\n    int n\n}\n\np H.ctor() {\n    this.n = 1;\n}\n", "H", False, value="{}.n", value_format="%d"),
+    "heap": Kind('import "std/runtime/memory_rt";\n\ntype H struct {\n    heap int* ptr\n}\n\np H.ctor() {\n    unsafe {\n'
+                 '        Result<heap byte*> memory = sAlloc(4l);\n        this.ptr = cast<heap int*>(sMove(memory.unwrap()));\n        *this.ptr = 1;\n'
+                 '    }\n}\n', "H", False, copyable=False, value="*{}.ptr", value_format="%d"),
+}
+
+@dataclass(frozen=True)
+class Case:
+    source: str
+    destination: str
+    kind: str
+
+    @property
+    def name(self) -> str:
+        return f"{self.source}-{self.destination}-{self.kind}"
+
+
+def is_applicable(case: Case) -> bool:
+    # A vector copies what it stores, so the setup of these cases would already need a copy
+    return KINDS[case.kind].copyable or (not case.source.startswith("vector") and case.destination != "pushBack")
+
+
+def make_cases() -> list[Case]:
+    cases = (Case(s, d, k) for k in KINDS for s in SOURCES for d in DESTINATIONS)
+    return [case for case in cases if is_applicable(case)]
+
+
+def uses_array(case: Case) -> bool:
+    return case.source == "arrayItem" or DESTINATIONS[case.destination].in_array
+
+
+def needs_copy(case: Case) -> bool:
+    """Whether the statement under test has to copy the value"""
+    source, destination = SOURCES[case.source], DESTINATIONS[case.destination]
+    if destination.copies_always:
+        return True
+    if destination.binds_reference and source.is_reference:
+        return False
+    if destination.elides_local and case.source == "local":
+        return False
+    return source.ownership == PLACE
+
+
+def known_failures() -> dict[str, str]:
+    """The failures of the current compiler by case name (source-destination-kind) with their outcome. Every fix removes its group"""
+    cases = make_cases()
+
+    def group(outcome: str, destinations: str, sources: str, kinds: str) -> dict[str, str]:
+        return {case.name: outcome for case in cases
+                if case.destination in destinations.split() and case.source in sources.split() and case.kind in kinds.split()}
+
+    counted = " ".join(name for name, kind in KINDS.items() if kind.counted)
+    owning = f"{counted} plain"
+    everything = " ".join(KINDS)
+    references = "refParam constRefParam refCall constRefCall ternaryPlace move vectorBack vectorGet"
+    return {
+        # 'dyn' does not run the struct rules
+        **group("memory", "declDyn", "local field deref arrayItem", owning),
+        # An assignment takes the item of a subscript over bit by bit
+        **group("memory", "assign fieldAssign resultVar", "arrayItem", owning),
+        **group("operations", "arrayAssign", "arrayItem", counted),
+        # An array literal copies its elements bit by bit
+        **group("operations", "arrayLiteral", "local field deref arrayItem", counted),
+        # An array literal rejects a value of a reference type next to a value
+        **group("rejected", "arrayLiteral", references, everything),
+        **group("rejected", "arrayLiteral", "ternaryMixed", "trivial"),
+        # A struct, that cannot be copied, gets a copy of one pointee
+        **{case.name: "accepted" for case in cases if case.kind == "heap" and needs_copy(case)
+           and not (case.destination == "arrayLiteral" and case.source in references.split())},
+    }
+
+
+def expected_operations(case: Case) -> tuple[int, int] | None:
+    """The number of copies and moves of the statement under test, None if they are not checked"""
+    source, destination, kind = SOURCES[case.source], DESTINATIONS[case.destination], KINDS[case.kind]
+    if not kind.counted or not destination.counts:
+        return None
+    if needs_copy(case):
+        return 1, 0
+    if source.ownership == EXPIRING:
+        return (0, 1) if kind.movable else (1, 0)
+    return 0, 0
+
+
+def render(case: Case) -> str:
+    source, destination, kind = SOURCES[case.source], DESTINATIONS[case.destination], KINDS[case.kind]
+    type_name = kind.name
+    expression = source.expression.replace("{T}", type_name)
+    array_source = case.source == "arrayItem"
+    vector = KINDS[case.kind].copyable
+    params = [f"{type_name}& a", f"{type_name}& b", f"const {type_name}& cr", f"{type_name}* ptr", "Wrapper& w", "bool flag"]
+    args = ["a", "b", "cr", "ptr", "w", "flag"]
+    if vector:
+        params.append(f"Vector<{type_name}>& vec")
+        args.append("vec")
+    if array_source:
+        params.append(f"{type_name}[2]& arr")
+        args.append("arr")
+    local = f"    {type_name} loc = {type_name}();\n" if "loc" in expression else ""
+    values = {"e": expression, "T": type_name, "params": ", ".join(params), "args": ", ".join(args), "locals": local}
+    function = destination.function.format(**values)
+    statement = destination.statement.format(**values)
+    # The statement under test is the part behind 'BEGIN', or all of it
+    setup, _, tested = statement.rpartition("BEGIN ")
+    body = ("" if function else local) + (f"    {setup}" if setup else "") + f'    printf("BEGIN\\n");\n    {tested}\n    printf("END\\n");\n'
+
+    array_setup = f"    {type_name}[2] arr;\n    arr[0] = make();\n    arr[1] = make();\n" if array_source else ""
+    vector_setup = f"    Vector<{type_name}> vec;\n    vec.pushBack(a);\n" if vector else ""
+    values_read = ["a", "w.h"] + (["vec.get(0)"] if vector else []) + (["arr[1]"] if array_source else [])
+    read_format = " ".join([kind.value_format] * len(values_read))
+    read_values = ", ".join(kind.value.format(value) for value in values_read)
+    text = f"""import "std/data/vector";
+
+{kind.definition}
+type Wrapper struct {{
+    {type_name} h
+}}
+
+type U dyn;
+type Box<U> struct {{
+    U value
+}}
+
+f<{type_name}> make() {{
+    return {type_name}();
+}}
+
+f<{type_name}&> getRef({type_name}& value) {{
+    return value;
+}}
+
+f<const {type_name}&> getConstRef(const {type_name}& value) {{
+    return value;
+}}
+
+p byValue({type_name} item) {{}}
+
+"""
+    if function:
+        text += function + "\n\n"
+    text += f"""p run({", ".join(params)}) {{
+{body}}}
+
+p test() {{
+    {type_name} a = make();
+    {type_name} b = make();
+    Wrapper w = Wrapper{{make()}};
+{vector_setup}    {type_name}* ptr = &a;
+{array_setup}    run({", ".join("true" if arg == "flag" else "a" if arg == "cr" else arg for arg in args)});
+    // Read all values once more, which fails, if the statement under test freed one of them
+    printf("{read_format}\\n", {read_values});
+}}
+
+f<int> main() {{
+    test();
+    printf("DONE\\n");
+}}
+"""
+    return text
+
+
+def check_output(case: Case, output: str) -> tuple[str, str]:
+    """The outcome and the detail of a program, that ran without a sanitizer report"""
+    lines = output.splitlines()
+    if not KINDS[case.kind].counted:
+        return "", ""
+    constructed = sum(1 for line in lines if line in ("C", "K", "M"))
+    destructed = sum(1 for line in lines if line == "D")
+    leaks_elements = uses_array(case) and not ARRAYS_DESTRUCT
+    if constructed < destructed or (constructed != destructed and not leaks_elements):
+        return "unbalanced", f"{constructed} constructions, {destructed} destructions"
+    expected = expected_operations(case)
+    if expected is None:
+        return "", ""
+    tested = lines[lines.index("BEGIN") + 1:lines.index("END")]
+    actual = tested.count("K"), tested.count("M")
+    if actual != expected:
+        return "operations", f"expected {expected[0]} copies and {expected[1]} moves, got {actual[0]} and {actual[1]}"
+    return "", ""
+
+
+def run_case(case: Case, compiler: Path, out_dir: Path) -> tuple[str, str]:
+    """The outcome of a case, an empty string if it passes, and its detail"""
+    # A directory of its own: two builds into the same directory overwrite the object files of each other
+    case_dir = out_dir / case.name
+    case_dir.mkdir(parents=True, exist_ok=True)
+    source_file = case_dir / "source.spice"
+    source_file.write_text(render(case))
+    executable = case_dir / f"program{EXE_SUFFIX}"
+    env = dict(os.environ, SPICE_STD_DIR=str(ROOT_DIR / "std"))
+    must_reject = not KINDS[case.kind].copyable and needs_copy(case)
+    run_env = dict(env, ASAN_OPTIONS="detect_leaks=0") if uses_array(case) and not ARRAYS_DESTRUCT else env
+    try:
+        build = subprocess.run([str(compiler), "build", "--sanitizer=address", "-o", str(executable), str(source_file)],
+                               capture_output=True, text=True, env=env, timeout=TIMEOUT, errors="replace")
+        if build.returncode != 0:
+            output = build.stdout + build.stderr
+            crashed = build.returncode < 0 or "Internal compiler" in output or "Assertion failed" in output
+            if must_reject and not crashed and NOT_COPYABLE in output:
+                return "", ""
+            return "crash" if crashed else "rejected", output
+        if must_reject:
+            return "accepted", "A value, that cannot be copied, was copied"
+        run = subprocess.run([str(executable)], capture_output=True, text=True, env=run_env, timeout=TIMEOUT, errors="replace")
+    except subprocess.TimeoutExpired:
+        return "hang", ""
+    report = re.search(r"ERROR: (?:Address|Leak)Sanitizer:? ([^\n]*)", run.stderr)
+    if report:
+        kind = "leak" if "detected memory leaks" in report[1] else "memory"
+        return kind, run.stderr
+    if run.returncode != 0:
+        return "exit", f"exit code {run.returncode}\n{run.stderr}"
+    return check_output(case, run.stdout)
+
+
+def evaluate(outcomes: dict[str, str], known: dict[str, str]) -> tuple[list[str], list[str]]:
+    """The names of the new failures and of the known ones, that do not fail like that anymore, for the outcomes by case name"""
+    new = [name for name, outcome in outcomes.items() if outcome and known.get(name) != outcome]
+    stale = [name for name, outcome in outcomes.items() if name in known and known[name] != outcome]
+    return new, stale
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--compiler", type=Path, required=True, help="Compiler under test")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="Cases, that run at the same time")
+    parser.add_argument("--filter", default="*", help="Only run the cases, whose name matches the pattern")
+    parser.add_argument("--out", type=Path, default=ROOT_DIR / "build" / "fuzz-ownership", help="Directory of the programs of the cases")
+    args = parser.parse_args()
+
+    compiler = args.compiler.resolve()
+    if not compiler.is_file():
+        parser.error(f"Compiler not found: {compiler}")
+    cases = [case for case in make_cases() if fnmatch.fnmatchcase(case.name, args.filter)]
+    if not cases:
+        parser.error(f"No case matches '{args.filter}'")
+
+    def run(case: Case) -> tuple[str, str]:
+        outcome, detail = run_case(case, compiler, args.out.resolve())
+        if not outcome:
+            shutil.rmtree(args.out.resolve() / case.name)
+        else:
+            (args.out.resolve() / case.name / "result.txt").write_text(f"{outcome}\n{detail}")
+        return outcome, detail
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        results = dict(zip((case.name for case in cases), pool.map(run, cases)))
+
+    outcomes = {name: outcome for name, (outcome, _) in results.items()}
+    known = known_failures()
+    new, stale = evaluate(outcomes, known)
+    for name in new:
+        print(f"FAIL {name}: {outcomes[name]} (see {args.out / name})")
+    for name in stale:
+        print(f"STALE {name}: does not fail with '{known[name]}' anymore, update known_failures()")
+    failing = sum(1 for outcome in outcomes.values() if outcome)
+    print(f"{len(cases)} cases, {failing} fail, {len(new)} of them are new, {len(stale)} known entries are stale")
+    return 1 if new or stale else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
