@@ -21,6 +21,7 @@ more of them. Every error below was confirmed with a standalone program, all in 
 | `x = arr[0];`                    | use after free      |
 | `w.h = arr[0];`                  | use after free      |
 | `result = arr[0];`               | use after free      |
+| `arr = [a];`, `H[1] arr = [a];`  | use after free      |
 
 `H x = w.h;` is correct where `dyn x = w.h;` is not. The released compiler 0.31.4 has the `dyn x = a;` and the
 `x = arr[0]` errors too (the others were not tried with it).
@@ -47,6 +48,7 @@ The decision "copy, move, take over or bit copy" is not made in one place:
 Each derives the answer from `isTemporary`, the reference wrapper of the type and, for subscripts, `isSubscriptItem`.
 None of the three says what has to be known: **who owns the value**. The errors follow from that:
 
+- An array literal stores its elements bit by bit, also the ones that are places.
 - A `dyn` target returns the type of the value early and never reaches the struct rules (except for `move(x)`).
 - A call that returns a reference is "temporary" without owning anything (#2283).
 - A subscript item is a place that an assignment takes over bit by bit (`takesBitwise`), although the array or pointer
@@ -161,18 +163,21 @@ release note announces the change.
   runs.
 
 One program per case, each with its own output directory (two builds into the same directory overwrite each other's
-object files). The test with 210 programs took under a minute, so the full matrix fits into the CI run of a pull request.
-Failing combinations that are not fixed yet are listed in the script, so the list can only shrink.
+object files). The full matrix runs in the CI of every pull request. Failing combinations that are not fixed yet are
+listed in the script, so the list can only shrink.
 
-The array limitation makes a shared setup with arrays leak in every case, so the harness only declares an array where an
-array element is the source, until arrays destruct their elements.
+As arrays do not destruct their elements yet, a case with an array runs without the leak check, until they do.
+
+Not part of the matrix yet: unions, interfaces, globals (a global cannot have a struct type), `foreach` items, operator
+operands, `sNew` and a struct with a destructor only. For the last one, the design does not say whether a bit copy is
+correct.
 
 ## Phases
 
 | Phase | Content                                                             | Result                              |
 |-------|---------------------------------------------------------------------|-------------------------------------|
 | 1     | Matrix test with the list of known failures                         | The full extent is known            |
-| 2     | Fix the `dyn` and subscript errors in the current code              | No known use after free             |
+| 2     | Fix the `dyn`, subscript and array literal errors in the current code | No known use after free             |
 | 3     | Categories and `decide`, one destination per pull request           | One decision, behavior pinned by 1  |
 | 4     | The error for non-copyable structs                                  | No wrong implicit copies            |
 | 5     | SIR verifier                                                        | New gaps fail at compile time       |
