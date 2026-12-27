@@ -142,7 +142,7 @@ define internal noundef ptr @_Z8identityP7Counter(ptr noundef align 8 %0) #2 {
 }
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #3 {
+define dso_local noundef i32 @main() #3 {
   %counter = alloca %struct.Counter, align 8
   %1 = alloca ptr, align 8
   %2 = alloca ptr, align 8
@@ -186,13 +186,13 @@ define noundef i32 @main() #3 {
   %29 = call noundef i32 %fct(ptr noundef nonnull align 8 dereferenceable(8) %28)
   %30 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %29)
   call void @_ZN7Counter4ctorEv(ptr noundef nonnull align 8 dereferenceable(24) %6)
+  %31 = load %struct.Counter, ptr %6, align 8
   call void @_ZN7Counter4ctorEv(ptr noundef nonnull align 8 dereferenceable(24) %7)
-  %31 = getelementptr inbounds [2 x %struct.Counter], ptr %8, i64 0
-  %32 = load %struct.Counter, ptr %6, align 8
-  store %struct.Counter %32, ptr %31, align 8
-  %33 = load %struct.Counter, ptr %7, align 8
-  %34 = getelementptr inbounds %struct.Counter, ptr %31, i64 1
-  store %struct.Counter %33, ptr %34, align 8
+  %32 = load %struct.Counter, ptr %7, align 8
+  %33 = getelementptr inbounds [2 x %struct.Counter], ptr %8, i64 0
+  store %struct.Counter %31, ptr %33, align 8
+  %34 = getelementptr inbounds %struct.Counter, ptr %33, i64 1
+  store %struct.Counter %32, ptr %34, align 8
   %35 = load [2 x %struct.Counter], ptr %8, align 8
   store [2 x %struct.Counter] %35, ptr %counters, align 8
   %36 = getelementptr inbounds [2 x %struct.Counter], ptr %counters, i64 0, i32 1

@@ -30,14 +30,14 @@ define internal void @_Z3fctRi(ptr dead_on_unwind noalias writable sret(%struct.
     #dbg_declare(ptr %ref, !50, !DIExpression(), !52)
   store ptr %1, ptr %ref, align 8, !dbg !52
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %3, ptr noundef @anon.string.0), !dbg !53
+  %4 = load %struct.String, ptr %3, align 8, !dbg !53
+  %5 = load ptr, ptr %ref, align 8, !dbg !54
+  %6 = load i32, ptr %5, align 4, !dbg !54
   store i64 6, ptr %ts, align 8, !dbg !54
-  %4 = load %struct.String, ptr %3, align 8, !dbg !54
-  %5 = getelementptr inbounds nuw %struct.TestStruct, ptr %ts, i32 0, i32 1, !dbg !54
-  store %struct.String %4, ptr %5, align 8, !dbg !54
-  %6 = load ptr, ptr %ref, align 8, !dbg !54
-  %7 = load i32, ptr %6, align 4, !dbg !54
+  %7 = getelementptr inbounds nuw %struct.TestStruct, ptr %ts, i32 0, i32 1, !dbg !54
+  store %struct.String %4, ptr %7, align 8, !dbg !54
   %8 = getelementptr inbounds nuw %struct.TestStruct, ptr %ts, i32 0, i32 2, !dbg !54
-  store i32 %7, ptr %8, align 4, !dbg !54
+  store i32 %6, ptr %8, align 4, !dbg !54
     #dbg_declare(ptr %ts, !51, !DIExpression(), !54)
   %9 = load %struct.TestStruct, ptr %ts, align 8, !dbg !55
   store %struct.TestStruct %9, ptr %0, align 8, !dbg !56
@@ -47,7 +47,7 @@ define internal void @_Z3fctRi(ptr dead_on_unwind noalias writable sret(%struct.
 declare void @_ZN6String4ctorEPKc(ptr, ptr)
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define noundef i32 @main() #2 !dbg !57 {
+define dso_local noundef i32 @main() #2 !dbg !57 {
   %test = alloca i32, align 4
   %res = alloca %struct.TestStruct, align 8
     #dbg_declare(ptr %test, !61, !DIExpression(), !64)

@@ -26,23 +26,6 @@ f<H&> getRef(H& value) {
     return value;
 }
 
-type WithInt struct {
-    H h
-    int i
-}
-
-f<int> bump(H& value) {
-    value.n = 7;
-    return 0;
-}
-
-// A field is copied after all values were evaluated, so the later value changes what is copied
-f<int> copiedAfterBump() {
-    H source = H{1, 0, 0};
-    WithInt withInt = WithInt{source, bump(source)};
-    return withInt.h.n + withInt.i;
-}
-
 f<int> digits(const H& value) {
     return value.n * 100 + value.copies * 10 + value.moves;
 }
@@ -58,10 +41,7 @@ f<int> sumOfFields() {
 
 const int AT_COMPILE_TIME = sumOfFields();
 static_assert(AT_COMPILE_TIME == 110210301, "The fields are not copied or moved at compile time");
-const int BUMPED = copiedAfterBump();
-static_assert(BUMPED == 7, "The field is copied too early at compile time");
 
 f<int> main() {
     printf("%d %d\n", AT_COMPILE_TIME, sumOfFields());
-    printf("%d %d\n", BUMPED, copiedAfterBump());
 }

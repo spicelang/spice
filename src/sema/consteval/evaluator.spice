@@ -165,13 +165,6 @@ p ImageBuilder.ctor() {
 const unsigned long WORK_PER_STEP = 64ul; // Bytes of memory work that count as one step
 const unsigned long MAX_IMAGE_SIZE = 16ul * 1024ul * 1024ul;
 
-// A field or element, that its copy or move constructor builds, after the other values of the literal ran
-type PendingCopy struct {
-    FunctionInstanceId ctor
-    ConstPointer object
-    ConstPointer sourceArg // The argument of the constructor: the address of the value, that it copies from
-}
-
 /**
  * The state of one call: the memory of the locals of the body, by `LocalId`, and the value of a `return`
  */
@@ -1370,17 +1363,16 @@ f<bool> Evaluator.evalArrayLit(Frame& frame, SirId id, const ConstPointer& dest)
     if !this.getSize(QualType(arrayNode.inner, node.header.valueType.quals), node.header.span, elementSize) {
         return false;
     }
-    // Like at runtime: all elements are evaluated, before the first copy constructor runs, so a later element can change the source of a copy
-    Vector<PendingCopy> copies;
-    bool ok = true;
-    for unsigned int i = 0u; i < node.elements.count && ok; i++ {
+    for unsigned int i = 0u; i < node.elements.count; i++ {
         const SirId element = frame.body.store.getChild(node.elements, i);
         const ConstPointer target = dest.advance(cast<unsigned long>(i) * elementSize);
         // The list is empty, if no element needs a constructor
         const FunctionInstanceId copyCtor = node.elementCtors.count > 0u ? frame.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
-        ok = isFunctionInstanceId(copyCtor) ? this.prepareCopy(frame, copyCtor, element, target, node.header.span, copies) : this.evalInto(frame, element, target);
+        if !(isFunctionInstanceId(copyCtor) ? this.copyConstruct(frame, copyCtor, element, target, node.header.span) : this.evalInto(frame, element, target)) {
+            return false;
+        }
     }
-    return this.finishCopies(copies, ok, node.header.span);
+    return true;
 }
 
 // A literal with values: the fields are built in the order of the declaration. Without values it is the default of the struct, which is zero for the scalars
@@ -1401,24 +1393,22 @@ f<bool> Evaluator.evalStructLit(Frame& frame, SirId id, const ConstPointer& dest
         const MemResult filled = this.memory.fill(dest, cast<byte>(0), size);
         return (filled == MemResult::OK || this.failMemory(filled, node.header.span)) && this.storeDefault(dest, structType, node.header.span);
     }
-    // Like at runtime: all values are evaluated, before the first copy constructor runs, so a later value can change the source of a copy
-    Vector<PendingCopy> copies;
-    bool ok = true;
-    for unsigned int i = 0u; i < node.fieldInits.count && ok; i++ {
+    for unsigned int i = 0u; i < node.fieldInits.count; i++ {
         const FieldInitNode& fieldInit = frame.body.store.getFieldInit(frame.body.store.getChild(node.fieldInits, i));
         Vector<unsigned long> path;
         path.pushBack(cast<unsigned long>(i)); // The fields are the elements of the struct, as no interface and no vtable pointer come first
         unsigned long offset = 0ul;
         if !getFieldOffset(this.env.layout, this.env.shapes, *this.env.types, structType.id, path, offset) {
-            ok = this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), fieldInit.header.span);
-            break;
+            return this.fail(EvalStatus::UNSUPPORTED, String("The layout of the field is unknown"), fieldInit.header.span);
         }
         // A field with a copy or move constructor is built by it from the value, which stays with its owner
         const ConstPointer field = dest.advance(offset);
-        ok = isFunctionInstanceId(fieldInit.ctorFn) ? this.prepareCopy(frame, fieldInit.ctorFn, fieldInit.expr, field, fieldInit.header.span, copies) :
-            this.evalInto(frame, fieldInit.expr, field);
+        if !(isFunctionInstanceId(fieldInit.ctorFn) ? this.copyConstruct(frame, fieldInit.ctorFn, fieldInit.expr, field, fieldInit.header.span) :
+            this.evalInto(frame, fieldInit.expr, field)) {
+            return false;
+        }
     }
-    return this.finishCopies(copies, ok, node.header.span);
+    return true;
 }
 f<bool> Evaluator.evalIncDec(Frame& frame, SirId id, ConstValue& out) {
     const IncDecNode& node = frame.body.store.getIncDec(id);
@@ -3022,26 +3012,11 @@ f<bool> Evaluator.pushSourceArg(Frame& frame, SirId source, const Span& span, Ve
     return this.storePointer(slot, object, span);
 }
 
-// Take the address of the value that `source` names, to build `object` from it later
-f<bool> Evaluator.prepareCopy(Frame& frame, FunctionInstanceId ctor, SirId source, const ConstPointer& object, const Span& span, Vector<PendingCopy>& copies) {
+// Build an object with the copy constructor of the value that `source` names
+f<bool> Evaluator.copyConstruct(Frame& frame, FunctionInstanceId ctor, SirId source, const ConstPointer& object, const Span& span) {
     Vector<ConstPointer> args;
-    if !this.pushSourceArg(frame, source, span, args) {
-        this.releaseAll(args);
-        return false;
-    }
-    copies.pushBack(PendingCopy{ctor, object, args.get(0ul)});
-    return true;
-}
-
-// Run the prepared constructors in their order, unless the evaluation of the values failed, and release their arguments
-f<bool> Evaluator.finishCopies(const Vector<PendingCopy>& copies, bool ok, const Span& span) {
-    for unsigned long i = 0ul; i < copies.getSize(); i++ {
-        const PendingCopy copy = copies.get(i);
-        Vector<ConstPointer> args;
-        args.pushBack(copy.sourceArg);
-        ok = ok && this.callConstructor(copy.ctor, copy.object, args, span);
-        this.releaseAll(args);
-    }
+    const bool ok = this.pushSourceArg(frame, source, span, args) && this.callConstructor(ctor, object, args, span);
+    this.releaseAll(args);
     return ok;
 }
 

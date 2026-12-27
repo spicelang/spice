@@ -139,12 +139,12 @@ define dso_local noundef i32 @main() #2 {
   %4 = getelementptr inbounds [4 x i64], ptr %numberList2, i64 0, i32 0
   %5 = call noundef i32 @_Z10sumNumbersIlEiPll(ptr noundef %4, i64 noundef 4)
   store i32 %5, ptr %result2, align 4
-  %6 = getelementptr inbounds [2 x i32], ptr %1, i64 0
-  %7 = load i32, ptr %result1, align 4
-  store i32 %7, ptr %6, align 4
-  %8 = load i32, ptr %result2, align 4
-  %9 = getelementptr inbounds i32, ptr %6, i64 1
-  store i32 %8, ptr %9, align 4
+  %6 = load i32, ptr %result1, align 4
+  %7 = load i32, ptr %result2, align 4
+  %8 = getelementptr inbounds [2 x i32], ptr %1, i64 0
+  store i32 %6, ptr %8, align 4
+  %9 = getelementptr inbounds i32, ptr %8, i64 1
+  store i32 %7, ptr %9, align 4
   %10 = load [2 x i32], ptr %1, align 4
   store [2 x i32] %10, ptr %resultList, align 4
   %11 = getelementptr inbounds [2 x i32], ptr %resultList, i64 0, i32 0
