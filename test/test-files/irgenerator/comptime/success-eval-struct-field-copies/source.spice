@@ -1,0 +1,67 @@
+type H struct {
+    int n
+    int copies
+    int moves
+}
+
+p H.ctor(const H& other) {
+    this.n = other.n;
+    this.copies = other.copies + 1;
+    this.moves = other.moves;
+}
+
+p H.ctor(H&& other) {
+    this.n = other.n;
+    this.copies = other.copies;
+    this.moves = other.moves + 1;
+}
+
+type Fields struct {
+    H fromVariable
+    H fromRefCall
+    H fromMove
+}
+
+f<H&> getRef(H& value) {
+    return value;
+}
+
+type WithInt struct {
+    H h
+    int i
+}
+
+f<int> bump(H& value) {
+    value.n = 7;
+    return 0;
+}
+
+// A field is copied after all values were evaluated, so the later value changes what is copied
+f<int> copiedAfterBump() {
+    H source = H{1, 0, 0};
+    WithInt withInt = WithInt{source, bump(source)};
+    return withInt.h.n + withInt.i;
+}
+
+f<int> digits(const H& value) {
+    return value.n * 100 + value.copies * 10 + value.moves;
+}
+
+f<int> sumOfFields() {
+    H one = H{1, 0, 0};
+    H two = H{2, 0, 0};
+    H three = H{3, 0, 0};
+    // The first two fields are copies, the last one is moved
+    Fields fields = Fields{one, getRef(two), move(three)};
+    return digits(fields.fromVariable) * 1000000 + digits(fields.fromRefCall) * 1000 + digits(fields.fromMove);
+}
+
+const int AT_COMPILE_TIME = sumOfFields();
+static_assert(AT_COMPILE_TIME == 110210301, "The fields are not copied or moved at compile time");
+const int BUMPED = copiedAfterBump();
+static_assert(BUMPED == 7, "The field is copied too early at compile time");
+
+f<int> main() {
+    printf("%d %d\n", AT_COMPILE_TIME, sumOfFields());
+    printf("%d %d\n", BUMPED, copiedAfterBump());
+}
