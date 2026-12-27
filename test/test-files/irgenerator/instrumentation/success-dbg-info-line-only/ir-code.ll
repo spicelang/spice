@@ -44,7 +44,7 @@ define internal void @_Z3fctRi(ptr dead_on_unwind noalias writable sret(%struct.
 declare void @_ZN6String4ctorEPKc(ptr, ptr)
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define dso_local noundef i32 @main() #2 !dbg !19 {
+define noundef i32 @main() #2 !dbg !19 {
   %test = alloca i32, align 4
   %res = alloca %struct.TestStruct, align 8
   store i32 987654, ptr %test, align 4, !dbg !20

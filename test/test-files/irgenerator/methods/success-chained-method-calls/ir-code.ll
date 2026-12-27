@@ -142,7 +142,7 @@ define internal noundef ptr @_Z8identityP7Counter(ptr noundef align 8 %0) #2 {
 }
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define dso_local noundef i32 @main() #3 {
+define noundef i32 @main() #3 {
   %counter = alloca %struct.Counter, align 8
   %1 = alloca ptr, align 8
   %2 = alloca ptr, align 8
