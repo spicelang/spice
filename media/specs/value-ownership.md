@@ -1,0 +1,189 @@
+# Design note: value ownership
+
+**Status:** designed, not implemented.
+
+## Problem
+
+A struct that owns memory has to be copied, moved or taken over whenever its value reaches a new owner. If the compiler
+copies it bit by bit instead, two owners free the same memory. If it copies or takes over when it should not, the program
+leaks or changes a value that it should not. These bugs keep coming back one at a time (#1409, #1548, #1715, #2283 and
+others).
+
+A test of 210 programs (15 kinds of value, 14 destinations, built with AddressSanitizer) on `main` at b54adca4a found
+more of them. Every error below was confirmed with a standalone program, all in code without `unsafe`:
+
+| Program                          | Result              |
+|----------------------------------|---------------------|
+| `dyn x = a;` (plain local)       | use after free      |
+| `dyn x = w.h;`                   | use after free      |
+| `dyn x = *ptr;`                  | use after free      |
+| `dyn x = arr[0];`                | use after free      |
+| `x = arr[0];`                    | use after free      |
+| `w.h = arr[0];`                  | use after free      |
+| `result = arr[0];`               | use after free      |
+
+`H x = w.h;` is correct where `dyn x = w.h;` is not. The released compiler 0.31.4 has the `dyn x = a;` and the
+`x = arr[0]` errors too (the others were not tried with it).
+
+The same test showed two limitations, which are not memory safety errors:
+
+- An array never runs the destructors of its elements, so `H[1] arr = [H{...}];` leaks. `array-construction.spice`
+  states this.
+- An array literal rejects a value of a reference type next to a value: `[a, mk()]` with `H& a` is an error.
+
+## Cause
+
+The decision "copy, move, take over or bit copy" is not made in one place:
+
+| Destination                             | Decided in                                                           |
+|-----------------------------------------|----------------------------------------------------------------------|
+| Declaration, assignment, return         | `StructAssign.perform`, reached over `AssignRules.getAssignResultType` |
+| Field of a struct literal               | `AssignRules.getFieldAssignResultType`, `decideFieldOfReference`     |
+| By-value argument                       | `call-args.spice`, `call-checker.spice`                              |
+| Operand of an overloaded operator       | `op-overload.spice`                                                  |
+| Ternary                                 | `binary-checker.spice`                                               |
+| Item of a `foreach`                     | `iterator-checker.spice`                                             |
+
+Each derives the answer from `isTemporary`, the reference wrapper of the type and, for subscripts, `isSubscriptItem`.
+None of the three says what has to be known: **who owns the value**. The errors follow from that:
+
+- A `dyn` target returns the type of the value early and never reaches the struct rules (except for `move(x)`).
+- A call that returns a reference is "temporary" without owning anything (#2283).
+- A subscript item is a place that an assignment takes over bit by bit (`takesBitwise`), although the array or pointer
+  still owns it.
+
+Nothing checks the result: a bit copy of a struct with a destructor is valid SIR.
+
+## Goals
+
+- One function decides for every destination.
+- A new expression kind or destination cannot silently end up with a bit copy.
+- A matrix of all combinations runs in CI.
+
+Not a goal: a borrow checker, or a change of what safe references and pointers allow.
+
+## Design
+
+### 1. Ownership of a value
+
+Every checked expression of a struct type gets one of three categories, set where the expression is created:
+
+| Category  | Meaning                               | Examples                                                                       |
+|-----------|---------------------------------------|--------------------------------------------------------------------------------|
+| `OWNED`   | Nobody else will destruct it          | struct literal, ctor call, function returning a value                          |
+| `PLACE`   | Something else owns it and keeps it   | variable, field, dereference, subscript, reference, call returning a reference |
+| `EXPIRING`| Owned elsewhere, the source agrees to be moved from | `move(x)`                                                        |
+
+This replaces `isTemporary`, `isSubscriptItem` and the tests for a reference in the ownership decisions. `isTemporary`
+stays where it means "may bind to `T&&`" in overload resolution.
+
+The category has no default: the constructor of `TypedExpr` takes it, so a new expression kind has to choose.
+
+### 2. One decision
+
+```spice
+type OwnershipAction enum {
+    TAKE_OVER, // OWNED: the destination is the new owner, the temporary is no longer tracked
+    MOVE,      // EXPIRING: move ctor, else copy ctor
+    COPY,      // PLACE: copy ctor
+    TRIVIAL,   // The type needs no ctor: a bit copy is correct
+    ELIDE      // A local that a return passes on
+}
+
+f<OwnershipAction> OwnershipRules.decide(const TypedExpr& value, const QualType& targetType, DestinationKind destination);
+```
+
+| Category   | New owner (declaration, field, element, argument, result) | Overwrite (assignment)                  |
+|------------|-----------------------------------------------------------|-----------------------------------------|
+| `OWNED`    | take over                                                 | destruct the old value, take over       |
+| `EXPIRING` | move                                                      | destruct the old value, move            |
+| `PLACE`    | copy                                                      | destruct the old value, copy            |
+| trivial    | bit copy                                                  | bit copy                                |
+
+A `PLACE` that needs a copy but cannot be copied correctly is an error at the place of the copy (see
+[Non-copyable structs](#non-copyable-structs)). It is never turned into a bit copy.
+
+The exceptions are explicit and few: a destination of a reference type binds, a local in a return is elided, an
+overloaded `operator=` replaces the overwrite, and `unsafe` code keeps the bit copy of a subscript item. The order in the
+overwrite column matters for `x = x`, which must not destruct the value before it is copied.
+
+An array element and the pointee of a subscript are places like any other: in safe code `x = arr[0]` copies, and taking
+the item over takes `move(arr[0])`. Inside `unsafe` blocks the assignment stays a bit copy, which the containers of std
+rely on.
+
+`dyn` only infers the type. It then goes through `decide` like a declaration with that type. A value of a `T&` infers the
+reference type, so `dyn x = ref` binds `x` to the referent and copies nothing.
+
+### 3. Non-copyable structs
+
+A struct cannot be copied, if it declares no copy constructor and
+
+- it holds an owning `heap` pointer, directly or through a field, or
+- a field needs a copy constructor, but has none that can be called.
+
+Today the implicit copy constructor handles a `heap` field by allocating the size of one pointee and copying its bytes.
+That is wrong for a buffer, which has more than one element, and for a pointee that needs its own copy constructor. It is
+no longer generated for these structs. `heap-specifier.md` already states that the copy constructor is mandatory for a
+struct with a `heap` field.
+
+The error is reported where a copy is needed, not at the declaration of the struct: a struct that is only constructed,
+moved and destructed needs no copy constructor. The message names the struct and the field, and suggests to declare a copy
+constructor or to use `move`.
+
+This breaks programs that copy such a struct today, including ones where the copy of the single pointee was correct. In
+std, the `Node` types of `binary-tree.spice`, `linked-list.spice` and `doubly-linked-list.spice` have `heap` fields and no
+copy constructor; their containers have to be checked for copies.
+
+### 4. A check on the SIR
+
+A verifier pass runs behind the body checker in debug and test builds. For every node that stores a struct value into an
+owning slot, it requires a recorded action. `TRIVIAL` on a type that is not trivially copyable is an internal compiler
+error. This catches a destination that nobody taught about ownership, even if no test runs the program.
+
+### 5. Array elements
+
+An array destructs its elements when its lifetime ends, in the reverse order of their construction, and an assignment to
+an element destructs the old value like any other overwrite. This removes the leak of today.
+
+It changes programs that free the members of the elements of an array themselves, which would free them a second time. A
+release note announces the change.
+
+### 6. The matrix test
+
+`tools/fuzz_ownership.py`, in the style of the other fuzzers:
+
+- **Sources:** every category and expression kind, including generic structs, unions, interfaces, lambda captures and
+  globals.
+- **Destinations:** every row of the table above, plus `foreach` items, lambda arguments, operator operands, `sNew`.
+- **Types:** trivial, with destructor only, with copy ctor, with move ctor, non-copyable heap field, nested.
+- **Oracle:** AddressSanitizer for double frees and use after free, and a type that counts its constructions,
+  destructions and copies. The counts catch what no sanitizer sees: a copy instead of a move, or a destructor that never
+  runs.
+
+One program per case, each with its own output directory (two builds into the same directory overwrite each other's
+object files). The test with 210 programs took under a minute, so the full matrix fits into the CI run of a pull request.
+Failing combinations that are not fixed yet are listed in the script, so the list can only shrink.
+
+The array limitation makes a shared setup with arrays leak in every case, so the harness only declares an array where an
+array element is the source, until arrays destruct their elements.
+
+## Phases
+
+| Phase | Content                                                             | Result                              |
+|-------|---------------------------------------------------------------------|-------------------------------------|
+| 1     | Matrix test with the list of known failures                         | The full extent is known            |
+| 2     | Fix the `dyn` and subscript errors in the current code              | No known use after free             |
+| 3     | Categories and `decide`, one destination per pull request           | One decision, behavior pinned by 1  |
+| 4     | The error for non-copyable structs                                  | No wrong implicit copies            |
+| 5     | SIR verifier                                                        | New gaps fail at compile time       |
+| 6     | Destructors for array elements, with a release note                 | The array leak is gone              |
+
+Phase 2 comes before the refactoring, because the errors are in released code. Phase 3 is a set of `[NFC]` changes where
+the matrix does not change, and fixes where it does.
+
+`src/` is built by the stage0 compiler, which keeps these bugs until the next bump. It must not use the affected forms.
+
+## Testing
+
+Every fix adds a reference test with `--sanitizer=address` under `test/test-files/irgenerator`. The matrix finds bugs, the
+reference tests pin them.
