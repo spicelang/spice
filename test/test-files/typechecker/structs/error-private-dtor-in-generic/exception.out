@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./container.spice:4:5:
+Insufficient symbol visibility: Procedure 'p H.dtor()' has insufficient visibility
+
+4  item.dtor();
+   ^^^^^^^^^^^

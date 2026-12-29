@@ -1,0 +1,9 @@
+type T dyn;
+
+public p construct<T>(T* memory, const T& item) {
+    __placement_new<T>(memory, item);
+}
+
+public p copy<T>(const T& item) {
+    T other = item;
+}

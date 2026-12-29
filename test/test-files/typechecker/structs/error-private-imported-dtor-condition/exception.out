@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:4:8:
+Insufficient symbol visibility: Procedure 'p S.dtor()' is called implicitly here, but has insufficient visibility
+
+4  if dep::S(1).get() == 1 {
+      ^^^^^^^^^

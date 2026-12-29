@@ -286,6 +286,9 @@ be called from the source file that defines it. This also applies to the calls, 
 a value of an imported struct requires a public copy constructor, and a local variable or field of an imported struct
 requires a public destructor, if the struct defines one. Otherwise, the compiler reports an insufficient visibility error.
 
+The same applies to generic code of another source file: a struct, that is stored in a container like `Vector<T>`, requires a
+public copy constructor and a public destructor, if it defines them, because the container calls them.
+
 ```spice
 // dep.spice
 public type S struct {

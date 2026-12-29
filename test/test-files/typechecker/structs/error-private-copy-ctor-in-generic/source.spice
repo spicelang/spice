@@ -1,0 +1,19 @@
+import "container";
+
+type H struct {
+    int n
+}
+
+p H.ctor() {}
+
+p H.ctor(const H& other) {}
+
+public p H.dtor() {}
+
+// The generic functions belong to a source file, that does not import this one
+f<int> main() {
+    H a;
+    H b;
+    construct(&b, a);
+    copy(a);
+}

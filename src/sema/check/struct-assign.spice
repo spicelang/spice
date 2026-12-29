@@ -47,20 +47,18 @@ public type StructAssign struct {
     TypePrinter* printer
     Interner* interner
     ModuleId module
-    ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
     IRelationsEnv* env
     public MemberQueries queries
     public OpOverloads* overloads // The lookup of the functions that overload `=`, set by the owner after both are built
     public bool testBuild // The build runs the tests: the test files may call the test-only copy and move constructors implicitly
 }
 
-public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph, IRelationsEnv* env) {
+public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, IRelationsEnv* env) {
     this.ctx = ctx;
     this.sema = sema;
     this.printer = printer;
     this.interner = interner;
     this.module = module;
-    this.graph = graph;
     this.env = env;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
     this.overloads = nil<OpOverloads*>;
@@ -77,8 +75,9 @@ public f<bool> StructAssign.findInstance(const QualType& structType, StructInsta
 }
 
 /**
- * A procedure that the compiler calls implicitly has to be public if it belongs to a module that the current one imports. The error is a hard one, and the
- * check goes on with the procedure
+ * A procedure that the compiler calls implicitly has to be public if it belongs to another module. The module does not have to be imported: the generic code of
+ * a container calls the constructors and the destructor of its items, whose module it does not know (issue #2287). The error is a hard one, and the check goes on
+ * with the procedure
  *
  * @param callee The procedure, or none
  * @param node The node of the error
@@ -89,7 +88,7 @@ public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
     }
     const FunctionInstance& function = this.sema.instances.functions.get(callee);
     const DeclHeader header = this.sema.decls.get(function.decl);
-    if header.isPublic || header.module == this.module || this.graph == nil<ModuleGraph*> || !this.graph.imports(this.module, header.module) {
+    if header.isPublic || header.module == this.module {
         return;
     }
     const String signature = getFunctionInstanceSignature(*this.printer, this.sema.types, *this.interner, header.name, function);
@@ -155,20 +154,12 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
 
 /**
  * @param structType The struct to destruct
- * @return The destructor without the check of its visibility, none if the struct has none
- */
-public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType, NodeId node = noNodeId()) {
-    const Vector<RequestedArg> noArgs;
-    return this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs, node);
-}
-
-/**
- * @param structType The struct to destruct
  * @param node The node of the error of the visibility
  * @return The destructor, none if the struct has none
  */
 public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structType, NodeId node) {
-    const FunctionInstanceId dtor = this.lookupDtor(structType, node);
+    const Vector<RequestedArg> noArgs;
+    const FunctionInstanceId dtor = this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs, node);
     this.ensureVisible(dtor, node);
     return dtor;
 }

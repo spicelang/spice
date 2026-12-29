@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:4:22:
+Insufficient symbol visibility: Procedure 'p S.ctor()' has insufficient visibility
+
+4  heap dep::S* s = __new<dep::S>();
+                    ^^^^^^^^^^^^^^^

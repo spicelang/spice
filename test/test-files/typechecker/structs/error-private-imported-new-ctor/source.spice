@@ -1,0 +1,6 @@
+import "dep";
+
+f<int> main() {
+    heap dep::S* s = __new<dep::S>();
+    printf("%d\n", s.x);
+}

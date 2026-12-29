@@ -1,0 +1,15 @@
+public type S struct {
+    public int x
+}
+
+public p S.ctor(int x) {
+    this.x = x;
+}
+
+public f<int> S.get() {
+    return this.x;
+}
+
+p S.dtor() {
+    printf("dtor\n");
+}

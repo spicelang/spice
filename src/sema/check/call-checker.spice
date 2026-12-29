@@ -676,11 +676,12 @@ f<TypedExpr> CallChecker.reportNotFound(NodeId call, Symbol name, const QualType
 }
 
 /**
- * A method of a struct of another module has to be public.
+ * A method of a struct of another module has to be public. The module does not have to be imported: generic code calls the methods of its type arguments, whose
+ * module it does not know (issue #2287)
  */
 f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const OverloadMatch& match) {
     const ModuleId structModule = this.sema.decls.get(structDecl).module;
-    if this.graph == nil<ModuleGraph*> || !this.graph.imports(this.module, structModule) || this.sema.decls.get(match.decl).isPublic {
+    if structModule == this.module || this.sema.decls.get(match.decl).isPublic {
         return true;
     }
     const String kind = this.isFunction(match.decl) ? String("Function") : String("Procedure");
@@ -933,8 +934,8 @@ f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
 }
 
 /**
- * The constructor of a struct that `__new` or `__placement_new` constructs: the match among its constructors, like the call of a method, but without a check of
- * its visibility. Without a match, a struct that needs no constructor takes the single value of its own type, or none.
+ * The constructor of a struct that `__new` or `__placement_new` constructs: the match among its constructors, like the call of a method, so it has to
+ * be visible. Without a match, a struct that needs no constructor takes the single value of its own type, or none.
  *
  * @param first The index of the first argument that goes to the constructor
  * @param ctor Receives the constructor, none for a struct that needs none
@@ -991,6 +992,9 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
         this.ctx.incomplete = true;
         return false;
     }
+    if !this.isMethodVisible(call.node, request.owner, match) {
+        return false;
+    }
     ctor = match.instance;
     return this.buildNewArgs(call, match, first, argIds);
 }
@@ -1039,7 +1043,7 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
 
 /**
  * The constructor without arguments of a struct variable that is declared without a value. It is looked up like a call `s.ctor()`, without the strict match of
- * the qualifiers and without a check of its visibility. A struct that is not trivially constructible needs one
+ * the qualifiers. It is called implicitly, so it has to be visible. A struct that is not trivially constructible needs one
  *
  * @param node The declaration, the node of the error
  * @param structType The declared struct
@@ -1083,6 +1087,7 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     }
     this.markUsed(node, answer);
     ctor = answer.matches.get(0ul).instance;
+    this.structs.ensureVisible(ctor, node);
     return true;
 }
 
