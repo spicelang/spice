@@ -193,7 +193,7 @@ fn p take_16(%c: C_16) {
 }
 
 fn p test_16() {
-  take_16(C_16)(copy StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_16} : C_16 via C_16.ctor(const C_16&))
+  take_16(C_16)(StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_16} : C_16)
 }
 
 fn p test_17() {
