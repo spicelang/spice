@@ -176,6 +176,7 @@ public type ForeachParts struct {
     public FunctionInstanceId getIdx
     public FunctionInstanceId next
     public FunctionInstanceId itemCtor // The copy constructor of the item, none for an assignment
+    public FunctionInstanceId itemInitDtor // The destructor of the value of `itemInit`, which the item of the iterator replaces. None if it needs none
     public LocalId itemBinding
     public SirId iterableSir // The SIR of the iterable if it is an array: the items of a reference item refer to it. None otherwise
     public bool iterableCall // The init of the iterator is the call that the checker made from an iterable
@@ -190,6 +191,7 @@ public p ForeachParts.ctor() {
     this.getIdx = noFunctionInstanceId();
     this.next = noFunctionInstanceId();
     this.itemCtor = noFunctionInstanceId();
+    this.itemInitDtor = noFunctionInstanceId();
     this.itemBinding = noLocalId();
     this.iterableSir = noSirId();
     this.iterableCall = false;

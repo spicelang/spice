@@ -3331,6 +3331,11 @@ f<bool> Evaluator.bindForeachItem(Frame& frame, const ForeachNode& node, const C
         if !this.execDecl(frame, node.itemInit) {
             return false;
         }
+        // The item of the iterator replaces the value of the initializer
+        if isFunctionInstanceId(node.itemInitDtor) &&
+            !this.callConstructor(node.itemInitDtor, frame.locals.get(node.itemBinding.index), noArgs, span) {
+            return false;
+        }
     } else if !this.declareLocal(frame, node.itemBinding, span) {
         return false;
     }

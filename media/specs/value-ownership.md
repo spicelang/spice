@@ -188,8 +188,8 @@ listed in the script, so the list can only shrink.
 
 As arrays do not destruct their elements yet, a case with an array runs without the leak check, until they do.
 
-Not part of the matrix yet: unions, interfaces, globals (a global cannot have a struct type), `foreach` items, operator
-operands, `sNew` and a struct with a destructor only. For the last one, the design does not say whether a bit copy is
+Not part of the matrix yet: unions, interfaces, globals (a global cannot have a struct type), `foreach` items without an
+initializer, `sNew` and a struct with a destructor only. For the last one, the design does not say whether a bit copy is
 correct.
 
 ## Phases
@@ -204,11 +204,13 @@ correct.
 | 6     | Destructors for array elements, with a release note                 | The array leak is gone              |
 
 Phase 3 is done for declarations, assignments, returns, the elements of array literals, the sides of a ternary, by-value
-arguments, also the ones of `__new` and `__placement_new`, and the operands of overloaded operators. An external function does
-not destruct its parameters, so it always gets a copy, that the caller destructs. The items of `foreach` and the fields that a
-reference initializes are left. So is the type of a ternary with a reference and a temporary, that needs no destructor: it is
-a reference, that may refer to the temporary. The action `TRIVIAL` comes with phase 5: until then, a struct without a
-matching constructor is copied bit by bit.
+arguments, also the ones of `__new` and `__placement_new`, the operands of overloaded operators and the items of `foreach`. An
+external function does not destruct its parameters, so it always gets a copy, that the caller destructs. The item of a `foreach`
+is a reference to a value of the iterator or a copy of it, and the loop destructs the value of an initializer before. An iterator
+that is not made by the loop belongs to somebody else, so the loop does not destruct it. The fields that a reference initializes
+are left. So is the type of a ternary with a reference and a temporary, that needs no destructor: it is a reference, that may
+refer to the temporary. The action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor is copied
+bit by bit.
 
 Phase 2 comes before the refactoring, because the errors are in released code. Phase 3 is a set of `[NFC]` changes where
 the matrix does not change, and fixes where it does.

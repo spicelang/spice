@@ -104,6 +104,8 @@ DESTINATIONS = {
     "operatorLeft": Destination("Taker y = Taker{{1}};\n    BEGIN int x = {e} + y;"),
     "operatorRight": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y + {e};"),
     "subscript": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y[{e}];"),
+    # The loop replaces the value of the initializer with a copy of the item
+    "foreachInit": Destination("Vector<{T}> items;\n    items.pushBack(make());\n    BEGIN foreach {T} x = {e} : items {{}}", counts=False, copies_always=True),
     "returnValue": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    return {e};\n}}", elides_local=True),
     "resultVar": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    result = {e};\n}}"),
     "pushBack": Destination("Vector<{T}> x;\n    BEGIN x.pushBack({e});", counts=False, copies_always=True),
@@ -160,7 +162,7 @@ class Case:
 
 def is_applicable(case: Case) -> bool:
     # A vector copies what it stores, so the setup of these cases would already need a copy
-    return KINDS[case.kind].copyable or (not case.source.startswith("vector") and case.destination != "pushBack")
+    return KINDS[case.kind].copyable or (not case.source.startswith("vector") and case.destination not in ("pushBack", "foreachInit"))
 
 
 def make_cases() -> list[Case]:

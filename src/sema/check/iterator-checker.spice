@@ -18,6 +18,7 @@ import "@/sema/collect/sema-context";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
+import "@/sema/model/triviality";
 import "@/sema/names/name-registry";
 import "@/sema/overload/function-matcher";
 import "@/sema/overload/overload-types";
@@ -216,12 +217,14 @@ public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
     }
     DeclNode decl;
     if !isIterable {
-        // The iterator is the expression itself. Whether it is one is asked in the head scope
-        decl.local = this.ctx.declareLocal(noSymbol(), toLValueRef(store, iterableOrIterator), node.iteratorAssign, false);
+        // The iterator is the expression itself, which somebody else owns: the loop must not destruct it. Whether it is one is asked in the head scope
+        DerivationError error;
+        const QualType boundType = toRef(store, iterableOrIterator, false, error);
+        decl.local = this.ctx.declareLocal(noSymbol(), boundType, node.iteratorAssign, false);
         decl.init = iterator.node;
         decl.kind = InitKind::DIRECT;
         this.ctx.lifetime.initialize(decl.local);
-        parts.iteratorInit = this.ctx.sir.addDecl(decl, toLValueRef(store, iterableOrIterator), this.ctx.getSpan(node.iteratorAssign));
+        parts.iteratorInit = this.ctx.sir.addDecl(decl, boundType, this.ctx.getSpan(node.iteratorAssign));
         return true;
     }
     OverloadMatch getIterator;
@@ -419,8 +422,8 @@ f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::Decl
 }
 
 /**
- * The fourth step, in the body scope: the type of the item (a `dyn` item takes the type of the item of the iterator), the assignment from that item, which is
- * always a temporary and decides the copy constructor, and the local of the item. The item is initialized in each round
+ * The fourth step, in the body scope: the type of the item (a `dyn` item takes the type of the item of the iterator), the assignment from that item, which
+ * the iterator refers to and still owns, so a value item copies it, and the local of the item. The item is initialized in each round
  */
 public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     TypeStore& store = *this.ctx.types;
@@ -436,7 +439,7 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     if is(store, itemType, TypeKind::DYN) {
         itemType = iteratorItemType;
     }
-    const TypedExpr item = makeTemporaryExpr(noSirId(), iteratorItemType);
+    const TypedExpr item = makePlaceExpr(noSirId(), iteratorItemType);
     StructAssignment outcome;
     this.ctx.exprs.checkAssignment(AssignmentMode::FOREACH_ITEM, node.itemVarDecl, itemType, item, outcome);
     if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
@@ -456,6 +459,10 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
             declaration.ctorFn = declOutcome.ctor;
         }
         parts.itemInit = this.ctx.sir.addDecl(declaration, itemType, this.ctx.getSpan(node.itemVarDecl));
+        // The item of the iterator is constructed over the value of the initializer
+        if is(store, itemType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, itemType) {
+            parts.itemInitDtor = this.structs.implicitDtor(itemType, node.itemVarDecl);
+        }
     }
     // A reference item is bound to its initializer, and one without it of an array refers to the items of the array, which the check of the escapes follows
     if isRef(store, itemType) {

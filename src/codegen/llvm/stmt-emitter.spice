@@ -656,9 +656,8 @@ f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
     const SirStore& sir = ctx.body.store;
     const DeclNode& decl = sir.getDecl(node.iteratorInit);
     if !node.iterableCall {
-        const llvm::Value iteratorPtr = this.exprs.resolveAddress(decl.init);
-        ctx.setLocalAddr(decl.local, iteratorPtr);
-        return iteratorPtr;
+        // Somebody else owns the iterator. The variable of the loop gets no address, so the end of its scope does not end the lifetime of the iterator
+        return this.exprs.resolveAddress(decl.init);
     }
     const CallNode& call = sir.getCall(decl.init);
     const FunctionInstance& callee = ctx.model.getInstance(call.callee);
@@ -697,6 +696,11 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         // The item has an initializer: the declaration is evaluated in each round, before the item of the iterator is taken
         this.emitDecl(node.itemInit);
         itemAddress = ctx.getLocalAddr(node.itemBinding);
+        // The item of the iterator replaces the value of the initializer
+        if isFunctionInstanceId(node.itemInitDtor) {
+            const Vector<llvm::Value> noArgs;
+            emitCtorOrDtorCall(ctx, itemAddress, node.itemInitDtor, noArgs);
+        }
     } else {
         itemAddress = ctx.insertAlloca(ctx.lower(item.valueType), String(ctx.interner.get(item.name)));
         ctx.setLocalAddr(node.itemBinding, itemAddress);

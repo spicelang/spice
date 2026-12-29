@@ -1,0 +1,13 @@
+ctor(1) copy(2<-1) ctor(3) copy(4<-3) 
+value: copy(5<-2) item(5) dtor(5) copy(6<-4) item(6) dtor(6) 
+index and value: copy(7<-2) item(0, 7) dtor(7) copy(8<-4) item(1, 8) dtor(8) 
+reference: item(2) item(4) 
+inferred: item(2) item(4) 
+temporary initializer: ctor(9) dtor(9) copy(10<-2) item(10) dtor(10) ctor(11) dtor(11) copy(12<-4) item(12) dtor(12) 
+place initializer: copy(13<-2) dtor(13) copy(14<-2) item(14) dtor(14) 
+failing initializer: 1 ctor(15) dtor(15) copy(16<-2) dtor(16) 
+failing body: 1 
+iterator: copy(17<-2) copy(18<-17) item(18) dtor(18) copy(19<-17) item(19) dtor(19) 
+iterator after the loop: 17 the first text, that is long enough for the heap
+temporary iterator: copy(20<-4) copy(21<-20) item(21) dtor(21) copy(22<-20) item(22) dtor(22) iterator dtor(20) 
+end: iterator dtor(17) dtor(3) dtor(1) dtor(2) dtor(4) 

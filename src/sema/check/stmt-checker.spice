@@ -820,6 +820,7 @@ f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
     loop.next = parts.next;
     loop.itemBinding = parts.itemBinding;
     loop.itemCtor = parts.itemCtor;
+    loop.itemInitDtor = parts.itemInitDtor;
     loop.body = this.checkStmtLst(node.body);
     this.ctx.leaveScope();
     const SirId foreachLoop = this.ctx.sir.addForeach(loop, QualType(), this.ctx.getSpan(id));
