@@ -1032,6 +1032,7 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
             }
         }
         argIds.pushBack(this.ctx.sir.addArg(arg, value.valueType, this.ctx.getSpan(call.argNodes.get(i))));
+        this.structs.recordPendingValue(call.argNodes.get(i), value, arg.ctorFn);
     }
     return true;
 }

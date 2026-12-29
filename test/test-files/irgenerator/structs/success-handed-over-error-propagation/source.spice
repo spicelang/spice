@@ -106,6 +106,18 @@ f<Result<int>> passToCtor(bool fail) {
     return ok(taker.i);
 }
 
+f<Result<int>> passToNew(bool fail) {
+    heap Taker* taker = __new<Taker>(H(22), getNumber(fail)!);
+    return ok(taker.i);
+}
+
+f<Result<int>> passToPlacementNew(bool fail) {
+    H owned = H(23);
+    Taker storage = Taker{0};
+    Taker* taker = __placement_new<Taker>(&storage, owned, getNumber(fail)!);
+    return ok(taker.i);
+}
+
 f<Result<int>> passToMethod(bool fail) {
     Taker taker = Taker{1};
     return ok(taker.add(H(13), getNumber(fail)!));
@@ -164,6 +176,8 @@ f<int> main() {
     check("nested call", passToNestedCall);
     check("completed call", passToCompletedCall);
     check("ctor", passToCtor);
+    check("new", passToNew);
+    check("placement new", passToPlacementNew);
     check("method", passToMethod);
     check("fct ptr", passToFctPtr);
     check("subscript", passToSubscript);

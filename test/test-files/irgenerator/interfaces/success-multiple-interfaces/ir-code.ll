@@ -257,12 +257,12 @@ define noundef i32 @main() #1 {
   %fct27 = load ptr, ptr %vfct.addr26, align 8
   %54 = call noundef i32 %fct27(ptr noundef nonnull align 8 dereferenceable(8) %53)
   %55 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.10, i32 noundef %54)
-  %56 = call ptr @_Z12sAllocUnsafem(i64 8)
-  %57 = getelementptr inbounds nuw %struct.Impl, ptr %impl, i32 0, i32 1
-  %58 = icmp eq ptr %impl, null
-  %59 = select i1 %58, ptr null, ptr %57
-  call void @_ZN11SecondOwner4ctorEP6Second(ptr noundef nonnull align 8 dereferenceable(8) %56, ptr %59)
-  store ptr %56, ptr %owner, align 8
+  %56 = getelementptr inbounds nuw %struct.Impl, ptr %impl, i32 0, i32 1
+  %57 = icmp eq ptr %impl, null
+  %58 = select i1 %57, ptr null, ptr %56
+  %59 = call ptr @_Z12sAllocUnsafem(i64 8)
+  call void @_ZN11SecondOwner4ctorEP6Second(ptr noundef nonnull align 8 dereferenceable(8) %59, ptr %58)
+  store ptr %59, ptr %owner, align 8
   %60 = load ptr, ptr %owner, align 8
   %61 = load ptr, ptr %60, align 8
   %vtable.addr28 = load ptr, ptr %61, align 8

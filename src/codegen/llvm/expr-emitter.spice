@@ -1248,7 +1248,7 @@ f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
 
 /**
  * `__new<T>(args)` allocates a `T` on the heap, `__placement_new<T>(ptr, args)` uses the memory behind the pointer. The value is constructed by the constructor
- * that the checker chose, or it is stored: the argument, or the default value of the type
+ * that the checker chose, or it is stored: the argument, or the default value of the type. The pointer of `__placement_new` is evaluated before the arguments
  */
 f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
@@ -1257,21 +1257,23 @@ f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
     llvm::Value targetPtr;
     if isSirId(node.placement) {
         targetPtr = this.resolveValue(node.placement);
+    }
+    Vector<llvm::Value> args;
+    llvm::Value initValue;
+    if isFunctionInstanceId(node.ctorFn) {
+        this.emitArgs(node.args, ctx.model.getInstance(node.ctorFn).paramTypes, args);
+    } else if node.args.count > 0u {
+        initValue = this.resolveValue(ctx.body.store.getArg(ctx.body.store.getChild(node.args, 0u)).expr);
     } else {
+        initValue = emitDefaultValue(ctx, QualType(pointeeId, getDefaultQualifiers(ctx.store.get(pointeeId).kind)));
+    }
+    // The memory is allocated after the arguments are evaluated: nobody would free it, if one of them returned an error from the function
+    if !isSirId(node.placement) {
         targetPtr = emitHeapAlloc(ctx, ctx.unit.module.getTypeAllocSize(ctx.unit.types.lower(pointeeId)));
     }
     if isFunctionInstanceId(node.ctorFn) {
-        const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
-        Vector<llvm::Value> args;
-        this.emitArgs(node.args, instance.paramTypes, args);
         emitCtorOrDtorCall(ctx, targetPtr, node.ctorFn, args);
     } else {
-        llvm::Value initValue;
-        if node.args.count > 0u {
-            initValue = this.resolveValue(ctx.body.store.getArg(ctx.body.store.getChild(node.args, 0u)).expr);
-        } else {
-            initValue = emitDefaultValue(ctx, QualType(pointeeId, getDefaultQualifiers(ctx.store.get(pointeeId).kind)));
-        }
         storeValue(ctx.unit.builder, initValue, targetPtr);
     }
     return makeValueResult(targetPtr);
