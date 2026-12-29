@@ -1,0 +1,11 @@
+[Error|Semantic] ./container.spice:4:5:
+Insufficient symbol visibility: Procedure 'p H.ctor(const H&)' has insufficient visibility
+
+4  __placement_new<T>(memory, item);
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./container.spice:8:5:
+Insufficient symbol visibility: Procedure 'p H.ctor(const H&)' is called implicitly here, but has insufficient visibility
+
+8  T other = item;
+   ^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+type T dyn;
+
+public p destroy<T>(T& item) {
+    item.dtor();
+}

@@ -1,0 +1,7 @@
+import "dep";
+
+f<int> main() {
+    if dep::S(1).get() == 1 {
+        printf("one\n");
+    }
+}

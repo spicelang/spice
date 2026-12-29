@@ -1,0 +1,15 @@
+import "container";
+
+type H struct {
+    int n
+}
+
+p H.ctor() {}
+
+p H.dtor() {}
+
+// The generic function belongs to a source file, that does not import this one
+f<int> main() {
+    H h;
+    destroy(h);
+}
