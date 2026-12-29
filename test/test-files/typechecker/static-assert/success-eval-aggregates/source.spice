@@ -138,4 +138,26 @@ static_assert(storesTheZeroDefaultOnTheHeap() == 0, "stores the zero default on 
 static_assert(passesSizedArraysForUnsizedParameters() == 24, "passes sized arrays for unsized parameters");
 static_assert(readsAndWritesUnions() == 551, "reads and writes unions");
 
+type Log struct {
+    int* log
+    int id
+}
+
+p Log.ctor(int* log, int id) { this.log = log; this.id = id; }
+p Log.ctor(const Log& other) { this.log = other.log; this.id = other.id; *this.log = *this.log * 10 + 1; }
+p Log.dtor() { *this.log = *this.log * 10 + 2; }
+
+// Each digit is a step: 1 for a copy, 2 for a destructor. The copy is made before the target is destructed
+f<int> assignsStructs() {
+    int log = 0;
+    Log a = Log(&log, 1);
+    Log b = Log(&log, 2);
+    a = b;
+    a = a;
+    a = Log(&log, 3);
+    return log * 10 + a.id;
+}
+
+static_assert(assignsStructs() == 1223, "copies a struct before the target is destructed");
+
 f<int> main() {}

@@ -46,6 +46,7 @@ define internal void @_ZN4Test4dtorEv(ptr noundef nonnull align 4 dereferenceabl
 define dso_local noundef i32 @main() #1 {
   %i = alloca i32, align 4
   %t = alloca %struct.Test, align 8
+  %assign.value = alloca %struct.Test, align 8
   store i32 123, ptr %i, align 4
   %1 = load i32, ptr %i, align 4
   store i32 %1, ptr %i, align 4
@@ -54,8 +55,9 @@ define dso_local noundef i32 @main() #1 {
   br i1 %2, label %assign.copy.end, label %assign.copy
 
 assign.copy:                                      ; preds = %0
+  call void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 4 dereferenceable(4) %assign.value, ptr %t)
   call void @_ZN4Test4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %t)
-  call void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 4 dereferenceable(4) %t, ptr %t)
+  call void @llvm.memcpy.p0.p0.i64(ptr %t, ptr %assign.value, i64 4, i1 false)
   br label %assign.copy.end
 
 assign.copy.end:                                  ; preds = %assign.copy, %0
@@ -63,8 +65,12 @@ assign.copy.end:                                  ; preds = %assign.copy, %0
   ret i32 0
 }
 
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #2
+
 attributes #0 = { noinline nounwind optnone uwtable }
 attributes #1 = { mustprogress noinline norecurse nounwind optnone uwtable }
+attributes #2 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
 
 !llvm.module.flags = !{!0, !1, !2, !3}
 !llvm.ident = !{!4}

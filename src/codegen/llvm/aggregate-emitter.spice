@@ -186,8 +186,8 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
 
 /**
  * The assignment of a struct value. A non-temporary value is copied or moved into the target: the copy or move constructor builds it, a trivially copyable struct is
- * copied bitwise. If the target holds a value with a destructor, the destructor runs first, guarded against the assignment of a variable to itself. A temporary is
- * taken over: the old value of the target is destructed, then the bits are copied or the constant is stored
+ * copied bitwise. If the target holds a value with a destructor, it is destructed once the copy is made, because it can own the value, and the copy takes its place.
+ * This is guarded against the assignment of a variable to itself. A temporary is taken over: the old value of the target is destructed, then the bits are copied or the constant is stored
  *
  * @param node The assignment, its kind and the constructor and destructor that the checker decided
  * @param rhs The result of the right side
@@ -216,20 +216,26 @@ public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node
     const llvm::Value rhsAddress = resolveAddress(ctx, rhs);
     assert !rhsAddress.isNull();
     llvm::BasicBlock copyEnd;
-    if isFunctionInstanceId(node.dtorFn) {
+    const bool destructsTarget = isFunctionInstanceId(node.dtorFn);
+    if destructsTarget {
         const llvm::BasicBlock copyBlock = ctx.createBlock(String("assign.copy"));
         copyEnd = ctx.createBlock(String("assign.copy.end"));
         const llvm::Value selfAssign = ctx.unit.builder.createICmp(llvm::LLVMIntPredicate::EQ, lhsAddress, rhsAddress);
         ctx.insertCondJump(selfAssign, copyEnd, copyBlock);
         ctx.switchToBlock(copyBlock);
-        emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
     }
+    // The target can own the value (`node = *node.child`): the copy is made before the target is destructed, and takes its place afterwards
+    const llvm::Value copyAddress = destructsTarget ? ctx.insertAlloca(llvmType, String("assign.value")) : lhsAddress;
     if node.kind == AssignKind::MEMCPY {
-        emitShallowCopy(ctx, rhsAddress, llvmType, lhsAddress);
+        emitShallowCopy(ctx, rhsAddress, llvmType, copyAddress);
     } else {
         Vector<llvm::Value> ctorArgs;
         ctorArgs.pushBack(rhsAddress);
-        emitCtorOrDtorCall(ctx, lhsAddress, node.fnInstance, ctorArgs);
+        emitCtorOrDtorCall(ctx, copyAddress, node.fnInstance, ctorArgs);
+    }
+    if destructsTarget {
+        emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+        emitShallowCopy(ctx, copyAddress, llvmType, lhsAddress);
     }
     if !copyEnd.isNull() {
         ctx.insertJump(copyEnd);

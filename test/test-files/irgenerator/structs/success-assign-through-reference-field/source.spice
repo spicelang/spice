@@ -1,5 +1,7 @@
 // TEST: --sanitizer=address
 
+import "std/runtime/memory_rt";
+
 // A reference field is bound when its object is constructed. Each later assignment to it writes the referent, like the assignment to any other
 // reference: the old value is destructed, and a temporary is taken over. This holds for the first assignment in a function as well.
 int LastId = 0;
@@ -54,6 +56,51 @@ type NumberView struct {
 p operator=(Number& lhs, const Number& rhs) {
     printf("assign(%d) ", rhs.value);
     lhs.value = rhs.value;
+}
+
+// Owns its child, so the assignment of the child to it must not destruct the child before it is copied
+public type Node struct {
+    String name
+    heap Node* child
+}
+
+public p Node.ctor(string name) {
+    this.name = String(name);
+    this.child = nil<heap Node*>;
+}
+
+public p Node.ctor(const Node& other) {
+    this.name = other.name;
+    this.child = nil<heap Node*>;
+}
+
+public p Node.dtor() {
+    if this.child != nil<heap Node*> {
+        sDelete(this.child);
+    }
+}
+
+type NodeView struct {
+    Node& node
+}
+
+p assignOwnedChild(NodeView& view) {
+    view.node = *view.node.child;
+}
+
+p assignOwnedChildOfReference(Node& node) {
+    node = *node.child;
+}
+
+p testOwnedChild() {
+    Node first = Node("the first parent, that is long enough for the heap");
+    first.child = __new<Node>("the first child, that is long enough for the heap");
+    NodeView view = NodeView{first};
+    assignOwnedChild(view);
+    Node second = Node("the second parent, that is long enough for the heap");
+    second.child = __new<Node>("the second child, that is long enough for the heap");
+    assignOwnedChildOfReference(second);
+    printf("%s, %s", first.name, second.name);
 }
 
 f<Text> makeText() {
@@ -132,5 +179,7 @@ p test() {
 
 f<int> main() {
     test();
+    printf("\n");
+    testOwnedChild();
     printf("\n");
 }
