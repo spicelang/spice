@@ -1,0 +1,116 @@
+// TEST: --sanitizer=address
+
+// The value of an assignment still belongs to its target, and the cast of a struct to its own type still to the operand.
+// Both have to be copied, when they get a new owner. A bit copy would free the memory twice. A temporary, that is cast, or
+// that an overloaded assignment operator returns, is taken over instead.
+type Text struct {
+    String value
+}
+
+p Text.ctor(string value) {
+    this.value = String(value);
+    printf("ctor ");
+}
+
+p Text.ctor(const Text& other) {
+    this.value = other.value;
+    printf("copy ");
+}
+
+p Text.ctor(Text&& other) {
+    this.value = other.value;
+    printf("move ");
+}
+
+p Text.dtor() {
+    printf("dtor ");
+}
+
+type Holder struct {
+    Text text
+}
+
+f<Text> make() {
+    return Text("a made value, that is long enough for the heap");
+}
+
+f<Text> operator+=(Holder& holder, const Text& _other) {
+    holder.text.value += "!";
+    return make();
+}
+
+p show(string name, const Text& text) {
+    printf("%s: %s\n", name, text.value);
+}
+
+f<Text> returnAssigned(Text& a, const Text& b) {
+    return (a = b);
+}
+
+p test(bool condition) {
+    Text a = Text("the first value, that is long enough for the heap");
+    Text b = Text("the second value, that is long enough for the heap");
+    Holder holder = Holder{Text("the held value, that is long enough for the heap")};
+    printf("\n");
+    {
+        Text x = (a = b);
+        show("declaration", x);
+    }
+    {
+        dyn x = (a = make());
+        show("dyn", x);
+    }
+    {
+        Text x = make();
+        x = a = b;
+        show("chain", x);
+    }
+    {
+        Holder x = Holder{ (a = b)};
+        show("field", x.text);
+    }
+    {
+        Text x = condition ? (a = b) : make();
+        show("ternary", x);
+    }
+    {
+        // Only the chosen side is copied, and only once
+        Text x = condition ? (a = b) : (b = a);
+        show("ternary of assignments", x);
+    }
+    {
+        Text moved = make();
+        Text x = condition ? cast<Text>(move(moved)) : make();
+        show("ternary of a moved cast", x);
+    }
+    {
+        Text x = returnAssigned(a, b);
+        show("return", x);
+    }
+    {
+        Text x = cast<Text>(a);
+        show("cast", x);
+    }
+    {
+        Text x = cast<Text>(holder.text);
+        show("cast of a field", x);
+    }
+    {
+        Text x = cast<Text>(make());
+        show("cast of a temporary", x);
+    }
+    {
+        Text x = (holder += b);
+        show("overloaded operator", x);
+    }
+    printf("\n");
+    // The sources must still be intact
+    show("a", a);
+    show("b", b);
+    show("holder", holder.text);
+}
+
+f<int> main() {
+    test(true);
+    printf("\n");
+}

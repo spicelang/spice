@@ -1,0 +1,18 @@
+ctor ctor ctor 
+dtor copy copy declaration: the second value, that is long enough for the heap
+dtor ctor dtor copy dyn: a made value, that is long enough for the heap
+dtor ctor dtor copy dtor copy chain: the second value, that is long enough for the heap
+dtor dtor copy copy field: the second value, that is long enough for the heap
+dtor dtor copy copy ternary: the second value, that is long enough for the heap
+dtor dtor copy copy ternary of assignments: the second value, that is long enough for the heap
+dtor ctor move ternary of a moved cast: a made value, that is long enough for the heap
+dtor dtor dtor copy copy return: the second value, that is long enough for the heap
+dtor copy cast: the second value, that is long enough for the heap
+dtor copy cast of a field: the held value, that is long enough for the heap
+dtor ctor cast of a temporary: a made value, that is long enough for the heap
+dtor ctor overloaded operator: a made value, that is long enough for the heap
+dtor 
+a: the second value, that is long enough for the heap
+b: the second value, that is long enough for the heap
+holder: the held value, that is long enough for the heap!
+dtor dtor dtor 

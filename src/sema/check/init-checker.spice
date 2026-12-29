@@ -252,7 +252,7 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
         // A struct that belongs to someone else is copied into the element. A temporary is not taken over: arrays do not destruct their elements yet, so
         // the temporary stays tracked and is destructed at the end of the scope
         StructAssignment outcome;
-        if is(store, item.valueType, TypeKind::STRUCT) && !item.isTemporary {
+        if is(store, item.valueType, TypeKind::STRUCT) && getOwnership(store, item) != ValueOwnership::OWNED {
             this.structs.perform(itemNode, item.valueType, item, true, false, outcome);
         }
         items.pushBack(item);

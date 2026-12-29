@@ -1,6 +1,6 @@
 # Design note: value ownership
 
-**Status:** designed, not implemented.
+**Status:** phases 1 and 2 are implemented, phase 3 is in progress (see [Phases](#phases)).
 
 ## Problem
 
@@ -79,7 +79,15 @@ Every checked expression of a struct type gets one of three categories, set wher
 This replaces `isTemporary`, `isSubscriptItem` and the tests for a reference in the ownership decisions. `isTemporary`
 stays where it means "may bind to `T&&`" in overload resolution.
 
-The category has no default: the constructor of `TypedExpr` takes it, so a new expression kind has to choose.
+The category is `TypedExpr.ownership`, and `getOwnership` reads it. An expression of a reference type is always a `PLACE`, or
+`EXPIRING` for a `T&&`. The functions that make an expression set it (`makeTemporaryExpr`, `makePlaceExpr`). An expression
+that is built without them has no category, and the compiler panics as soon as its struct value reaches a new owner.
+
+Two expressions are temporaries for the overload resolution, but do not own their value:
+
+- The value of an assignment `a = b` is a `PLACE`: `a` owns it. The result of an overloaded assignment operator is the one of
+  its call.
+- The cast of a struct has the category of its operand, and stays the same temporary.
 
 ### 2. One decision
 
@@ -194,6 +202,10 @@ correct.
 | 4     | The error for non-copyable structs                                  | No wrong implicit copies            |
 | 5     | SIR verifier                                                        | New gaps fail at compile time       |
 | 6     | Destructors for array elements, with a release note                 | The array leak is gone              |
+
+Phase 3 is done for declarations, assignments, returns, the elements of array literals and the sides of a ternary. By-value
+arguments, operands of overloaded operators, the items of `foreach` and the fields that a reference initializes are left. The
+action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor is copied bit by bit.
 
 Phase 2 comes before the refactoring, because the errors are in released code. Phase 3 is a set of `[NFC]` changes where
 the matrix does not change, and fixes where it does.

@@ -310,8 +310,9 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     }
     FunctionInstanceId copyCtor = noFunctionInstanceId();
     if trueCopies || falseCopies {
-        // If only moved values (the results of `move()`) are copied, they are moved instead
-        const bool onlyMovedSides = (!trueCopies || trueIsMoved) && (!falseCopies || falseIsMoved);
+        // If only moved values (the results of `move()`, also behind a cast) are copied, they are moved instead
+        const bool onlyMovedSides = (!trueCopies || getOwnership(store, trueSide) == ValueOwnership::EXPIRING) &&
+            (!falseCopies || getOwnership(store, falseSide) == ValueOwnership::EXPIRING);
         const QualType structType = removeReferenceWrapper(store, trueSide.valueType);
         copyCtor = onlyMovedSides ? this.structs.implicitMoveCtor(structType, id) : this.structs.implicitCopyCtor(structType, id);
         if !isFunctionInstanceId(copyCtor) {
@@ -360,14 +361,14 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     return outExpr;
 }
 
-// Whether a side of a ternary with a result that is no reference needs the copy constructor of its struct: a variable, a field or a reference that is not trivially
+// Whether a side of a ternary with a result that is no reference needs the copy constructor of its struct: a value that someone else owns and that is not trivially
 // copyable
 f<bool> BinaryChecker.sideNeedsCopy(const TypedExpr& side, bool skip) {
     TypeStore& store = *this.ctx.types;
     if skip || !this.isStructOperand(side) || side.hasTemp() {
         return false;
     }
-    if !this.isTernaryVariable(side) && !isRef(store, side.valueType) {
+    if getOwnership(store, side) == ValueOwnership::OWNED {
         return false;
     }
     return !isTriviallyCopyable(this.structs.queries, removeReferenceWrapper(store, side.valueType));
@@ -385,7 +386,7 @@ f<bool> BinaryChecker.copiesThroughRef(const TypedExpr& lhs, const TypedExpr& rh
     if isUnresolvedType(store, rhsType) || !isRef(store, lhs.valueType) || lhs.entry.isNone() || (lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar()) {
         return false;
     }
-    return is(store, removeReferenceWrapper(store, rhs.valueType), TypeKind::STRUCT) && (isRef(store, rhs.valueType) || !rhs.isTemporary);
+    return is(store, removeReferenceWrapper(store, rhs.valueType), TypeKind::STRUCT) && getOwnership(store, rhs) != ValueOwnership::OWNED;
 }
 
 // The copy of a struct into a bound reference: the copy constructor of the value, or a bit copy of a trivially copyable struct. Nothing is destructed first
@@ -482,6 +483,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     QualType rhsType;
     SirId valueNode = noSirId();
     TypedExpr overloaded;
+    bool isOverloaded = false;
     if op == OpKind::ASSIGN {
         StructAssignment outcome;
         outcome.hasTarget = true;
@@ -489,7 +491,9 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, lhs.entry, rhs, isFieldDecl && isFieldInit, false, "", outcome);
         if outcome.isOverloaded {
             // The call of the overloaded `operator=` does the whole assignment
-            valueNode = outcome.overloadCall.node;
+            overloaded = outcome.overloadCall;
+            isOverloaded = true;
+            valueNode = overloaded.node;
         } else {
             AssignNode assignNode;
             assignNode.lhs = lhs.node;
@@ -506,6 +510,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         }
     } else if this.tryOverload(id, op, lhs, rhs, overloaded, true) != OpOverloadVerdict::NONE {
         // The overloaded compound operator does the whole work: its call is the value of the expression and nothing is stored
+        isOverloaded = true;
         valueNode = overloaded.node;
         rhsType = overloaded.valueType;
     } else {
@@ -541,5 +546,11 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if isUnresolvedType(store, rhsType) {
         return this.unresolved();
     }
-    return makeTemporaryExpr(valueNode, rhsType);
+    TypedExpr outExpr = makeTemporaryExpr(valueNode, rhsType);
+    if isOverloaded {
+        outExpr.temp = overloaded.temp; // The struct that the call of the operator returns
+    } else {
+        outExpr.ownership = ValueOwnership::PLACE; // The target owns the value that it was assigned
+    }
+    return outExpr;
 }
