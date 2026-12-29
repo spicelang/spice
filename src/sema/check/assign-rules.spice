@@ -7,7 +7,6 @@ import "@/sema/check/op-checker";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/model/body-ids";
-import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/model/ops-enums";
 import "@/sema/sir/sir-enums";
@@ -91,7 +90,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
     // Assigning through a reference that is bound to a struct is no rebind: the struct rules decide, so an overloaded `operator=` runs (see below)
     const bool isThroughBoundStructRef = !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() && is(store, getContained(store, lhsType), TypeKind::STRUCT) &&
-        this.ctx.isEntryInitialized(lhsEntry);
+        this.structs.holdsValue(lhsEntry, lhsType);
     // Pointers and references take the type of the value if the types match
     if !isThroughBoundStructRef && (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
         // A heap pointer that is assigned to a heap pointer hands its memory over
@@ -123,7 +122,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     // would share the members of the value that it is assigned
     if !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() {
         const QualType contained = getContained(store, lhsType);
-        if is(store, contained, TypeKind::STRUCT) && this.ctx.isEntryInitialized(lhsEntry) &&
+        if is(store, contained, TypeKind::STRUCT) && this.structs.holdsValue(lhsEntry, lhsType) &&
             matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
         }
@@ -176,9 +175,8 @@ f<bool> AssignRules.moveHeapPointer(NodeId node, const QualType& lhsType, const 
 }
 
 /**
- * The assignment of the value of a field in a struct instantiation. A field is constructed, so the struct rules decide with `isDecl` set, and a reference
- * that is the value of a field is copied through the copy constructor by its type, because a call that returns a reference has no variable. The rules that
- * are not about structs are the ones of the declaration, with the message that names the field
+ * The assignment of the value of a field in a struct instantiation. A field is constructed, so the struct rules decide with `isDecl` set. The rules that are
+ * not about structs are the ones of the declaration, with the message that names the field
  *
  * @param node The node of the diagnostics: the value
  * @param lhsType The declared type of the field
@@ -206,22 +204,14 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     }
     if isRef(store, rhsType) {
         const QualType contained = getContained(store, rhsType);
-        if matchesQual(store, lhsType, contained, false, false, true) {
-            if is(store, toNonConst(contained), TypeKind::STRUCT) {
-                if !this.decideFieldOfReference(node, contained, rhs, outcome) {
-                    return this.ops.getUnresolved();
-                }
-            }
-            return lhsType;
-        }
-        // The same match once more, for the value that the reference refers to. It decides like the one above for a struct, so it only differs for the types that are
-        // no struct
         const QualType rhsNonRef = toNonConst(contained);
-        if matchesQual(store, lhsType, rhsNonRef, false, false, true) {
+        const bool matchesContained = matchesQual(store, lhsType, contained, false, false, true);
+        if matchesContained || matchesQual(store, lhsType, rhsNonRef, false, false, true) {
+            // The struct behind the reference belongs to someone else, also the one that a call returns a reference to
             if is(store, rhsNonRef, TypeKind::STRUCT) {
                 return this.structs.perform(node, rhsNonRef, rhs, true, false, outcome);
             }
-            return rhsNonRef;
+            return matchesContained ? lhsType : rhsNonRef;
         }
     }
     if isConstRef(store, lhsType) && imm {
@@ -245,24 +235,4 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     }
     OpRuleId rule;
     return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, "Given type of the field value does not match declaration", false, rule);
-}
-
-// A struct that a reference refers to initializes a field: the rvalue reference is moved, any other one is copied, also the one that a call returns. The call
-// is a temporary, but the struct behind its reference belongs to someone else
-f<bool> AssignRules.decideFieldOfReference(NodeId node, const QualType& contained, const TypedExpr& rhs, StructAssignment& outcome) {
-    TypeStore& store = *this.ctx.types;
-    const QualType structType = toNonConst(contained);
-    StructInstanceId instance;
-    if !this.structs.findInstance(structType, instance) {
-        this.ctx.markUnsupported(); // 5d: a manifestation of a generic struct has no instance yet
-        return false;
-    }
-    outcome.isStruct = true;
-    if isRValueRef(store, rhs.valueType) {
-        outcome.ctor = this.structs.implicitMoveCtor(contained, node);
-    } else {
-        outcome.ctor = this.structs.implicitCopyCtor(structType, node);
-    }
-    outcome.isMove = this.structs.isMoveCtor(outcome.ctor);
-    return true;
 }

@@ -1,0 +1,136 @@
+// TEST: --sanitizer=address
+
+// A reference field is bound when its object is constructed. Each later assignment to it writes the referent, like the assignment to any other
+// reference: the old value is destructed, and a temporary is taken over. This holds for the first assignment in a function as well.
+int LastId = 0;
+
+type Text struct {
+    String value
+    int id
+}
+
+p Text.ctor(string value) {
+    this.value = String(value);
+    this.id = ++LastId;
+    printf("ctor(%d) ", this.id);
+}
+
+p Text.ctor(const Text& other) {
+    this.value = other.value;
+    this.id = ++LastId;
+    printf("copy(%d<-%d) ", this.id, other.id);
+}
+
+p Text.ctor(Text&& other) {
+    this.value = other.value;
+    this.id = ++LastId;
+    printf("move(%d<-%d) ", this.id, other.id);
+}
+
+p Text.dtor() {
+    printf("dtor(%d) ", this.id);
+}
+
+type View struct {
+    Text& text
+}
+
+p View.set(Text& text) {
+    this.text = text;
+}
+
+type Nested struct {
+    View view
+}
+
+type Number struct {
+    int value
+}
+
+type NumberView struct {
+    Number& number
+}
+
+p operator=(Number& lhs, const Number& rhs) {
+    printf("assign(%d) ", rhs.value);
+    lhs.value = rhs.value;
+}
+
+f<Text> makeText() {
+    return Text("a temporary, that is long enough for the heap");
+}
+
+p assignPlace(View& view, Text& text) {
+    view.text = text;
+}
+
+p assignTemporary(View& view) {
+    view.text = makeText();
+}
+
+p assignMoved(View& view, Text& text) {
+    view.text = move(text);
+}
+
+p assignTernary(View& view, Text& text, bool condition) {
+    view.text = condition ? text : makeText();
+}
+
+p assignThroughPointer(View* view, Text& text) {
+    view.text = text;
+}
+
+p assignNested(Nested& nested, Text& text) {
+    nested.view.text = text;
+}
+
+p assignItself(View& view) {
+    view.text = view.text;
+}
+
+p assignInLambda(View& view, Text& text) {
+    p() assign = p() {
+        view.text = text;
+    };
+    assign();
+}
+
+p test() {
+    Text target = Text("the target, that is long enough for the heap");
+    Text source = Text("the source, that is long enough for the heap");
+    View view = View{target};
+    printf("\nplace: ");
+    assignPlace(view, source);
+    printf("\ntemporary: ");
+    assignTemporary(view);
+    printf("\nmove: ");
+    assignMoved(view, source);
+    printf("\nternary: ");
+    assignTernary(view, source, true);
+    assignTernary(view, source, false);
+    printf("\nmethod: ");
+    view.set(source);
+    printf("\npointer: ");
+    assignThroughPointer(&view, source);
+    printf("\nnested: ");
+    Nested nested = Nested{view};
+    assignNested(nested, source);
+    printf("\nitself: ");
+    assignItself(view);
+    printf("\nlambda: ");
+    assignInLambda(view, source);
+    printf("\noverloaded operator: ");
+    Number number = Number{1};
+    const Number other = Number{2};
+    NumberView numberView = NumberView{number};
+    numberView.number = other;
+    numberView.number = Number{3};
+    printf("%d", number.value);
+    // The assignments wrote the target of the view
+    printf("\ntarget: %d %s, source: %d %s\n", target.id, target.value, source.id, source.value);
+}
+
+f<int> main() {
+    test();
+    printf("\n");
+}

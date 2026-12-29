@@ -379,32 +379,6 @@ f<bool> BinaryChecker.isTernaryVariable(const TypedExpr& side) {
     return !side.isTemporary || (!side.entry.isNone() && !side.hasTemp());
 }
 
-// Whether the assignment copies a struct into the referent of a reference: the target is a reference variable or field that is bound already (not `result`, which
-// the assignment binds), and the value is a struct that is not a temporary, or a reference to one
-f<bool> BinaryChecker.copiesThroughRef(const TypedExpr& lhs, const TypedExpr& rhs, const QualType& rhsType) {
-    TypeStore& store = *this.ctx.types;
-    if isUnresolvedType(store, rhsType) || !isRef(store, lhs.valueType) || lhs.entry.isNone() || (lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar()) {
-        return false;
-    }
-    return is(store, removeReferenceWrapper(store, rhs.valueType), TypeKind::STRUCT) && getOwnership(store, rhs) != ValueOwnership::OWNED;
-}
-
-// The copy of a struct into a bound reference: the copy constructor of the value, or a bit copy of a trivially copyable struct. Nothing is destructed first
-p BinaryChecker.decideThroughRef(NodeId node, const TypedExpr& rhs, StructAssignment& outcome) {
-    TypeStore& store = *this.ctx.types;
-    const QualType valueType = toNonConst(removeReferenceWrapper(store, rhs.valueType));
-    StructInstanceId instanceId;
-    if !this.structs.findInstance(valueType, instanceId) {
-        this.ctx.markUnsupported();
-        return;
-    }
-    outcome.isStruct = true;
-    outcome.throughRef = true;
-    if !isTriviallyCopyable(this.structs.queries, valueType) {
-        outcome.ctor = this.structs.implicitCopyCtor(valueType, node);
-    }
-}
-
 // The rule table operator of an assignment operator
 f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
     switch op {
@@ -436,8 +410,7 @@ p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const Struct
     } else {
         assign.kind = AssignKind::MEMCPY;
     }
-    // The assignment through a reference has no `copyCtor` in the result of the rules, so it destructs nothing
-    assign.dtorFn = outcome.throughRef ? noFunctionInstanceId() : this.structs.decideTargetDtor(id, lhs, outcome, isFieldDecl, isFieldInit);
+    assign.dtorFn = this.structs.decideTargetDtor(id, lhs, outcome, isFieldDecl, isFieldInit);
 }
 
 // Whether the left-hand side of an assignment is a direct field of `this` in a constructor (`this.field`, nothing deeper). A lambda body in a constructor is not one:
@@ -499,10 +472,6 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
             assignNode.lhs = lhs.node;
             assignNode.rhs = rhs.node;
             assignNode.kind = AssignKind::STORE;
-            // A struct value that is assigned to a reference that is already bound is copied into the referent
-            if !outcome.isStruct && !(isFieldDecl && isFieldInit) && this.copiesThroughRef(lhs, rhs, rhsType) {
-                this.decideThroughRef(id, rhs, outcome);
-            }
             if outcome.isStruct && !isUnresolvedType(store, rhsType) {
                 this.decideStructAssign(id, lhs, outcome, isFieldDecl, isFieldInit, assignNode);
             }

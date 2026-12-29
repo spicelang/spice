@@ -20,6 +20,7 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/signatures";
+import "@/sema/model/place-entry";
 import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
@@ -275,6 +276,17 @@ public f<OwnershipAction> StructAssign.decide(const TypedExpr& value, bool isRet
 }
 
 /**
+ * Whether the target of an assignment, that does not initialize it, holds a value. The state of a field is only known once a body assigned it, but a reference
+ * field is bound when its object is constructed: outside of that, the assignment writes the referent
+ *
+ * @param entry The entry of the target
+ * @param targetType The type of the target
+ */
+public f<bool> StructAssign.holdsValue(const PlaceEntry& entry, const QualType& targetType) {
+    return this.ctx.isEntryInitialized(entry) || (entry.isField() && isRef(this.sema.types, targetType));
+}
+
+/**
  * Decide how a struct value is copied, moved or taken over, in the order: an overloaded `operator=`, the take over of a temporary, the return value
  * optimization, the move constructor of an rvalue reference, the copy constructor
  *
@@ -294,7 +306,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     // An overloaded `operator=` replaces the assignment of a target that holds a value
-    if !isDecl && !isReturn && outcome.hasTarget && this.ctx.isEntryInitialized(outcome.target.entry) {
+    if !isDecl && !isReturn && outcome.hasTarget && this.holdsValue(outcome.target.entry, outcome.target.valueType) {
         Vector<TypedExpr> operands;
         operands.pushBack(outcome.target);
         operands.pushBack(value);
@@ -360,7 +372,7 @@ f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsS
  *
  * A place holds a value if its entry is initialized. A field that is not initialized yet (`isFieldDecl`) holds one if it has always been constructed
  * (`TypedExpr.alwaysConstructed`) and is not a direct field of `this` in a constructor (`isFieldInit`): the first assignment of that field is its construction
- * there. A temporary that is taken over needs the target to have been constructed in every case: a place that is reached through a pointer or an index has an
+ * there. The referent of a reference field always holds a value then. A temporary that is taken over needs the target to have been constructed in every case: a place that is reached through a pointer or an index has an
  * entry, but its state does not tell whether the memory holds a value. `result` is only constructed by assigning it: it holds a value where an assignment to it is on
  * every path to this one (issue #1825). The object of a method (`*this`) holds a value if the preamble builds all its fields, outside of a constructor and a destructor (issue #1901)
  *
@@ -400,13 +412,15 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     // constructed whenever a method runs, if the preamble builds all its fields (issue #1901
     const bool isObject = this.isObjectOfMethod(lhs, lhsStruct);
     overwrites = overwrites || isObject;
+    // The referent of a reference field has always been constructed, however the field is reached
+    const bool isConstructed = lhs.alwaysConstructed || (lhs.entry.isField() && isRef(store, lhs.valueType));
     if isFieldDecl {
-        overwrites = !isFieldInit && lhs.alwaysConstructed;
+        overwrites = !isFieldInit && isConstructed;
     }
     if !overwrites {
         return noFunctionInstanceId();
     }
-    if !isFunctionInstanceId(outcome.ctor) && !lhs.alwaysConstructed && !isResult && !isObject {
+    if !isFunctionInstanceId(outcome.ctor) && !isConstructed && !isResult && !isObject {
         return noFunctionInstanceId();
     }
     return this.implicitDtor(lhsStruct, node);
