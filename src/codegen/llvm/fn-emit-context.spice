@@ -13,6 +13,7 @@ import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
+import "@/sema/model/instances";
 import "@/sema/model/temps";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-children";
@@ -150,15 +151,37 @@ public p FnEmitContext.bindValueTemp(SirId producer, llvm::Value address) {
     }
 }
 
+// The expression that makes the value: a value with temporaries is wrapped in their scope
+f<SirId> FnEmitContext.getProducer(SirId value) {
+    return this.body.store.getKind(value) == SirKind::EXPR_SCOPE ? this.body.store.getExprScope(value).expr : value;
+}
+
 /**
- * Bind the address of the copy that was made of an argument to the temporary of the copy, if the body tracks one
+ * @param value The expression of a value of a literal or a call
+ * @return Whether the literal or the call takes the value over, and an error propagation in a later value destructs it: it needs an address
+ */
+public f<bool> FnEmitContext.isPendingValue(SirId value) {
+    const SirId producer = this.getProducer(value);
+    return this.valueTemps.contains(producer.index) && isFunctionInstanceId(this.body.temps.get(this.valueTemps.get(producer.index)).pendingDtor);
+}
+
+/**
+ * Bind the address of a value that a literal or a call takes over (`isPendingValue`)
+ */
+public p FnEmitContext.bindPendingValue(SirId value, llvm::Value address) {
+    this.bindValueTemp(this.getProducer(value), address);
+}
+
+/**
+ * Bind the address of the copy that was made of a value of a call or a literal to the temporary of the copy, if the body tracks one
  *
- * @param argExpr The expression of the argument
+ * @param value The expression of the value
  * @param address The address of the copy
  */
-public p FnEmitContext.bindArgCopyTemp(SirId argExpr, llvm::Value address) {
-    if this.argCopyTemps.contains(argExpr.index) {
-        llvm::Value& slot = this.tempAddrs.get(this.argCopyTemps.get(argExpr.index));
+public p FnEmitContext.bindArgCopyTemp(SirId value, llvm::Value address) {
+    const SirId producer = this.getProducer(value);
+    if this.argCopyTemps.contains(producer.index) {
+        llvm::Value& slot = this.tempAddrs.get(this.argCopyTemps.get(producer.index));
         slot = address;
     }
 }

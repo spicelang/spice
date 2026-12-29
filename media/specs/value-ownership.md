@@ -120,6 +120,10 @@ A struct or array literal takes each value where it is written, from left to rig
 before the next one is evaluated. A later value cannot change what an earlier one took. The code generator and the
 constant evaluator both follow this order.
 
+A value that a literal or a by-value parameter takes over, or the copy that is made for it, belongs to nobody until the
+literal is complete or the call is made. If a later value returns an error with `!`, the pending values are destructed
+first, the last one first, and then the scopes that the error leaves.
+
 ### 3. Non-copyable structs
 
 A struct cannot be copied, if it declares no copy constructor and

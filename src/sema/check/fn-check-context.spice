@@ -93,6 +93,7 @@ public type FnCheckContext struct {
     Vector<bool> frameResultStates // For each open scope: `resultConstructed` when it was opened. A branch or loop gives it back when it closes
     bool lastScopeResult // `resultConstructed` at the end of the scope that was closed last, before a branch or loop gave the old state back
     unsigned int loopExits // The number of `break` and `continue` statements that were checked so far
+    SirId lastErrPropagation // The error propagation that was checked last, `noSirId()` if there is none yet
     LocalId thisLocal
     public QualType ownerType // The struct of a method, whose fields the body sees by name. `noTypeId()` for a function
     public bool hasPrepareSpan // The default value of a field is checked
@@ -127,6 +128,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.resultConstructed = false;
     this.lastScopeResult = false;
     this.loopExits = 0u;
+    this.lastErrPropagation = noSirId();
     this.thisLocal = noLocalId();
     this.isCtorBody = false;
     this.hasPrepareSpan = false;
@@ -232,6 +234,25 @@ public f<unsigned int> FnCheckContext.getLoopExits() {
 }
 
 /**
+ * Note that an error propagation was checked
+ *
+ * @param node Its `ErrPropagate` node
+ */
+public p FnCheckContext.noteErrPropagation(SirId node) {
+    this.lastErrPropagation = node;
+}
+
+/**
+ * The nodes are numbered in the order in which they are made, so an error propagation in a value that is checked later has a higher index
+ *
+ * @param value The node of a value of a literal or a call, whose values are all checked
+ * @return Whether an error propagation in a later value can leave the literal or the call after the value was made
+ */
+public f<bool> FnCheckContext.canFailAfter(SirId value) {
+    return isSirId(this.lastErrPropagation) && this.lastErrPropagation.index > value.index;
+}
+
+/**
  * @param local A variable
  * @return Whether it is `result` and holds a value on every path to the statement that is checked, so an assignment overwrites a value that has to be destructed
  */
@@ -294,10 +315,10 @@ public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& c
 }
 
 /**
- * Record the copy that a literal makes of a value (`LifetimeTracker.insertLiteralCopy`)
+ * Record the copy that is made of a value for a literal or a by-value parameter (`LifetimeTracker.insertPendingCopy`)
  */
-public p FnCheckContext.addLiteralCopy(NodeId valueNode, const QualType& copyType, SirId value, FunctionInstanceId dtor) {
-    this.lifetime.insertLiteralCopy(valueNode, copyType, this.getScopeId(), value.index, dtor);
+public p FnCheckContext.addPendingCopy(NodeId valueNode, const QualType& copyType, SirId value, FunctionInstanceId dtor) {
+    this.lifetime.insertPendingCopy(valueNode, copyType, this.getScopeId(), value.index, dtor);
 }
 
 /**

@@ -79,6 +79,8 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
         argIds.pushBack(argId);
         if copyNeedsDtor {
             const TempId _copy = ctx.addArgCopyTemp(argNodes.get(i), removeReferenceWrapper(store, value.valueType), value.node);
+        } else {
+            structs.recordPendingValue(argNodes.get(i), value, arg.ctorFn);
         }
     }
     return true;

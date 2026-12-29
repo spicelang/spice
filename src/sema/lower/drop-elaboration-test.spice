@@ -350,6 +350,31 @@ f<bool> testArgCopyIsConstructedBeforeALaterErrPropagation() {
     return true;
 }
 
+// A temporary that a call takes over and the copy that is made for a by-value parameter are destructed by an error propagation in a later argument, but not by
+// one in an earlier argument or behind the call
+#[test]
+f<bool> testErrPropagationDestructsTheValuesOfAnIncompleteCall() {
+    CallRun run = CallRun(String(DROP_TYPES) + RESULT_HELPERS + "f<int> take(D a, D b, int v) {\n    return v;\n}\n\nf<int> takeLast(int v, D a) {\n    return v;\n}\n\nf<Result<int>> test(Result<int> input, const D& d) {\n    int first = take(make(), d, input!);\n    int second = takeLast(input!, make());\n    int third = take(make(), d, 1) + input!;\n    Result<int> out;\n    return out;\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    bool found = false;
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        const SirId inLastArg = findNode(body, SirKind::ERR_PROPAGATE, 0u);
+        if !isSirId(inLastArg) {
+            continue;
+        }
+        found = true;
+        assert countTempDrops(body, body.store.getErrPropagate(inLastArg).cleanups) == 2u;
+        const SirId inFirstArg = findNode(body, SirKind::ERR_PROPAGATE, 1u);
+        assert countTempDrops(body, body.store.getErrPropagate(inFirstArg).cleanups) == 0u;
+        const SirId behindCall = findNode(body, SirKind::ERR_PROPAGATE, 2u);
+        assert countTempDrops(body, body.store.getErrPropagate(behindCall).cleanups) == 0u;
+    }
+    assert found;
+    return true;
+}
+
 const string ITERATOR_TYPES = "type T dyn;\n\n#[core.compiler.fixedTypeId = 255]\npublic type IIterator<T> interface {\n    public f<T&> get<T>();\n    public f<bool> isValid();\n    public p next();\n}\n\n#[core.compiler.fixedTypeId = 256]\npublic type IIterable<T> interface {\n    public f<IIterator<T>> getIterator<T>();\n}\n\ntype Numbers<T> struct : IIterator<T> {\n    T value\n}\n\nf<T&> Numbers.get() {\n    return this.value;\n}\n\nf<bool> Numbers.isValid() {\n    return true;\n}\n\np Numbers.next() {}\n\n";
 
 // The iterator of a foreach loop belongs to the scope around the loop: a `return` in the loop ends its lifetime once

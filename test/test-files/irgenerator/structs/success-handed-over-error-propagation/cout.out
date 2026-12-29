@@ -1,0 +1,88 @@
+-- temporary fails
+dtor 1
+-- temporary succeeds
+dtor 1
+-- returned value fails
+dtor 2
+-- returned value succeeds
+dtor 2
+-- constant literal fails
+dtor 3
+-- constant literal succeeds
+dtor 3
+-- ternary fails
+dtor 4
+-- ternary succeeds
+dtor 5
+-- copy fails
+copy 106
+dtor 106
+dtor 6
+-- copy succeeds
+copy 106
+dtor 106
+dtor 6
+-- move fails
+move 1007
+dtor 1007
+dtor 7
+-- move succeeds
+move 1007
+dtor 1007
+dtor 7
+-- nested call fails
+dtor 10
+dtor 9
+dtor 8
+-- nested call succeeds
+dtor 10
+dtor 9
+dtor 8
+-- completed call fails
+dtor 11
+-- completed call succeeds
+dtor 11
+-- ctor fails
+dtor 12
+-- ctor succeeds
+dtor 12
+-- method fails
+dtor 13
+-- method succeeds
+dtor 13
+-- fct ptr fails
+dtor 14
+-- fct ptr succeeds
+dtor 14
+-- subscript fails
+copy 115
+dtor 115
+dtor 15
+-- subscript succeeds
+copy 115
+dtor 115
+dtor 15
+-- field: temporary fails
+dtor 16
+-- field: temporary succeeds
+dtor 16
+-- field: constant literal fails
+dtor 17
+-- field: constant literal succeeds
+dtor 17
+-- field: ternary fails
+dtor 18
+-- field: ternary succeeds
+dtor 19
+-- field: nested literal fails
+copy 120
+dtor 120
+dtor 20
+-- field: nested literal succeeds
+copy 120
+dtor 120
+dtor 20
+-- first value fails
+-- first value succeeds
+dtor 21
+dtor 1

@@ -65,6 +65,9 @@ p LowerFrame.ctor() {
  * the visit has finished when it reaches the jump. The visit follows the order in which the code generation emits the operands, which is not always the order in
  * which the checker made the nodes: it checks the right operand of a comparison first, but the left operand is emitted first.
  *
+ * A value that a literal or a call takes over, or the copy that is made for it, has no scope that destructs it. An error propagation in a later value of the same
+ * literal or call destructs it, before the scopes that it leaves.
+ *
  * Left to the code generation: the lifetime end of a temporary and of a parameter that the function owns, which `LIFETIME_END` cannot name.
  */
 public type DropElaborator struct {
@@ -75,8 +78,8 @@ public type DropElaborator struct {
     UnorderedMap<unsigned int, bool> pendingLocals // The locals that a declaration of the body constructs
     UnorderedMap<unsigned int, bool> declared // The ones of them that the visit has passed already
     UnorderedMap<unsigned int, bool> finished // The nodes whose visit is complete: the ones that the code generation has emitted before the node that is visited now
-    UnorderedMap<unsigned int, unsigned int> literalCopies // The temporary of the copy that a literal makes of a value, by the index of the value
-    Vector<TempId> pendingCopies // The copies of the literals around the node that is visited, which are not complete yet
+    UnorderedMap<unsigned int, unsigned int> pendingTemps // The temporary that a literal or a call takes over or copies from a value, by the index of the value
+    Vector<TempId> pendingValues // The ones of the literals and calls around the node that is visited, which are not complete yet
     bool inJump // A jump collects its cleanups: only what is constructed at the jump is cleaned up
     Vector<LowerFrame> frames
     SirId nextCaseBody // The block that is the body of the case that is visited next
@@ -105,8 +108,8 @@ public p DropElaborator.ctor(SemaContext* sema, SirBody* body) {
     }
     for unsigned long i = 0ul; i < body.temps.getSize(); i++ {
         const TempInfo& temp = body.temps.get(i);
-        if isFunctionInstanceId(temp.literalCopyDtor) {
-            this.literalCopies.upsert(temp.producer, cast<unsigned int>(i));
+        if isFunctionInstanceId(temp.pendingDtor) {
+            this.pendingTemps.upsert(temp.producer, cast<unsigned int>(i));
         }
     }
 }
@@ -363,40 +366,47 @@ p DropElaborator.lowerFallthrough(SirId id) {
     node.target = target;
 }
 
-// The destructors of the copies of the incomplete literals, the last one first
-p DropElaborator.addPendingCopies(const Span& span, Vector<SirId>& out) {
-    for long i = cast<long>(this.pendingCopies.getSize()) - 1l; i >= 0l; i-- {
-        const TempId temp = this.pendingCopies.get(i);
+// The destructors of the values that wait for their owner, the last one first
+p DropElaborator.addPendingValues(const Span& span, Vector<SirId>& out) {
+    for long i = cast<long>(this.pendingValues.getSize()) - 1l; i >= 0l; i-- {
+        const TempId temp = this.pendingValues.get(i);
         DropNode drop;
         drop.place = this.makeTempPlace(temp, span);
-        drop.dtorFn = this.body.temps.get(temp.index).literalCopyDtor;
+        drop.dtorFn = this.body.temps.get(temp.index).pendingDtor;
         out.pushBack(this.body.store.addDrop(drop, QualType(), span));
     }
 }
 
-// A struct or array literal: the copies that it made are its own, once all its values were evaluated
-p DropElaborator.visitLiteral(SirId id) {
-    const unsigned long pendingBefore = this.pendingCopies.getSize();
+// The value of a field or an argument is one level below the literal or the call
+f<SirId> DropElaborator.getOwnedValue(SirId child) {
+    const SirKind kind = this.body.store.getKind(child);
+    if kind == SirKind::FIELD_INIT {
+        return this.body.store.getFieldInit(child).expr;
+    }
+    return kind == SirKind::ARG ? this.body.store.getArg(child).expr : child;
+}
+
+// A literal or a call: it owns the values that it copied or took over, once all its values were evaluated
+p DropElaborator.visitOwner(SirId id) {
+    const unsigned long pendingBefore = this.pendingValues.getSize();
     Vector<SirId> children;
     this.collectEvalChildren(id, children);
     for unsigned long i = 0ul; i < children.getSize(); i++ {
         const SirId child = children.get(i);
-        // The value of a field is one level below the literal
-        const bool isFieldInit = this.body.store.getKind(child) == SirKind::FIELD_INIT;
-        const SirId value = isFieldInit ? this.body.store.getFieldInit(child).expr : child;
+        const SirId value = this.getOwnedValue(child); // The visit can wrap the value in an expression scope
         this.visitChild(id, child);
-        if this.literalCopies.contains(value.index) {
-            this.pendingCopies.pushBack(Id<TempTag>(this.literalCopies.get(value.index)));
+        if this.pendingTemps.contains(value.index) {
+            this.pendingValues.pushBack(Id<TempTag>(this.pendingTemps.get(value.index)));
         }
     }
-    while this.pendingCopies.getSize() > pendingBefore {
-        this.pendingCopies.popBack();
+    while this.pendingValues.getSize() > pendingBefore {
+        this.pendingValues.popBack();
     }
 }
 
 p DropElaborator.lowerErrPropagate(SirId id) {
     Vector<SirId> exits;
-    this.addPendingCopies(this.spanOf(id), exits);
+    this.addPendingValues(this.spanOf(id), exits);
     this.cleanupJump(SirKind::ERR_PROPAGATE, 0u, noLocalId(), exits);
     const SirRange range = this.body.store.addChildren(exits);
     this.body.store.getErrPropagate(id).cleanups = range;
@@ -602,7 +612,9 @@ p DropElaborator.visitNode(SirId id) {
             }
         }
         case SirKind::BLOCK: { this.visitBlock(id); }
-        case SirKind::STRUCT_LIT, SirKind::ARRAY_LIT: { this.visitLiteral(id); }
+        case SirKind::STRUCT_LIT, SirKind::ARRAY_LIT, SirKind::CALL, SirKind::FN_PTR_CALL, SirKind::CTOR_CALL, SirKind::NEW_CALL, SirKind::OP_OVERLOAD_CALL: {
+            this.visitOwner(id);
+        }
         case SirKind::WHILE, SirKind::DO_WHILE, SirKind::FOR, SirKind::FOREACH: { this.visitLoop(id); }
         case SirKind::SWITCH: { this.visitSwitch(id); }
         case SirKind::DECL: {

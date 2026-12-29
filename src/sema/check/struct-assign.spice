@@ -174,6 +174,35 @@ public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structTyp
 }
 
 /**
+ * A value that a literal or a call takes over, or the copy that is made for it, belongs to nobody until the literal is complete or the call is made. If a later
+ * value can return an error out of it, the value has to be destructed on that path. Call it when all values are checked
+ *
+ * @param node The node of the value
+ * @param value The value
+ * @param ctor The copy or move constructor that makes the copy, none for a value that is taken over as it is
+ */
+public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, FunctionInstanceId ctor) {
+    const bool isCopied = isFunctionInstanceId(ctor);
+    const bool isTakenOver = value.hasTemp() && !this.ctx.lifetime.isTempTracked(value.temp);
+    if (!isCopied && !isTakenOver) || !this.ctx.canFailAfter(value.node) {
+        return;
+    }
+    const QualType structType = removeReferenceWrapper(this.sema.types, value.valueType);
+    if isTriviallyDestructible(this.queries, structType) {
+        return;
+    }
+    const FunctionInstanceId dtor = this.implicitDtor(structType, node);
+    if !isFunctionInstanceId(dtor) {
+        return;
+    }
+    if isCopied {
+        this.ctx.addPendingCopy(node, structType, value.node, dtor);
+    } else {
+        this.ctx.lifetime.setPendingDtor(value.temp, dtor);
+    }
+}
+
+/**
  * @param ctor A constructor that was looked up, or none
  * @return Whether it is a move constructor. The lookup of a move gives the copy constructor if the struct has no move constructor
  */

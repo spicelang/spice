@@ -44,13 +44,14 @@ public p readLiteralValue(FnEmitContext& ctx, ExprResult& item, const QualType& 
         Vector<llvm::Value> ctorArgs;
         ctorArgs.pushBack(originalPtr);
         emitCtorOrDtorCall(ctx, copyPtr, copyCtor, ctorArgs);
-        // An error propagation in a later value destructs the copy by this address. A value with temporaries is wrapped in their scope
-        const bool isScoped = ctx.body.store.getKind(value) == SirKind::EXPR_SCOPE;
-        ctx.bindArgCopyTemp(isScoped ? ctx.body.store.getExprScope(value).expr : value, copyPtr);
+        ctx.bindArgCopyTemp(value, copyPtr); // An error propagation in a later value destructs the copy by this address
         item = makeValueResult(ctx.unit.builder.createLoad(copyPtr, llvmType));
     } else if bindsReference {
         resolveAddress(ctx, item);
     } else {
+        if ctx.isPendingValue(value) {
+            ctx.bindPendingValue(value, resolveAddress(ctx, item));
+        }
         resolveValue(ctx, item, itemType);
     }
 }

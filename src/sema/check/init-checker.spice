@@ -228,6 +228,8 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
     const ChildRange range = this.ctx.ast.getArgLst(node.itemLst).args;
     QualType actualItemType = makeSimpleQualType(store, TypeKind::DYN);
     Vector<SirId> elements;
+    Vector<TypedExpr> items;
+    Vector<FunctionInstanceId> itemCtors;
     Vector<unsigned int> elementCtors; // The indices of the copy constructors, none for an element that needs none
     bool needsElementCtor = false;
     for unsigned int i = 0u; i < range.count; i++ {
@@ -253,9 +255,13 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
         if is(store, item.valueType, TypeKind::STRUCT) && !item.isTemporary {
             this.structs.perform(itemNode, item.valueType, item, true, false, outcome);
         }
-        this.recordLiteralCopy(itemNode, item.valueType, item.node, outcome.ctor);
+        items.pushBack(item);
+        itemCtors.pushBack(outcome.ctor);
         elementCtors.pushBack(outcome.ctor.index);
         needsElementCtor = needsElementCtor || isFunctionInstanceId(outcome.ctor);
+    }
+    for unsigned int i = 0u; i < range.count; i++ {
+        this.structs.recordPendingValue(this.ctx.ast.getChild(range, i), items.get(i), itemCtors.get(i));
     }
     DerivationError error = DerivationError::NONE;
     const QualType arrayType = toArr(store, actualItemType, cast<unsigned long>(range.count), true, error);
@@ -270,21 +276,6 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
         literal.elementCtors = this.ctx.sir.addIds(elementCtors);
     }
     return makeTemporaryExpr(this.ctx.sir.addArrayLit(literal, arrayType, this.ctx.getSpan(id)), arrayType);
-}
-
-// A value that a literal copies or moves has to be destructed, if a later value returns an error out of the literal
-p InitChecker.recordLiteralCopy(NodeId valueNode, const QualType& valueType, SirId value, FunctionInstanceId ctor) {
-    if !isFunctionInstanceId(ctor) {
-        return;
-    }
-    const QualType copyType = removeReferenceWrapper(*this.ctx.types, valueType);
-    if isTriviallyDestructible(this.structs.queries, copyType) {
-        return;
-    }
-    const FunctionInstanceId dtor = this.structs.implicitDtor(copyType, valueNode);
-    if isFunctionInstanceId(dtor) {
-        this.ctx.addLiteralCopy(valueNode, copyType, value, dtor);
-    }
 }
 
 /**
@@ -413,6 +404,8 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Ve
         this.ctx.softError(SemanticErrorType::NUMBER_OF_FIELDS_NOT_MATCHING, fieldLst, String("You've passed too less/many field values. Pass either none or all of them"));
         return false;
     }
+    Vector<TypedExpr> values;
+    Vector<FunctionInstanceId> ctors;
     for unsigned int i = 0u; i < range.count; i++ {
         const NodeId valueNode = this.ctx.ast.getChild(range, i);
         const TypedExpr value = this.ctx.exprs.checkExpr(valueNode);
@@ -429,6 +422,8 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Ve
         this.ctx.unsupported = unsupportedBefore || leftToLater;
         // The field takes the temporary over, which the struct rules did already for a struct
         this.ctx.takeOverTemp(value.temp);
+        values.pushBack(value);
+        ctors.pushBack(outcome.ctor);
         if isUnresolvedType(*this.ctx.types, assigned) && leftToLater {
             continue; // The rule is left to a later work package: the body is incomplete
         }
@@ -436,8 +431,10 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Ve
         fieldInit.expr = value.node;
         fieldInit.fieldIndex = Id<FieldTag>(i);
         fieldInit.ctorFn = outcome.ctor;
-        this.recordLiteralCopy(valueNode, fieldType, value.node, outcome.ctor);
         fieldInits.pushBack(this.ctx.sir.addFieldInit(fieldInit, fieldType, this.ctx.getSpan(valueNode)));
+    }
+    for unsigned int i = 0u; i < range.count; i++ {
+        this.structs.recordPendingValue(this.ctx.ast.getChild(range, i), values.get(i), ctors.get(i));
     }
     return true;
 }
