@@ -234,9 +234,16 @@ public f<unsigned int> FnCheckContext.getLoopExits() {
 }
 
 /**
+ * @return The error propagation that was checked last, `noSirId()` if there is none yet
+ */
+public f<SirId> FnCheckContext.getLastErrPropagation() {
+    return this.lastErrPropagation;
+}
+
+/**
  * Note that an error propagation was checked
  *
- * @param node Its `ErrPropagate` node
+ * @param node Its `ErrPropagate` node. The one before, to forget the ones of an expression that is never evaluated
  */
 public p FnCheckContext.noteErrPropagation(SirId node) {
     this.lastErrPropagation = node;

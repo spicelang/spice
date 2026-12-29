@@ -225,6 +225,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     const bool wasUnsupported = this.ctx.unsupported;
     this.ctx.errored = false;
     this.ctx.unsupported = false;
+    const SirId errPropagationBefore = this.ctx.getLastErrPropagation();
     const bool argsChecked = this.checkArgs(node, args, argNodes, allowStructs);
     const bool argsErrored = this.ctx.errored;
     const bool argsUnsupported = this.ctx.unsupported;
@@ -249,7 +250,12 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
         if builtin == BuiltinKind::NEW || builtin == BuiltinKind::PLACEMENT_NEW {
             return this.checkNewCall(builtinCall);
         }
-        return this.builtinChecker.check(builtinCall);
+        const TypedExpr result = this.builtinChecker.check(builtinCall);
+        // A builtin that folds to a constant does not evaluate its arguments, so an error propagation in them never happens (`sizeof(value!)`)
+        if isSirId(result.node) && this.ctx.sir.getKind(result.node) == SirKind::CONST {
+            this.ctx.noteErrPropagation(errPropagationBefore);
+        }
+        return result;
     }
     if hasReceiver {
         return this.checkReceiverCall(call, node, receiver, args, argNodes, templateTypes);

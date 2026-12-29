@@ -1,0 +1,23 @@
+// The destructor is private: only this file may call it
+
+public type Guarded struct {
+    int n
+}
+
+public p Guarded.ctor(int n) {
+    this.n = n;
+}
+
+public p Guarded.ctor(const Guarded& other) {
+    this.n = other.n;
+}
+
+p Guarded.dtor() {}
+
+public f<heap Guarded*> makeGuarded() {
+    return __new<Guarded>(5);
+}
+
+public f<int> consume(Guarded guarded, unsigned long size) {
+    return guarded.n + cast<int>(size);
+}
