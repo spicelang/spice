@@ -1,12 +1,12 @@
 ctor ctor ctor 
-dtor copy copy declaration: the second value, that is long enough for the heap
+copy dtor copy declaration: the second value, that is long enough for the heap
 dtor ctor dtor copy dyn: a made value, that is long enough for the heap
-dtor ctor dtor copy dtor copy chain: the second value, that is long enough for the heap
-dtor dtor copy copy field: the second value, that is long enough for the heap
-dtor dtor copy copy ternary: the second value, that is long enough for the heap
-dtor dtor copy copy ternary of assignments: the second value, that is long enough for the heap
+dtor ctor copy dtor copy dtor chain: the second value, that is long enough for the heap
+dtor copy dtor copy field: the second value, that is long enough for the heap
+dtor copy dtor copy ternary: the second value, that is long enough for the heap
+dtor copy dtor copy ternary of assignments: the second value, that is long enough for the heap
 dtor ctor move ternary of a moved cast: a made value, that is long enough for the heap
-dtor dtor dtor copy copy return: the second value, that is long enough for the heap
+dtor dtor copy dtor copy return: the second value, that is long enough for the heap
 dtor copy cast: the second value, that is long enough for the heap
 dtor copy cast of a field: the held value, that is long enough for the heap
 dtor ctor cast of a temporary: a made value, that is long enough for the heap

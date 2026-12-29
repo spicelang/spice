@@ -140,7 +140,6 @@ public type StructAssignment struct {
     public bool stealsTemporary // The value is a temporary that the target takes over
     public bool takesBitwise // The value is the item of a subscript, which the code generation takes over bit by bit like a temporary (the constructor is only looked up)
     public bool isReturnOptimized // The value is a local that a return passes on without a copy (the return value optimization)
-    public bool throughRef // The assignment writes the referent of a reference that is already bound: a copy that destructs nothing first
     // The overload of `=`: the assignment asks for it if it names its target (`hasTarget`). The call replaces the assignment (`isOverloaded`)
     public bool hasTarget
     public TypedExpr target
@@ -157,7 +156,6 @@ public p StructAssignment.ctor() {
     this.stealsTemporary = false;
     this.takesBitwise = false;
     this.isReturnOptimized = false;
-    this.throughRef = false;
 }
 
 /**

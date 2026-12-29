@@ -1154,7 +1154,8 @@ f<bool> Evaluator.evalRefAssign(Frame& frame, SirId id, ConstValue& out) {
     return copied == MemResult::OK || this.failMemory(copied, node.header.span);
 }
 
-// An assignment of a struct that runs its destructor or its copy or move constructor. Nothing happens if a struct with a destructor is assigned to itself
+// An assignment of a struct that runs its destructor or its copy or move constructor. Nothing happens if a struct with a destructor is assigned to itself.
+// Otherwise its value is destructed once the copy is made, because it can own the source, and the copy takes its place
 f<bool> Evaluator.assignStruct(Frame& frame, const AssignNode& node) {
     const Span& span = node.header.span;
     ConstPointer place;
@@ -1162,14 +1163,29 @@ f<bool> Evaluator.assignStruct(Frame& frame, const AssignNode& node) {
     if !this.evalPlace(frame, node.lhs, place) || !this.evalRefTarget(frame, node.rhs, source) {
         return false;
     }
-    if isFunctionInstanceId(node.dtorFn) {
-        if place.allocation == source.allocation && place.offset == source.offset {
-            return true;
-        }
-        if !this.callConstructor(node.dtorFn, place, Vector<ConstPointer>(), span) {
-            return false;
-        }
+    if !isFunctionInstanceId(node.dtorFn) {
+        return this.copyStruct(frame, node, place, source);
     }
+    if place.allocation == source.allocation && place.offset == source.offset {
+        return true;
+    }
+    unsigned long size = 0ul;
+    ConstPointer copy;
+    if !this.getSize(this.valueTypeOf(this.typeOf(frame, node.lhs)), span, size) || !this.allocateTemp(size, span, copy) {
+        return false;
+    }
+    bool ok = this.copyStruct(frame, node, copy, source) && this.callConstructor(node.dtorFn, place, Vector<ConstPointer>(), span);
+    if ok {
+        const MemResult moved = this.memory.transfer(place, copy, size);
+        ok = moved == MemResult::OK || this.failMemory(moved, span);
+    }
+    this.memory.release(copy);
+    return ok;
+}
+
+// Build the value of an assignment of a struct in the memory at `place`, bit by bit or with the constructor of the assignment
+f<bool> Evaluator.copyStruct(Frame& frame, const AssignNode& node, const ConstPointer& place, const ConstPointer& source) {
+    const Span& span = node.header.span;
     if node.kind == AssignKind::MEMCPY {
         unsigned long size = 0ul;
         if !this.getSize(this.valueTypeOf(this.typeOf(frame, node.lhs)), span, size) {

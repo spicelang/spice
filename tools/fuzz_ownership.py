@@ -96,6 +96,8 @@ DESTINATIONS = {
     "fieldAssign": Destination("Wrapper x = Wrapper{{{T}()}};\n    BEGIN x.h = {e};"),
     "literalField": Destination("Wrapper x = Wrapper{{{e}}};"),
     "genericField": Destination("Box<{T}> x = Box<{T}>{{{e}}};"),
+    "refVarAssign": Destination("{T} y = make();\n    {T}& x = y;\n    BEGIN x = {e};"),
+    "refFieldAssign": Destination("{T} y = make();\n    RefWrapper x = RefWrapper{{y}};\n    BEGIN x.item = {e};"),
     "arrayLiteral": Destination("{T}[2] x = [{e}, make()];", in_array=True),
     "arrayAssign": Destination("{T}[2] x;\n    BEGIN x[0] = {e};", in_array=True),
     "byValueArg": Destination("byValue({e});"),
@@ -272,6 +274,10 @@ f<const {type_name}&> getConstRef(const {type_name}& value) {{
 }}
 
 p byValue({type_name} item) {{}}
+
+type RefWrapper struct {{
+    {type_name}& item
+}}
 
 type Taker struct {{
     int n
