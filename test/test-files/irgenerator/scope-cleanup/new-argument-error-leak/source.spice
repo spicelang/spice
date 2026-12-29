@@ -1,0 +1,45 @@
+// TEST: --sanitizer=address
+
+// `__new` allocates the memory after its arguments are evaluated: an argument that returns an error with `!` must not leak the allocation
+
+public type Named struct {
+    String name
+    int number
+}
+
+public p Named.ctor(String name, int number) {
+    this.name = name;
+    this.number = number;
+}
+
+f<Result<int>> getNumber(bool fail) {
+    if fail {
+        return err<int>(Error("failed"));
+    }
+    return ok(5);
+}
+
+f<Result<int>> newWithCtor(bool fail) {
+    heap Named* named = __new<Named>(String("a name that is long enough for the heap"), getNumber(fail)!);
+    const int number = named.number;
+    sDestruct(*named);
+    return ok(number);
+}
+
+f<Result<int>> newWithValue(bool fail) {
+    heap int* number = __new<int>(getNumber(fail)!);
+    return ok(*number);
+}
+
+// The pointer is evaluated first, the arguments second
+f<Result<int>> placementNew(bool fail) {
+    int storage = 1;
+    int* number = __placement_new<int>(&storage, getNumber(fail)!);
+    return ok(*number + storage);
+}
+
+f<int> main() {
+    printf("%d %d\n", newWithCtor(true).isOk(), newWithCtor(false).unwrap());
+    printf("%d %d\n", newWithValue(true).isOk(), newWithValue(false).unwrap());
+    printf("%d %d\n", placementNew(true).isOk(), placementNew(false).unwrap());
+}
