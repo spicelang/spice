@@ -213,6 +213,9 @@ that is not made by the loop belongs to somebody else, so the loop does not dest
 ternary with a reference and a temporary, that needs no destructor: it is a reference, that may refer to the temporary. The
 action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor is copied bit by bit.
 
+The pointee of a `heap T*` is a `T` without the `heap` qualifier, which belongs to the pointer. So `*ptr` is copied like any
+other place, and the pointer still owns its pointee.
+
 Phase 2 comes before the refactoring, because the errors are in released code. Phase 3 is a set of `[NFC]` changes where
 the matrix does not change, and fixes where it does.
 
