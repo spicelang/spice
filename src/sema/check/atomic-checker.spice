@@ -206,7 +206,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
                 String("A symbol of type ") + this.printer.getName(localType, false) + " cannot be accessed here");
             return makeUnresolvedExpr(store);
         }
-        TypedExpr expr;
+        TypedExpr expr = makePlaceExpr(noSirId(), localType);
         if isCapture {
             CaptureRefNode ref;
             ref.index = captureIndex;
@@ -221,7 +221,6 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
             expr.entry = makeLocalEntry(local);
             expr.alwaysConstructed = this.isAlwaysConstructedLocal(local, localType);
         }
-        expr.valueType = localType;
         return expr;
     }
     // The fields of the struct of a method come behind the locals and before the globals
@@ -384,11 +383,9 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, const Span& nameSpan, Symbol n
         return makeUnresolvedExpr(store);
     }
     // A global variable is no capture: a lambda reads and writes it where it is, like any other function
-    TypedExpr expr;
     GlobalRefNode ref;
     ref.global = entry.decl;
-    expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
-    expr.valueType = globalType;
+    TypedExpr expr = makePlaceExpr(this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id)), globalType);
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
     this.foldConstGlobal(entry.decl, globalType, expr, this.ctx.getSpan(id));
     return expr;
@@ -510,9 +507,7 @@ f<TypedExpr> AtomicChecker.finishFunctionReference(NodeId id, const NameEntry& e
     }
     GlobalRefNode ref;
     ref.global = entry.decl;
-    TypedExpr expr;
-    expr.node = this.ctx.sir.addGlobalRef(ref, functionType, this.ctx.getSpan(id));
-    expr.valueType = functionType;
+    TypedExpr expr = makePlaceExpr(this.ctx.sir.addGlobalRef(ref, functionType, this.ctx.getSpan(id)), functionType);
     expr.alwaysConstructed = this.isConstructedAtom(functionType);
     return expr;
 }
@@ -545,9 +540,7 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
         }
         LocalRefNode ref;
         ref.local = local;
-        TypedExpr expr;
-        expr.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id));
-        expr.valueType = localType;
+        TypedExpr expr = makePlaceExpr(this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id)), localType);
         expr.local = local;
         expr.entry = makeLocalEntry(local);
         return expr;
@@ -583,9 +576,7 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     }
     GlobalRefNode ref;
     ref.global = entry.decl;
-    TypedExpr expr;
-    expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
-    expr.valueType = globalType;
+    TypedExpr expr = makePlaceExpr(this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id)), globalType);
     return expr;
 }
 

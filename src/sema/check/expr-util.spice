@@ -23,13 +23,27 @@ import "@/syntax/ast/ast-node";
 /**
  * @param node The SIR node of an operator or a literal
  * @param valueType Its type
- * @return The result of an expression that has no place of its own. A place is made by the checker of the name, the dereference and the subscript
+ * @return The result of an expression that has no place of its own and makes its value, so nobody else owns it
  */
 public f<TypedExpr> makeTemporaryExpr(SirId node, const QualType& valueType) {
     TypedExpr expr;
     expr.node = node;
     expr.valueType = valueType;
+    expr.ownership = ValueOwnership::OWNED;
     expr.isTemporary = true;
+    return expr;
+}
+
+/**
+ * @param node The SIR node of a name, a field, a dereference or a subscript
+ * @param valueType Its type
+ * @return The result of an expression that names a place, which owns the value
+ */
+public f<TypedExpr> makePlaceExpr(SirId node, const QualType& valueType) {
+    TypedExpr expr;
+    expr.node = node;
+    expr.valueType = valueType;
+    expr.ownership = ValueOwnership::PLACE;
     return expr;
 }
 

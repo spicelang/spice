@@ -31,6 +31,16 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
+ * How a struct value reaches a new owner. A struct without the constructor that is asked for is copied bit by bit
+ */
+type OwnershipAction enum {
+    TAKE_OVER, // The target is the new owner of the value
+    MOVE, // The move constructor, or the copy constructor of a struct without one
+    COPY, // The copy constructor
+    ELIDE // A local variable that a return passes on
+}
+
+/**
  * The struct rules of the assignment: what a struct value is copied, moved or taken over with when it initializes a variable, a field or a
  * return value, or overwrites a variable. The decision is a copy or move constructor of the struct (a lookup like the call of a method), the take over of a
  * temporary, or a bit copy. The constructors are called implicitly, so one that belongs to another module has to be public (a hard error, the check goes on).
@@ -207,10 +217,25 @@ public f<bool> StructAssign.isMoveCtor(FunctionInstanceId ctor) {
  */
 public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
     TypeStore& store = this.sema.types;
-    if value.isTemporary || isRef(store, value.valueType) || value.local == noLocalId() {
+    if isRef(store, value.valueType) || value.local == noLocalId() {
         return false;
     }
     return matchesQual(store, this.ctx.getLocal(value.local).valueType, value.valueType, false, true, true);
+}
+
+/**
+ * The one decision about a struct value that reaches a new owner. Only the owner of the value counts, not the kind of the expression
+ */
+f<OwnershipAction> StructAssign.decide(const TypedExpr& value, bool isReturn) {
+    if isReturn && this.isReturnValueOptimizable(value) {
+        return OwnershipAction::ELIDE;
+    }
+    switch getOwnership(this.sema.types, value) {
+        case ValueOwnership::OWNED: { return OwnershipAction::TAKE_OVER; }
+        case ValueOwnership::EXPIRING: { return OwnershipAction::MOVE; }
+        case ValueOwnership::PLACE: { return OwnershipAction::COPY; }
+        default: { panic(Error("The owner of a struct value is not decided")); }
+    }
 }
 
 /**
@@ -246,20 +271,19 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         }
     }
     outcome.isStruct = true;
-    // A temporary is taken over by the target: it stops being tracked, so its scope does not destruct it
-    if !isRef(store, value.valueType) && value.isTemporary {
-        this.ctx.takeOverTemp(value.temp);
-        outcome.stealsTemporary = true;
-        return structType;
-    }
-    if isReturn && this.isReturnValueOptimizable(value) {
-        outcome.isReturnOptimized = true;
-        return structType;
-    }
-    if isRValueRef(store, value.valueType) {
-        outcome.ctor = this.implicitMoveCtor(value.valueType, node);
-    } else {
-        outcome.ctor = this.implicitCopyCtor(structType, node);
+    switch this.decide(value, isReturn) {
+        case OwnershipAction::TAKE_OVER: {
+            // The temporary stops being tracked, so its scope does not destruct it
+            this.ctx.takeOverTemp(value.temp);
+            outcome.stealsTemporary = true;
+            return structType;
+        }
+        case OwnershipAction::ELIDE: {
+            outcome.isReturnOptimized = true;
+            return structType;
+        }
+        case OwnershipAction::MOVE: { outcome.ctor = this.implicitMoveCtor(value.valueType, node); }
+        case OwnershipAction::COPY: { outcome.ctor = this.implicitCopyCtor(structType, node); }
     }
     outcome.isMove = this.isMoveCtor(outcome.ctor);
     // the type checker has looked up the constructor all the same). A declaration is left alone.

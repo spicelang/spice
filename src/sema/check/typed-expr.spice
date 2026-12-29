@@ -13,13 +13,26 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
+ * Who owns the value of an expression. It decides what happens to a struct value that reaches a new owner (media/specs/value-ownership.md)
+ */
+public type ValueOwnership enum {
+    NONE, // Not decided: an expression that could not be typed
+    OWNED, // Nobody else destructs the value, so a new owner takes it over
+    PLACE, // Something else owns the value and keeps it, so a new owner copies it
+    EXPIRING // Something else owns the value, but agrees to be moved from: the result of `move()`
+}
+
+/**
  * The result of checking an expression: the SIR node, its type and what the statements ask about it. The symbol table entry is not part of it: the locals are `local`, the anonymous entries of the temporaries
  * `temp`, and `sema/lifetime` follows their lifetimes.
  */
 public type TypedExpr struct {
     public SirId node // The SIR node of the expression, `noSirId()` if it has none
     public QualType valueType // An unresolved type (`TypeKind::UNRESOLVED`) means a revisit or an error that was reported
-    public bool isTemporary // The value has no place of its own. Decided by the place category of the SIR node (5a.5 decision)
+    // Who owns the value. Ask `getOwnership`, which takes the reference types into account
+    public ValueOwnership ownership
+    // The value has no place of its own, so it may bind to an rvalue reference. It does not tell who owns the value: the result of `a = b` is a temporary, but `a` owns it
+    public bool isTemporary
     public bool isSubscriptItem // The item of a subscript on an array or a pointer: the type checker sees a place, but the IR generator resets its entry, so it takes the value as a temporary
     // The entry that the expression stands for: the local variable of a name, the field of a member access, and the entry of the operand for a subscript and a
     // dereference. Assignments, `++` and `--` write it, so it is initialized from then on
@@ -46,6 +59,7 @@ public type TypedExpr struct {
 
 public p TypedExpr.ctor() {
     this.node = noSirId();
+    this.ownership = ValueOwnership::NONE;
     this.isTemporary = false;
     this.isSubscriptItem = false;
     this.entry = noEntry();
@@ -88,6 +102,21 @@ public f<bool> isUnresolvedType(const TypeStore& store, const QualType& qualType
 
 public f<bool> isUnresolvedExpr(const TypeStore& store, const TypedExpr& expr) {
     return isUnresolvedType(store, expr.valueType);
+}
+
+/**
+ * @param store The type store
+ * @param expr A checked expression
+ * @return Who owns the value. The type of a reference decides on its own: the referent belongs to someone else, also if a call returned the reference
+ */
+public f<ValueOwnership> getOwnership(const TypeStore& store, const TypedExpr& expr) {
+    if isRValueRef(store, expr.valueType) {
+        return ValueOwnership::EXPIRING;
+    }
+    if isRef(store, expr.valueType) {
+        return ValueOwnership::PLACE;
+    }
+    return expr.ownership;
 }
 
 /**

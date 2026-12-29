@@ -165,6 +165,11 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
         // An item of a subscript stays one.
         outExpr.isSubscriptItem = src.isSubscriptItem;
     }
+    // The cast of a struct makes no new value: it is still the one of the operand, with its owner, or the same temporary
+    if is(store, check.result, TypeKind::STRUCT) {
+        outExpr.ownership = getOwnership(store, src);
+        outExpr.temp = src.temp;
+    }
     outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
     outExpr.divZeroNode = src.divZeroNode;
     if src.isConstant && is(store, srcNoRef, TypeKind::STRING) && is(store, dstNoRef, TypeKind::PTR) {
@@ -218,9 +223,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             const QualType contained = getContained(store, unwrapped);
             DerefNode deref;
             deref.ptr = operand.node;
-            TypedExpr outExpr;
-            outExpr.node = this.ctx.sir.addDeref(deref, contained, span);
-            outExpr.valueType = contained;
+            TypedExpr outExpr = makePlaceExpr(this.ctx.sir.addDeref(deref, contained, span), contained);
             // The entry of the pointer: the state of a place that is reached through it is the one of the variable
             outExpr.entry = operand.entry;
             outExpr.isPointee = true;
@@ -402,9 +405,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     indexNode.base = operand.node;
     indexNode.index = index.node;
     indexNode.boundsCheck = operandKind == TypeKind::ARRAY;
-    TypedExpr outExpr;
-    outExpr.node = this.ctx.sir.addIndex(indexNode, itemType, this.ctx.getSpan(id));
-    outExpr.valueType = itemType;
+    TypedExpr outExpr = makePlaceExpr(this.ctx.sir.addIndex(indexNode, itemType, this.ctx.getSpan(id)), itemType);
     // The entry of the array or pointer: writing an element initializes the variable
     outExpr.entry = operand.entry;
     outExpr.isPointee = operandKind != TypeKind::ARRAY; // The elements of an array are a part of the variable, the pointee of a pointer is not

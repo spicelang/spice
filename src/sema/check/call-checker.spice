@@ -393,9 +393,7 @@ f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode&
  */
 f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNode& node, const CallTarget& target, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
-    TypedExpr receiver;
-    receiver.node = this.makeTargetRef(call, target);
-    receiver.valueType = target.valueType;
+    TypedExpr receiver = makePlaceExpr(this.makeTargetRef(call, target), target.valueType);
     receiver.local = target.local;
     return this.checkMethodCall(call, node, receiver, args, argNodes, templateTypes);
 }

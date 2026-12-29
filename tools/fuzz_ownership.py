@@ -46,6 +46,7 @@ class Source:
     expression: str
     ownership: str
     is_reference: bool = False  # The expression has a reference type, so a 'dyn' variable binds to it
+    copies: int = 0  # The copies, that the expression makes itself
 
 
 SOURCES = {
@@ -63,6 +64,11 @@ SOURCES = {
     "ternaryMixed": Source("(flag ? a : make())", PLACE),
     "ctorCall": Source("{T}()", OWNED),
     "valueCall": Source("make()", OWNED),
+    "assignment": Source("(a = b)", PLACE, copies=1),
+    "ternaryAssignment": Source("(flag ? (a = b) : make())", PLACE, copies=1),
+    "castRef": Source("cast<{T}>(a)", PLACE),
+    "castField": Source("cast<{T}>(w.h)", PLACE),
+    "castCall": Source("cast<{T}>(make())", OWNED),
     "ternaryOwned": Source("(flag ? make() : make())", OWNED),
     "move": Source("move(loc)", EXPIRING),
 }
@@ -193,10 +199,10 @@ def expected_operations(case: Case) -> tuple[int, int] | None:
     if not kind.counted or not destination.counts:
         return None
     if needs_copy(case):
-        return 1, 0
+        return source.copies + 1, 0
     if source.ownership == EXPIRING:
         return (0, 1) if kind.movable else (1, 0)
-    return 0, 0
+    return source.copies, 0
 
 
 def render(case: Case) -> str:
