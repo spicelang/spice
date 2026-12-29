@@ -17,6 +17,11 @@ p Text.ctor(const Text& other) {
     printf("copy ");
 }
 
+p Text.ctor(Text&& other) {
+    this.value = other.value;
+    printf("move ");
+}
+
 p Text.dtor() {
     printf("dtor ");
 }
@@ -67,6 +72,16 @@ p test(bool condition) {
     {
         Text x = condition ? (a = b) : make();
         show("ternary", x);
+    }
+    {
+        // Only the chosen side is copied, and only once
+        Text x = condition ? (a = b) : (b = a);
+        show("ternary of assignments", x);
+    }
+    {
+        Text moved = make();
+        Text x = condition ? cast<Text>(move(moved)) : make();
+        show("ternary of a moved cast", x);
     }
     {
         Text x = returnAssigned(a, b);

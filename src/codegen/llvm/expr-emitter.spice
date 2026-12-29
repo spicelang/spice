@@ -643,18 +643,11 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
         return makePlaceResult(phi);
     }
     if anyCopies {
-        // One copy is the result by itself, if both sides copy, the copies are copied into the result
-        llvm::Value resultPtr = phi;
-        if node.trueCopies && node.falseCopies {
-            resultPtr = ctx.insertAlloca(node.header.valueType);
-            Vector<llvm::Value> ctorArgs;
-            ctorArgs.pushBack(phi);
-            emitCtorOrDtorCall(ctx, resultPtr, node.copyCtor, ctorArgs);
-        }
+        // The copy that the chosen branch made is the result by itself, also if both sides copy: another copy of it would leave it without an owner
         if ctx.valueTemps.contains(id.index) {
-            ctx.bindValueTemp(id, resultPtr);
+            ctx.bindValueTemp(id, phi);
         }
-        return makePlaceResult(resultPtr);
+        return makePlaceResult(phi);
     }
     // A struct that needs a destructor lives in the slot of the temporary that keeps track of it. Somebody who took the temporary over (the return) needs none
     ExprResult res = makeValueResult(phi);

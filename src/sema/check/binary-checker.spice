@@ -310,8 +310,9 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     }
     FunctionInstanceId copyCtor = noFunctionInstanceId();
     if trueCopies || falseCopies {
-        // If only moved values (the results of `move()`) are copied, they are moved instead
-        const bool onlyMovedSides = (!trueCopies || trueIsMoved) && (!falseCopies || falseIsMoved);
+        // If only moved values (the results of `move()`, also behind a cast) are copied, they are moved instead
+        const bool onlyMovedSides = (!trueCopies || getOwnership(store, trueSide) == ValueOwnership::EXPIRING) &&
+            (!falseCopies || getOwnership(store, falseSide) == ValueOwnership::EXPIRING);
         const QualType structType = removeReferenceWrapper(store, trueSide.valueType);
         copyCtor = onlyMovedSides ? this.structs.implicitMoveCtor(structType, id) : this.structs.implicitCopyCtor(structType, id);
         if !isFunctionInstanceId(copyCtor) {

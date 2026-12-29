@@ -66,6 +66,8 @@ SOURCES = {
     "valueCall": Source("make()", OWNED),
     "assignment": Source("(a = b)", PLACE, copies=1),
     "ternaryAssignment": Source("(flag ? (a = b) : make())", PLACE, copies=1),
+    "ternaryAssignments": Source("(flag ? (a = b) : (b = a))", PLACE, copies=1),
+    "ternaryCastMove": Source("(flag ? cast<{T}>(move(loc)) : make())", EXPIRING),
     "castRef": Source("cast<{T}>(a)", PLACE),
     "castField": Source("cast<{T}>(w.h)", PLACE),
     "castCall": Source("cast<{T}>(make())", OWNED),
