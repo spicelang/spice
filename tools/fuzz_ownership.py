@@ -70,6 +70,7 @@ SOURCES = {
     "ternaryCastMove": Source("(flag ? cast<{T}>(move(loc)) : make())", EXPIRING),
     "castRef": Source("cast<{T}>(a)", PLACE),
     "castField": Source("cast<{T}>(w.h)", PLACE),
+    "castMove": Source("cast<{T}>(move(loc))", EXPIRING),
     "castCall": Source("cast<{T}>(make())", OWNED),
     "ternaryOwned": Source("(flag ? make() : make())", OWNED),
     "move": Source("move(loc)", EXPIRING),
@@ -99,6 +100,7 @@ DESTINATIONS = {
     "arrayAssign": Destination("{T}[2] x;\n    BEGIN x[0] = {e};", in_array=True),
     "byValueArg": Destination("byValue({e});"),
     "lambdaArg": Destination("p({T}) l = p({T} item) {{}};\n    BEGIN l({e});"),
+    "newArg": Destination("Taker x = Taker{{1}};\n    BEGIN __placement_new<Taker>(&x, {e});"),
     "returnValue": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    return {e};\n}}", elides_local=True),
     "resultVar": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    result = {e};\n}}"),
     "pushBack": Destination("Vector<{T}> x;\n    BEGIN x.pushBack({e});", counts=False, copies_always=True),
@@ -113,6 +115,7 @@ class Kind:
     counted: bool  # Whether the constructors and destructors are counted
     movable: bool = False
     copyable: bool = True
+    destructible: bool = True  # Whether the struct has a destructor
     value: str = "{}.s"  # Reads the content of a value
     value_format: str = "%s"
 
@@ -130,6 +133,9 @@ KINDS = {
     "move": Kind(counted_struct(True), "H", True, True),
     "nested": Kind(counted_struct(False) + "\ntype N struct {\n    H h\n}\n", "N", True, value="{}.h.s"),
     "generic": Kind(counted_struct(False) + "\ntype T dyn;\ntype G<T> struct {\n    T v\n}\n", "G<H>", True, value="{}.v.s"),
+    "copyOnly": Kind('type H struct {\n    int n\n}\n\npublic p H.ctor() {\n    this.n = 1;\n    printf("C\\n");\n}\n\n'
+                     'public p H.ctor(const H& other) {\n    this.n = other.n;\n    printf("K\\n");\n}\n', "H", True, destructible=False,
+                     value="{}.n", value_format="%d"),
     "plain": Kind("type H struct {\n    String s\n}\n\np H.ctor() {\n    this.s = String(\"a value, that is long enough to live on the heap\");\n}\n",
                   "H", False),
     "trivial": Kind("type H struct {\n    int n\n}\n\np H.ctor() {\n    this.n = 1;\n}\n", "H", False, value="{}.n", value_format="%d"),
@@ -188,7 +194,9 @@ def known_failures() -> dict[str, str]:
     return {
         # An array literal rejects a value of a reference type next to a value
         **group("rejected", "arrayLiteral", references, everything),
-        **group("rejected", "arrayLiteral", "ternaryMixed", "trivial"),
+        # A ternary with a reference and a temporary, that needs no destructor, is a reference
+        **group("rejected", "arrayLiteral", "ternaryMixed", "trivial copyOnly"),
+        **group("operations", "declDyn", "ternaryMixed", "copyOnly"),
         # A struct, that cannot be copied, gets a copy of one pointee
         **{case.name: "accepted" for case in cases if case.kind == "heap" and needs_copy(case)
            and not (case.destination == "arrayLiteral" and case.source in references.split())},
@@ -260,6 +268,14 @@ f<const {type_name}&> getConstRef(const {type_name}& value) {{
 
 p byValue({type_name} item) {{}}
 
+type Taker struct {{
+    int n
+}}
+
+p Taker.ctor({type_name} item) {{
+    this.n = 2;
+}}
+
 """
     if function:
         text += function + "\n\n"
@@ -292,6 +308,8 @@ def check_output(case: Case, output: str) -> tuple[str, str]:
     constructed = sum(1 for line in lines if line in ("C", "K", "M"))
     destructed = sum(1 for line in lines if line == "D")
     leaks_elements = uses_array(case) and not ARRAYS_DESTRUCT
+    if not KINDS[case.kind].destructible:
+        constructed = destructed
     if constructed < destructed or (constructed != destructed and not leaks_elements):
         return "unbalanced", f"{constructed} constructions, {destructed} destructions"
     expected = expected_operations(case)

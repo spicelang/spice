@@ -47,12 +47,8 @@ dtor 12
 -- ctor succeeds
 dtor 12
 -- new fails
-copy 122
-dtor 122
 dtor 22
 -- new succeeds
-copy 122
-dtor 122
 dtor 22
 -- placement new fails
 copy 123

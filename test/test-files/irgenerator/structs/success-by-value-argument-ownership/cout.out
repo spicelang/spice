@@ -1,0 +1,13 @@
+ctor 
+place: copy text(41) dtor 
+temporary: ctor text(41) dtor 
+move: move text(41) dtor 
+move behind a cast: move text(41) dtor 
+number place: copy number(5) 
+number temporaries: number(3) number(4) 
+lambda: lambda(3) copy lambda(5) 
+new place: copy consumer(41) dtor 
+new temporary: ctor consumer(41) dtor 
+new move: move consumer(41) dtor 
+a value, that is long enough for the heap
+dtor 

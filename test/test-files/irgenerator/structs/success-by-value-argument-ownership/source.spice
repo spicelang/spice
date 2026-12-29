@@ -1,0 +1,108 @@
+// TEST: --sanitizer=address
+
+import "std/runtime/memory_rt";
+
+// A by-value parameter takes a temporary over, moves the result of move() and copies any other value. The arguments of __new
+// follow the same rules.
+type Text struct {
+    String value
+}
+
+p Text.ctor(string value) {
+    this.value = String(value);
+    printf("ctor ");
+}
+
+p Text.ctor(const Text& other) {
+    this.value = other.value;
+    printf("copy ");
+}
+
+p Text.ctor(Text&& other) {
+    this.value = other.value;
+    printf("move ");
+}
+
+p Text.dtor() {
+    printf("dtor ");
+}
+
+// Has a copy constructor, but needs no destructor
+type Number struct {
+    int value
+}
+
+p Number.ctor(int value) {
+    this.value = value;
+}
+
+p Number.ctor(const Number& other) {
+    this.value = other.value;
+    printf("copy ");
+}
+
+type Consumer struct {
+    unsigned long length
+}
+
+p Consumer.ctor(Text text) {
+    this.length = text.value.getLength();
+    printf("consumer(%d) ", this.length);
+}
+
+f<Text> makeText() {
+    return Text("a value, that is long enough for the heap");
+}
+
+f<Number> makeNumber() {
+    return Number(3);
+}
+
+p takeText(Text text) {
+    printf("text(%d) ", text.value.getLength());
+}
+
+p takeNumber(Number number) {
+    printf("number(%d) ", number.value);
+}
+
+p test() {
+    Text text = makeText();
+    Number number = Number(5);
+    printf("\nplace: ");
+    takeText(text);
+    printf("\ntemporary: ");
+    takeText(makeText());
+    printf("\nmove: ");
+    takeText(move(text));
+    printf("\nmove behind a cast: ");
+    takeText(cast<Text>(move(text)));
+    printf("\nnumber place: ");
+    takeNumber(number);
+    printf("\nnumber temporaries: ");
+    takeNumber(makeNumber());
+    takeNumber(Number(4));
+    printf("\nlambda: ");
+    p(Number) lambda = p(Number item) {
+        printf("lambda(%d) ", item.value);
+    };
+    lambda(makeNumber());
+    lambda(number);
+    printf("\nnew place: ");
+    heap Consumer* fromPlace = __new<Consumer>(text);
+    printf("\nnew temporary: ");
+    heap Consumer* fromTemporary = __new<Consumer>(makeText());
+    printf("\nnew move: ");
+    heap Consumer* fromMove = __new<Consumer>(move(text));
+    printf("\n");
+    sDelete(fromPlace);
+    sDelete(fromTemporary);
+    sDelete(fromMove);
+    // The source must still be intact
+    printf("%s\n", text.value);
+}
+
+f<int> main() {
+    test();
+    printf("\n");
+}

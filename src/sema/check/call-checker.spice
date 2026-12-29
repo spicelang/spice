@@ -994,49 +994,14 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
         return false;
     }
     ctor = match.instance;
-    return this.buildNewArgs(call, match, first, argIds);
-}
-
-/**
- * The `Arg` of each argument of the constructor of `__new` and `__placement_new`. The copy constructors are looked up for all parameters first, with the hard
- * error of their visibility
- *
- * @param argIds Receives the `Arg` nodes
- * @return Whether all arguments are built. The body was marked as incomplete otherwise (a struct without an instance as parameter, 5d)
- */
-f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& match, unsigned long first, Vector<SirId>& argIds) {
-    TypeStore& store = *this.ctx.types;
-    const Vector<QualType> params = this.matcher.getParamTypes(match);
-    Vector<FunctionInstanceId> copyCtors;
-    for unsigned long i = 0ul; i < params.getSize(); i++ {
-        FunctionInstanceId copyCtor = noFunctionInstanceId();
-        if is(store, params.get(i), TypeKind::STRUCT) && !this.isDecided(params.get(i)) {
-            this.ctx.markUnsupported();
-            return false;
-        }
-        if isOwnedByValueParam(this.structs.queries, params.get(i)) {
-            copyCtor = this.structs.implicitCopyCtor(toNonConst(params.get(i)), call.node);
-        }
-        copyCtors.pushBack(copyCtor);
-    }
+    // The arguments are passed like the ones of any other call. The body was marked as incomplete if one cannot be built
+    Vector<TypedExpr> args;
+    Vector<NodeId> argNodes;
     for unsigned long i = first; i < call.args.getSize(); i++ {
-        const TypedExpr& value = call.args.get(i);
-        const unsigned long paramIndex = i - first;
-        ArgNode arg;
-        arg.expr = value.node;
-        arg.passing = ArgPassing::BY_VALUE;
-        if paramIndex < params.getSize() {
-            if isRef(store, params.get(paramIndex)) {
-                arg.passing = ArgPassing::BY_REF;
-            } else if isFunctionInstanceId(copyCtors.get(paramIndex)) {
-                arg.passing = ArgPassing::BY_COPY;
-                arg.ctorFn = copyCtors.get(paramIndex);
-            }
-        }
-        argIds.pushBack(this.ctx.sir.addArg(arg, value.valueType, this.ctx.getSpan(call.argNodes.get(i))));
-        this.structs.recordPendingValue(call.argNodes.get(i), value, arg.ctorFn);
+        args.pushBack(call.args.get(i));
+        argNodes.pushBack(call.argNodes.get(i));
     }
-    return true;
+    return this.buildArgs(call.node, match, args, argNodes, argIds);
 }
 
 /**

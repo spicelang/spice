@@ -60,8 +60,9 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
             const QualType& param = params.get(i);
             const QualType valueType = removeReferenceWrapper(store, value.valueType);
             if isOwnedByValueParam(structs.queries, param) && is(store, valueType, TypeKind::STRUCT) {
-                if isExtCallee || isRef(store, value.valueType) || !value.hasTemp() {
-                    arg.ctorFn = isRValueRef(store, value.valueType) ? structs.implicitMoveCtor(valueType, call) : structs.implicitCopyCtor(valueType, call);
+                const OwnershipAction action = structs.decide(value, false);
+                if isExtCallee || action != OwnershipAction::TAKE_OVER {
+                    arg.ctorFn = action == OwnershipAction::MOVE ? structs.implicitMoveCtor(valueType, call) : structs.implicitCopyCtor(valueType, call);
                     if isFunctionInstanceId(arg.ctorFn) {
                         arg.passing = structs.isMoveCtor(arg.ctorFn) ? ArgPassing::BY_MOVE : ArgPassing::BY_COPY;
                     }

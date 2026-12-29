@@ -33,7 +33,7 @@ import "@/syntax/ast/ast-node";
 /**
  * How a struct value reaches a new owner. A struct without the constructor that is asked for is copied bit by bit
  */
-type OwnershipAction enum {
+public type OwnershipAction enum {
     TAKE_OVER, // The target is the new owner of the value
     MOVE, // The move constructor, or the copy constructor of a struct without one
     COPY, // The copy constructor
@@ -225,8 +225,11 @@ public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
 
 /**
  * The one decision about a struct value that reaches a new owner. Only the owner of the value counts, not the kind of the expression
+ *
+ * @param value The value
+ * @param isReturn Whether it is the value of a return statement, which passes a local variable on
  */
-f<OwnershipAction> StructAssign.decide(const TypedExpr& value, bool isReturn) {
+public f<OwnershipAction> StructAssign.decide(const TypedExpr& value, bool isReturn) {
     if isReturn && this.isReturnValueOptimizable(value) {
         return OwnershipAction::ELIDE;
     }

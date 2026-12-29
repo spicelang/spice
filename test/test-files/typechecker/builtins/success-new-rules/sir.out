@@ -57,7 +57,7 @@ fn p H_6.ctor(%flag: bool, %c: const C_6&) {
 }
 
 fn p test_6() {
-  let %h: heap H_6* = NewCall(_, [copy StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_6} : C_6 via C_6.ctor(const C_6&)]) @{ctorFn=H_6.ctor(C_6)} : heap H_6*
+  let %h: heap H_6* = NewCall(_, [StructLit(FieldInit(int(1)) @{fieldIndex=#0}) @{structInstance=C_6} : C_6]) @{ctorFn=H_6.ctor(C_6)} : heap H_6*
   exit { free %h; end %h }
 }
 
