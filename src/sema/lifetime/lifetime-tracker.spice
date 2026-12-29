@@ -226,11 +226,13 @@ public p LifetimeTracker.insertPendingCopy(NodeId declNode, const QualType& copy
  * Record the destructor of a temporary that a literal or a call took over: an error propagation before the literal is complete or the call is made runs it
  *
  * @param temp The temporary, which is not tracked anymore
+ * @param producer The index of the SIR node of the value that is taken over. A cast around the node that made the temporary passes it on
  * @param dtor The destructor of the temporary
  */
-public p LifetimeTracker.setPendingDtor(TempId temp, FunctionInstanceId dtor) {
+public p LifetimeTracker.setPendingDtor(TempId temp, unsigned int producer, FunctionInstanceId dtor) {
     assert !this.isTempTracked(temp);
     TempInfo& info = this.temps.get(cast<unsigned long>(temp.index));
+    info.producer = producer;
     info.pendingDtor = dtor;
 }
 

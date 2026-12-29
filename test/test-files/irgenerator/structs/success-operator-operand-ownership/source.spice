@@ -97,6 +97,22 @@ f<Result<int>> failRightOperand() {
     return ok(makeText() + failText()!);
 }
 
+f<Result<int>> failBehindCast() {
+    return ok(cast<Text>(makeText()) + failText()!);
+}
+
+// A comparison checks its right operand first, but evaluates the left one first
+f<Result<bool>> failRightOperandOfComparison() {
+    return ok(makeText() == failText()!);
+}
+
+p takeTexts(Text _first, Text _second) {}
+
+f<Result<int>> failArgumentBehindCast() {
+    takeTexts(cast<Text>(makeText()), failText()!);
+    return ok(1);
+}
+
 f<Result<int>> failAfterSubscript(Table& table) {
     return ok(table[makeText()] + failNumber()!);
 }
@@ -133,6 +149,12 @@ p test() {
     table += makeText();
     printf("\nright operand fails: ");
     printf("%d ", failRightOperand().isErr());
+    printf("\nright operand fails after a cast: ");
+    printf("%d ", failBehindCast().isErr());
+    printf("\nright operand of comparison fails: ");
+    printf("%d ", failRightOperandOfComparison().isErr());
+    printf("\nargument fails after a cast: ");
+    printf("%d ", failArgumentBehindCast().isErr());
     printf("\nfails after subscript: ");
     printf("%d ", failAfterSubscript(table).isErr());
     printf("\nleft operand of assignment fails: ");

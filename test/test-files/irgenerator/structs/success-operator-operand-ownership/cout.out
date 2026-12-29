@@ -10,6 +10,9 @@ subscript place: copy subscript(41) dtor
 subscript temporary: ctor subscript(41) dtor 
 compound assignment: ctor add(41) dtor 
 right operand fails: ctor dtor 1 
+right operand fails after a cast: ctor dtor 1 
+right operand of comparison fails: ctor dtor 1 
+argument fails after a cast: ctor dtor 1 
 fails after subscript: ctor subscript(41) dtor 1 
 left operand of assignment fails: ctor dtor 1 
 a value, that is long enough for the heap, a value, that is long enough for the heap

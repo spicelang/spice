@@ -24,6 +24,7 @@ import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -210,11 +211,14 @@ public f<OwnershipAction> StructAssign.decideArg(NodeId node, const TypedExpr& v
  * @param node The node of the value
  * @param value The value
  * @param ctor The copy or move constructor that makes the copy, none for a value that is taken over as it is
+ * @param isCheckedInOrder Whether the values are checked in the order in which they are evaluated. A comparison checks its right operand first. Without the
+ * order, any error propagation of the body counts: the drop elaboration only destructs the values that wait at an error propagation
  */
-public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, FunctionInstanceId ctor) {
+public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, FunctionInstanceId ctor, bool isCheckedInOrder = true) {
     const bool isCopied = isFunctionInstanceId(ctor);
     const bool isTakenOver = value.hasTemp() && !this.ctx.lifetime.isTempTracked(value.temp);
-    if (!isCopied && !isTakenOver) || !this.ctx.canFailAfter(value.node) {
+    const bool canFail = isCheckedInOrder ? this.ctx.canFailAfter(value.node) : isSirId(this.ctx.getLastErrPropagation());
+    if (!isCopied && !isTakenOver) || !canFail {
         return;
     }
     const QualType structType = removeReferenceWrapper(this.sema.types, value.valueType);
@@ -228,7 +232,7 @@ public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, Fu
     if isCopied {
         this.ctx.addPendingCopy(node, structType, value.node, dtor);
     } else {
-        this.ctx.lifetime.setPendingDtor(value.temp, dtor);
+        this.ctx.lifetime.setPendingDtor(value.temp, value.node.index, dtor);
     }
 }
 

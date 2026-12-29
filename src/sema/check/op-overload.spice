@@ -164,7 +164,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         arg.expr = operand.node;
         if this.structs.decideArg(node, operand, false, arg) == OwnershipAction::TAKE_OVER {
             // A later operand can return an error, before the function gets the temporary
-            this.structs.recordPendingValue(node, operand, arg.ctorFn);
+            this.structs.recordPendingValue(node, operand, arg.ctorFn, false);
             operandIds.pushBack(operand.node);
             continue;
         }
@@ -175,7 +175,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         operandIds.pushBack(this.ctx.sir.addArg(arg, operand.valueType, this.ctx.getSpan(node)));
         // Only the subscript copies an operand before the next one is evaluated
         if name == "op.subscript" {
-            this.structs.recordPendingValue(node, operand, arg.ctorFn);
+            this.structs.recordPendingValue(node, operand, arg.ctorFn, false);
         }
     }
     OpOverloadCallNode call;
