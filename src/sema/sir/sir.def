@@ -278,6 +278,7 @@ node FOREACH stmt
   field next: FunctionInstanceId
   field itemBinding: LocalId
   field itemCtor: FunctionInstanceId
+  field itemInitDtor: FunctionInstanceId
 
 node CASE stmt
   list values: EXPR

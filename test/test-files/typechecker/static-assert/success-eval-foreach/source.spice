@@ -90,6 +90,28 @@ f<int> returnsFromAForeachOverAnIteratorObject() {
     return found * 100 + holder.counter.current;
 }
 
+type Guard struct {
+    int* drops
+}
+
+p Guard.ctor(int* drops) {
+    this.drops = drops;
+}
+
+p Guard.dtor() {
+    *this.drops += 1;
+}
+
+// In each round, the value of the initializer and the item are destructed
+f<int> destructsTheItemInitializer() {
+    int drops = 0;
+    Guard[2] guards = [Guard(&drops), Guard(&drops)];
+    foreach Guard item = Guard(&drops) : guards {
+    }
+    return drops;
+}
+
+static_assert(destructsTheItemInitializer() == 4, "destructs the item initializer");
 static_assert(runsForeachLoops() == 16, "runs foreach loops");
 static_assert(bindsForeachItemsByReference() == 60, "binds foreach items by reference");
 static_assert(runsTheItemInitializerBeforeTheIterator() == 1212, "runs the item initializer before the iterator");

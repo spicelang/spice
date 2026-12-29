@@ -355,6 +355,9 @@ p writeForeachAttrs(StringStream& out, ISirNames* names, const SirStore& store, 
     if node.itemCtor.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "itemCtor") {
         out << "=" << names.getFunctionName(node.itemCtor);
     }
+    if node.itemInitDtor.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "itemInitDtor") {
+        out << "=" << names.getFunctionName(node.itemInitDtor);
+    }
 }
 
 p writeSwitchAttrs(StringStream& out, ISirNames* _names, const SirStore& store, SirId id, const String& skip, bool& any) {

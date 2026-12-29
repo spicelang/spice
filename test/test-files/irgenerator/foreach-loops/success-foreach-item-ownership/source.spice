@@ -1,0 +1,135 @@
+// TEST: --sanitizer=address
+
+import "std/data/pair";
+import "std/data/vector";
+import "std/iterator/iterator";
+
+type T dyn;
+
+// The item of a foreach loop is a copy of a value that the iterator refers to. The value of an initializer of the item is destructed before the item replaces
+// it. An iterator that is not made by the loop is not destructed by it.
+int LastId = 0;
+
+public type Text struct {
+    String value
+    int id
+}
+
+public p Text.ctor(string value) {
+    this.value = String(value);
+    this.id = ++LastId;
+    printf("ctor(%d) ", this.id);
+}
+
+public p Text.ctor(const Text& other) {
+    this.value = other.value;
+    this.id = ++LastId;
+    printf("copy(%d<-%d) ", this.id, other.id);
+}
+
+public p Text.dtor() {
+    printf("dtor(%d) ", this.id);
+}
+
+// An iterator that owns its item
+type Repeat<T> struct : IIterator<T> {
+    T item
+    unsigned long round
+}
+
+p Repeat.ctor(const T& item) {
+    this.item = item;
+    this.round = 0ul;
+}
+
+p Repeat.dtor() {
+    printf("iterator ");
+}
+
+public f<T&> Repeat.get() {
+    return this.item;
+}
+
+public f<Pair<unsigned long, T&>> Repeat.getIdx() {
+    return Pair<unsigned long, T&>(this.round, this.item);
+}
+
+public f<bool> Repeat.isValid() {
+    return this.round < 2ul;
+}
+
+public p Repeat.next() {
+    this.round++;
+}
+
+f<Result<Text>> failText() {
+    return err<Text>(Error("no text"));
+}
+
+f<Result<int>> failInitializer(Vector<Text>& texts) {
+    foreach Text item = failText()! : texts {
+        printf("not reached ");
+    }
+    return ok(1);
+}
+
+f<Result<int>> failBody(Vector<Text>& texts) {
+    foreach Text item = Text("initializer") : texts {
+        const Text _text = failText()!;
+    }
+    return ok(1);
+}
+
+p test() {
+    Vector<Text> texts;
+    texts.pushBack(Text("the first text, that is long enough for the heap"));
+    texts.pushBack(Text("the second text, that is long enough for the heap"));
+    printf("\nvalue: ");
+    foreach Text item : texts {
+        printf("item(%d) ", item.id);
+    }
+    printf("\nindex and value: ");
+    foreach long index, Text item : texts {
+        printf("item(%d, %d) ", index, item.id);
+    }
+    printf("\nreference: ");
+    foreach const Text& item : texts {
+        printf("item(%d) ", item.id);
+    }
+    printf("\ninferred: ");
+    foreach dyn item : texts {
+        printf("item(%d) ", item.id);
+    }
+    printf("\ntemporary initializer: ");
+    foreach Text item = Text("initializer") : texts {
+        printf("item(%d) ", item.id);
+    }
+    printf("\nplace initializer: ");
+    foreach long _index, Text item = texts.get(0) : texts {
+        printf("item(%d) ", item.id);
+        break;
+    }
+    printf("\nfailing initializer: %d ", failInitializer(texts).isErr());
+    printf("\nfailing body: %d ", failBody(texts).isErr());
+    printf("\niterator: ");
+    Repeat<Text> repeat = Repeat<Text>(texts.get(0));
+    if repeat.isValid() {
+        foreach Text item : repeat {
+            printf("item(%d) ", item.id);
+        }
+    }
+    // The iterator outlives the block of the loop
+    printf("\niterator after the loop: %d %s", repeat.item.id, repeat.item.value);
+    printf("\ntemporary iterator: ");
+    if texts.getSize() == 2ul {
+        foreach Text item : Repeat<Text>(texts.get(1)) {
+            printf("item(%d) ", item.id);
+        }
+    }
+    printf("\nend: ");
+}
+
+f<int> main() {
+    test();
+    printf("\n");
+}

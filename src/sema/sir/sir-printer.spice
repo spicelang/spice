@@ -601,6 +601,8 @@ p writeForeach(StringStream& out, const SirStore& store, SirId id) {
     writeSirIndex(out, node.itemBinding.index);
     out << ", itemCtor=";
     writeSirIndex(out, node.itemCtor.index);
+    out << ", itemInitDtor=";
+    writeSirIndex(out, node.itemInitDtor.index);
     out << ")";
 }
 

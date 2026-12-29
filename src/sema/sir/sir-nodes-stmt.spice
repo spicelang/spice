@@ -132,6 +132,7 @@ public type ForeachNode struct {
     public FunctionInstanceId next
     public LocalId itemBinding
     public FunctionInstanceId itemCtor
+    public FunctionInstanceId itemInitDtor
 }
 
 public p ForeachNode.ctor() {
@@ -148,6 +149,7 @@ public p ForeachNode.ctor() {
     this.next = noFunctionInstanceId();
     this.itemBinding = noLocalId();
     this.itemCtor = noFunctionInstanceId();
+    this.itemInitDtor = noFunctionInstanceId();
 }
 
 /**
