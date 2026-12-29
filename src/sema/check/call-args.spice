@@ -15,7 +15,6 @@ import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
-import "@/sema/model/instances";
 import "@/sema/model/triviality";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
@@ -60,18 +59,9 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
             const QualType& param = params.get(i);
             const QualType valueType = removeReferenceWrapper(store, value.valueType);
             if isOwnedByValueParam(structs.queries, param) && is(store, valueType, TypeKind::STRUCT) {
-                const OwnershipAction action = structs.decide(value, false);
-                if isExtCallee || action != OwnershipAction::TAKE_OVER {
-                    arg.ctorFn = action == OwnershipAction::MOVE ? structs.implicitMoveCtor(valueType, call) : structs.implicitCopyCtor(valueType, call);
-                    if isFunctionInstanceId(arg.ctorFn) {
-                        arg.passing = structs.isMoveCtor(arg.ctorFn) ? ArgPassing::BY_MOVE : ArgPassing::BY_COPY;
-                    }
-                    // An external function does not destruct its by-value parameters, so the copy is a temporary that the caller destructs
-                    copyNeedsDtor = isExtCallee;
-                } else {
-                    // The temporary moves into the parameter: the called function owns it, so the caller must not destruct it any more
-                    ctx.takeOverTempInOwnScope(value.temp);
-                }
+                structs.decideArg(call, value, isExtCallee, arg);
+                // An external function does not destruct its by-value parameters, so the copy is a temporary that the caller destructs
+                copyNeedsDtor = isExtCallee;
             } else if isRef(store, param) {
                 arg.passing = ArgPassing::BY_REF;
             }

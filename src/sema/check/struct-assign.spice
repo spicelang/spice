@@ -23,6 +23,9 @@ import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
@@ -175,17 +178,47 @@ public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structTyp
 }
 
 /**
+ * How a by-value parameter that owns its argument gets the value of it: the one of a call, or the operand of an overloaded operator
+ *
+ * @param node The node of the errors
+ * @param value The argument, a struct or a reference to one
+ * @param mustCopy Whether the parameter always gets a copy: an external function does not destruct its parameters
+ * @param arg Receives the constructor and how the argument is passed. It is left alone if the parameter takes the temporary over
+ * @return The decision
+ */
+public f<OwnershipAction> StructAssign.decideArg(NodeId node, const TypedExpr& value, bool mustCopy, ArgNode& arg) {
+    OwnershipAction action = this.decide(value, false);
+    if action == OwnershipAction::TAKE_OVER {
+        if !mustCopy {
+            // The temporary moves into the parameter: the called function owns it, so the caller must not destruct it any more
+            this.ctx.takeOverTempInOwnScope(value.temp);
+            return action;
+        }
+        action = OwnershipAction::COPY;
+    }
+    const QualType structType = removeReferenceWrapper(this.sema.types, value.valueType);
+    arg.ctorFn = action == OwnershipAction::MOVE ? this.implicitMoveCtor(structType, node) : this.implicitCopyCtor(structType, node);
+    if isFunctionInstanceId(arg.ctorFn) {
+        arg.passing = this.isMoveCtor(arg.ctorFn) ? ArgPassing::BY_MOVE : ArgPassing::BY_COPY;
+    }
+    return action;
+}
+
+/**
  * A value that a literal or a call takes over, or the copy that is made for it, belongs to nobody until the literal is complete or the call is made. If a later
  * value can return an error out of it, the value has to be destructed on that path. Call it when all values are checked
  *
  * @param node The node of the value
  * @param value The value
  * @param ctor The copy or move constructor that makes the copy, none for a value that is taken over as it is
+ * @param isCheckedInOrder Whether the values are checked in the order in which they are evaluated. A comparison checks its right operand first. Without the
+ * order, any error propagation of the body counts: the drop elaboration only destructs the values that wait at an error propagation
  */
-public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, FunctionInstanceId ctor) {
+public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, FunctionInstanceId ctor, bool isCheckedInOrder = true) {
     const bool isCopied = isFunctionInstanceId(ctor);
     const bool isTakenOver = value.hasTemp() && !this.ctx.lifetime.isTempTracked(value.temp);
-    if (!isCopied && !isTakenOver) || !this.ctx.canFailAfter(value.node) {
+    const bool canFail = isCheckedInOrder ? this.ctx.canFailAfter(value.node) : isSirId(this.ctx.getLastErrPropagation());
+    if (!isCopied && !isTakenOver) || !canFail {
         return;
     }
     const QualType structType = removeReferenceWrapper(this.sema.types, value.valueType);
@@ -199,7 +232,7 @@ public p StructAssign.recordPendingValue(NodeId node, const TypedExpr& value, Fu
     if isCopied {
         this.ctx.addPendingCopy(node, structType, value.node, dtor);
     } else {
-        this.ctx.lifetime.setPendingDtor(value.temp, dtor);
+        this.ctx.lifetime.setPendingDtor(value.temp, value.node.index, dtor);
     }
 }
 
