@@ -1,0 +1,16 @@
+ctor ctor 
+places: copy copy plus(41, 41) dtor dtor 
+temporaries: ctor ctor plus(41, 41) dtor dtor 
+place and temporary: ctor copy plus(41, 41) dtor dtor 
+moves: move move plus(41, 41) dtor dtor 
+chain: ctor mul(2) mul(3) not(41) dtor 
+condition: ctor ctor equal dtor dtor true 
+numbers: 3 
+subscript place: copy subscript(41) dtor 
+subscript temporary: ctor subscript(41) dtor 
+compound assignment: ctor add(41) dtor 
+right operand fails: ctor dtor 1 
+fails after subscript: ctor subscript(41) dtor 1 
+left operand of assignment fails: ctor dtor 1 
+a value, that is long enough for the heap, a value, that is long enough for the heap
+dtor dtor 

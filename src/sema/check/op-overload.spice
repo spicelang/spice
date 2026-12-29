@@ -21,7 +21,6 @@ import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/overload/function-matcher";
 import "@/sema/overload/overload-types";
-import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/qualifiers";
@@ -163,12 +162,16 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         }
         ArgNode arg;
         arg.expr = operand.node;
-        arg.ctorFn = this.structs.implicitCopyCtor(valueType, node);
+        if this.structs.decideArg(node, operand, false, arg) == OwnershipAction::TAKE_OVER {
+            // A later operand can return an error, before the function gets the temporary
+            this.structs.recordPendingValue(node, operand, arg.ctorFn);
+            operandIds.pushBack(operand.node);
+            continue;
+        }
         if !isFunctionInstanceId(arg.ctorFn) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;
         }
-        arg.passing = ArgPassing::BY_COPY;
         operandIds.pushBack(this.ctx.sir.addArg(arg, operand.valueType, this.ctx.getSpan(node)));
         // Only the subscript copies an operand before the next one is evaluated
         if name == "op.subscript" {

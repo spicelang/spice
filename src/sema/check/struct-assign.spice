@@ -23,6 +23,8 @@ import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
@@ -172,6 +174,33 @@ public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structTyp
     const FunctionInstanceId dtor = this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs, node);
     this.ensureVisible(dtor, node);
     return dtor;
+}
+
+/**
+ * How a by-value parameter that owns its argument gets the value of it: the one of a call, or the operand of an overloaded operator
+ *
+ * @param node The node of the errors
+ * @param value The argument, a struct or a reference to one
+ * @param mustCopy Whether the parameter always gets a copy: an external function does not destruct its parameters
+ * @param arg Receives the constructor and how the argument is passed. It is left alone if the parameter takes the temporary over
+ * @return The decision
+ */
+public f<OwnershipAction> StructAssign.decideArg(NodeId node, const TypedExpr& value, bool mustCopy, ArgNode& arg) {
+    OwnershipAction action = this.decide(value, false);
+    if action == OwnershipAction::TAKE_OVER {
+        if !mustCopy {
+            // The temporary moves into the parameter: the called function owns it, so the caller must not destruct it any more
+            this.ctx.takeOverTempInOwnScope(value.temp);
+            return action;
+        }
+        action = OwnershipAction::COPY;
+    }
+    const QualType structType = removeReferenceWrapper(this.sema.types, value.valueType);
+    arg.ctorFn = action == OwnershipAction::MOVE ? this.implicitMoveCtor(structType, node) : this.implicitCopyCtor(structType, node);
+    if isFunctionInstanceId(arg.ctorFn) {
+        arg.passing = this.isMoveCtor(arg.ctorFn) ? ArgPassing::BY_MOVE : ArgPassing::BY_COPY;
+    }
+    return action;
 }
 
 /**

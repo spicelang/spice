@@ -1141,6 +1141,19 @@ f<SirId> ExprEmitter.operandExpr(SirId operand) {
 }
 
 /**
+ * Visit an operand of an overloaded operator. The function takes a temporary over, but a later operand can return an error before: it needs an address then
+ */
+f<ExprResult> ExprEmitter.emitOperand(SirId operand) {
+    FnEmitContext& ctx = *this.fnCtx;
+    const SirId expr = this.operandExpr(operand);
+    ExprResult res = this.emit(expr);
+    if expr == operand && ctx.isPendingValue(expr) {
+        ctx.bindPendingValue(expr, resolveAddress(ctx, res));
+    }
+    return res;
+}
+
+/**
  * A call of the function of an overloaded operator. A reference parameter takes the address of the operand, any other parameter its value. The call carries no
  * attributes of its arguments
  */
@@ -1156,14 +1169,14 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     if node.rhsFirst {
         // An assignment visits the right side first
         assert node.visitsFirst && node.operands.count == 2u;
-        const ExprResult right = this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, 1u)));
-        const ExprResult left = this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, 0u)));
+        const ExprResult right = this.emitOperand(ctx.body.store.getChild(node.operands, 1u));
+        const ExprResult left = this.emitOperand(ctx.body.store.getChild(node.operands, 0u));
         results.pushBack(left);
         results.pushBack(right);
     } else {
         for unsigned int i = 0u; i < node.operands.count; i++ {
             if node.visitsFirst || i == 0u {
-                results.pushBack(this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, i))));
+                results.pushBack(this.emitOperand(ctx.body.store.getChild(node.operands, i)));
             }
         }
     }
@@ -1177,7 +1190,7 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
         const QualType& paramType = instance.paramTypes.get(i);
         const SirId expr = this.operandExpr(operand);
         if !node.visitsFirst && i > 0u {
-            results.pushBack(this.emit(expr));
+            results.pushBack(this.emitOperand(operand));
         }
         ExprResult& res = results.get(i);
         // A by-value parameter that owns its argument gets a copy of it, which the called function destructs (generateOwnedArgValue)

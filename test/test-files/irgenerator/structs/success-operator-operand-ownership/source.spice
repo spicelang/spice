@@ -1,0 +1,147 @@
+// TEST: --sanitizer=address
+
+// A by-value operand of an overloaded operator follows the rules of a by-value argument: the operator takes a temporary over, moves the
+// result of move() and copies any other value. An operand that was taken over is destructed if a later operand returns an error.
+public type Text struct {
+    String value
+}
+
+public p Text.ctor(string value) {
+    this.value = String(value);
+    printf("ctor ");
+}
+
+public p Text.ctor(const Text& other) {
+    this.value = other.value;
+    printf("copy ");
+}
+
+public p Text.ctor(Text&& other) {
+    this.value = other.value;
+    printf("move ");
+}
+
+public p Text.dtor() {
+    printf("dtor ");
+}
+
+// Has a copy constructor, but needs no destructor
+type Number struct {
+    int value
+}
+
+p Number.ctor(int value) {
+    this.value = value;
+}
+
+p Number.ctor(const Number& other) {
+    this.value = other.value;
+    printf("copy ");
+}
+
+public type Table struct {
+    int size
+}
+
+f<Text> makeText() {
+    return Text("a value, that is long enough for the heap");
+}
+
+f<int> operator+(Text lhs, Text rhs) {
+    printf("plus(%d, %d) ", lhs.value.getLength(), rhs.value.getLength());
+    return 1;
+}
+
+f<Text> operator*(Text lhs, int rhs) {
+    printf("mul(%d) ", rhs);
+    return lhs;
+}
+
+f<bool> operator==(Text lhs, Text rhs) {
+    printf("equal ");
+    return lhs.value == rhs.value;
+}
+
+f<int> operator~(Text operand) {
+    printf("not(%d) ", operand.value.getLength());
+    return 1;
+}
+
+f<int> operator+(Number lhs, Number rhs) {
+    return lhs.value + rhs.value;
+}
+
+f<int> operator[](Table& table, Text key) {
+    printf("subscript(%d) ", key.value.getLength());
+    return table.size;
+}
+
+p operator+=(Table& table, Text key) {
+    printf("add(%d) ", key.value.getLength());
+    table.size++;
+}
+
+f<Result<Text>> failText() {
+    return err<Text>(Error("no text"));
+}
+
+f<Result<int>> failNumber() {
+    return err<int>(Error("no number"));
+}
+
+f<Result<Table>> failTable() {
+    return err<Table>(Error("no table"));
+}
+
+f<Result<int>> failRightOperand() {
+    return ok(makeText() + failText()!);
+}
+
+f<Result<int>> failAfterSubscript(Table& table) {
+    return ok(table[makeText()] + failNumber()!);
+}
+
+f<Result<int>> failLeftOperandOfAssignment() {
+    failTable()! += makeText();
+    return ok(1);
+}
+
+p test() {
+    Text a = makeText();
+    Text b = makeText();
+    Table table = Table{1};
+    printf("\nplaces: ");
+    int _result = a + b;
+    printf("\ntemporaries: ");
+    _result = makeText() + makeText();
+    printf("\nplace and temporary: ");
+    _result = a + makeText();
+    printf("\nmoves: ");
+    _result = move(a) + cast<Text>(move(b));
+    printf("\nchain: ");
+    _result = ~(makeText() * 2 * 3);
+    printf("\ncondition: ");
+    if makeText() == makeText() {
+        printf("true ");
+    }
+    printf("\nnumbers: %d ", Number(1) + Number(2));
+    printf("\nsubscript place: ");
+    _result = table[a];
+    printf("\nsubscript temporary: ");
+    _result = table[makeText()];
+    printf("\ncompound assignment: ");
+    table += makeText();
+    printf("\nright operand fails: ");
+    printf("%d ", failRightOperand().isErr());
+    printf("\nfails after subscript: ");
+    printf("%d ", failAfterSubscript(table).isErr());
+    printf("\nleft operand of assignment fails: ");
+    printf("%d ", failLeftOperandOfAssignment().isErr());
+    // The sources must still be intact
+    printf("\n%s, %s\n", a.value, b.value);
+}
+
+f<int> main() {
+    test();
+    printf("\n");
+}

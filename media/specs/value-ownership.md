@@ -203,9 +203,9 @@ correct.
 | 5     | SIR verifier                                                        | New gaps fail at compile time       |
 | 6     | Destructors for array elements, with a release note                 | The array leak is gone              |
 
-Phase 3 is done for declarations, assignments, returns, the elements of array literals, the sides of a ternary and by-value
-arguments, also the ones of `__new` and `__placement_new`. An external function does not destruct its parameters, so it always
-gets a copy, that the caller destructs. Operands of overloaded operators, the items of `foreach` and the fields that a
+Phase 3 is done for declarations, assignments, returns, the elements of array literals, the sides of a ternary, by-value
+arguments, also the ones of `__new` and `__placement_new`, and the operands of overloaded operators. An external function does
+not destruct its parameters, so it always gets a copy, that the caller destructs. The items of `foreach` and the fields that a
 reference initializes are left. So is the type of a ternary with a reference and a temporary, that needs no destructor: it is
 a reference, that may refer to the temporary. The action `TRIVIAL` comes with phase 5: until then, a struct without a
 matching constructor is copied bit by bit.

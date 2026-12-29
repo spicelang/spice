@@ -101,6 +101,9 @@ DESTINATIONS = {
     "byValueArg": Destination("byValue({e});"),
     "lambdaArg": Destination("p({T}) l = p({T} item) {{}};\n    BEGIN l({e});"),
     "newArg": Destination("Taker x = Taker{{1}};\n    BEGIN __placement_new<Taker>(&x, {e});"),
+    "operatorLeft": Destination("Taker y = Taker{{1}};\n    BEGIN int x = {e} + y;"),
+    "operatorRight": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y + {e};"),
+    "subscript": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y[{e}];"),
     "returnValue": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    return {e};\n}}", elides_local=True),
     "resultVar": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    result = {e};\n}}"),
     "pushBack": Destination("Vector<{T}> x;\n    BEGIN x.pushBack({e});", counts=False, copies_always=True),
@@ -274,6 +277,18 @@ type Taker struct {{
 
 p Taker.ctor({type_name} item) {{
     this.n = 2;
+}}
+
+f<int> operator+({type_name} item, const Taker& taker) {{
+    return taker.n;
+}}
+
+f<int> operator+(const Taker& taker, {type_name} item) {{
+    return taker.n;
+}}
+
+f<int> operator[](Taker& taker, {type_name} item) {{
+    return taker.n;
 }}
 
 """
