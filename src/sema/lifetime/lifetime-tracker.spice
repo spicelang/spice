@@ -206,7 +206,8 @@ public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix
 }
 
 /**
- * Record the copy that a literal makes of a value. No scope destructs it, as the literal takes it over, only an error propagation out of the literal does
+ * Record the copy that is made of a value for a literal or a by-value parameter. No scope destructs it, as its owner takes it over, only an error propagation
+ * before the literal is complete or the call is made does
  *
  * @param declNode The node of the value
  * @param copyType The type of the copy
@@ -214,11 +215,23 @@ public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix
  * @param producer The index of the SIR node of the value, the copy is made right after it
  * @param dtor The destructor of the copy
  */
-public p LifetimeTracker.insertLiteralCopy(NodeId declNode, const QualType& copyType, unsigned int scope, unsigned int producer, FunctionInstanceId dtor) {
+public p LifetimeTracker.insertPendingCopy(NodeId declNode, const QualType& copyType, unsigned int scope, unsigned int producer, FunctionInstanceId dtor) {
     const TempId id = this.insertTemp(declNode, argCopySuffix(), copyType, scope, producer);
     TempInfo& info = this.temps.get(cast<unsigned long>(id.index));
     info.taken = true;
-    info.literalCopyDtor = dtor;
+    info.pendingDtor = dtor;
+}
+
+/**
+ * Record the destructor of a temporary that a literal or a call took over: an error propagation before the literal is complete or the call is made runs it
+ *
+ * @param temp The temporary, which is not tracked anymore
+ * @param dtor The destructor of the temporary
+ */
+public p LifetimeTracker.setPendingDtor(TempId temp, FunctionInstanceId dtor) {
+    assert !this.isTempTracked(temp);
+    TempInfo& info = this.temps.get(cast<unsigned long>(temp.index));
+    info.pendingDtor = dtor;
 }
 
 /**
@@ -251,7 +264,6 @@ public f<unsigned int> LifetimeTracker.getTempScope(TempId temp) {
 /**
  * @return Whether the temporary is still tracked: nobody took it over
  */
-#[testOnly]
 public f<bool> LifetimeTracker.isTempTracked(TempId temp) {
     assert temp.index < this.temps.getSize();
     return !this.temps.get(cast<unsigned long>(temp.index)).taken;

@@ -1,0 +1,18 @@
+// An error propagation in an argument that is never evaluated cannot leave the call, so the caller needs no destructor for the copy of the first argument
+
+import "other";
+
+f<Result<int>> getNumber() {
+    return ok(1);
+}
+
+f<Result<int>> test(const Guarded& guarded) {
+    Result<int> number = getNumber();
+    return ok(consume(guarded, sizeof(number!)));
+}
+
+f<int> main() {
+    heap Guarded* guarded = makeGuarded();
+    Result<int> sum = test(*guarded);
+    printf("%d\n", sum.unwrap());
+}

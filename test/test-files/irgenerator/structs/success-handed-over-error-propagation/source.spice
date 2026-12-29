@@ -1,0 +1,175 @@
+// The values that a literal or a call takes over or copies are destructed, if a later value returns an error before the literal is complete or the call is made
+
+public type H struct {
+    int n
+}
+
+public p H.ctor(int n) {
+    this.n = n;
+}
+
+public p H.ctor(const H& other) {
+    this.n = other.n + 100;
+    printf("copy %d\n", this.n);
+}
+
+public p H.ctor(H&& other) {
+    this.n = other.n + 1000;
+    printf("move %d\n", this.n);
+}
+
+public p H.dtor() {
+    printf("dtor %d\n", this.n);
+}
+
+type Pair struct {
+    H first
+    int i
+}
+
+type Outer struct {
+    Pair pair
+    int i
+}
+
+type Taker struct {
+    int i
+}
+
+p Taker.ctor(H h, int i) {
+    this.i = h.n + i;
+}
+
+f<int> Taker.add(H h, int i) {
+    return this.i + h.n + i;
+}
+
+f<int> operator[](H h, int i) {
+    return h.n + i;
+}
+
+f<Result<int>> getNumber(bool fail) {
+    if fail {
+        return err<int>(Error("failed"));
+    }
+    return ok(1);
+}
+
+f<H> makeH(int n) {
+    return H(n);
+}
+
+f<int> take(H h, int i) {
+    return h.n + i;
+}
+
+f<int> takeTwo(H first, H second, int i) {
+    return first.n + second.n + i;
+}
+
+f<Result<int>> passTemporary(bool fail) {
+    return ok(take(H(1), getNumber(fail)!));
+}
+
+f<Result<int>> passReturnedValue(bool fail) {
+    return ok(take(makeH(2), getNumber(fail)!));
+}
+
+f<Result<int>> passConstantLiteral(bool fail) {
+    return ok(take(H{3}, getNumber(fail)!));
+}
+
+f<Result<int>> passTernary(bool fail) {
+    return ok(take(fail ? H(4) : H(5), getNumber(fail)!));
+}
+
+f<Result<int>> passCopy(bool fail) {
+    H owned = H(6);
+    return ok(take(owned, getNumber(fail)!));
+}
+
+f<Result<int>> passMove(bool fail) {
+    H owned = H(7);
+    return ok(take(move(owned), getNumber(fail)!));
+}
+
+f<Result<int>> passToNestedCall(bool fail) {
+    return ok(takeTwo(H(8), H(9), take(H(10), getNumber(fail)!)));
+}
+
+f<Result<int>> passToCompletedCall(bool fail) {
+    return ok(take(H(11), 0) + getNumber(fail)!);
+}
+
+f<Result<int>> passToCtor(bool fail) {
+    Taker taker = Taker(H(12), getNumber(fail)!);
+    return ok(taker.i);
+}
+
+f<Result<int>> passToMethod(bool fail) {
+    Taker taker = Taker{1};
+    return ok(taker.add(H(13), getNumber(fail)!));
+}
+
+f<Result<int>> passToFctPtr(bool fail) {
+    f<int>(H, int) callee = take;
+    return ok(callee(H(14), getNumber(fail)!));
+}
+
+f<Result<int>> passToSubscript(bool fail) {
+    H owned = H(15);
+    return ok(owned[getNumber(fail)!]);
+}
+
+f<Result<int>> storeTemporary(bool fail) {
+    Pair pair = Pair{H(16), getNumber(fail)!};
+    return ok(pair.i);
+}
+
+f<Result<int>> storeConstantLiteral(bool fail) {
+    Pair pair = Pair{H{17}, getNumber(fail)!};
+    return ok(pair.i);
+}
+
+f<Result<int>> storeTernary(bool fail) {
+    Pair pair = Pair{fail ? H(18) : H(19), getNumber(fail)!};
+    return ok(pair.i);
+}
+
+f<Result<int>> storeNestedLiteral(bool fail) {
+    H owned = H(20);
+    Outer outer = Outer{Pair{owned, 0}, getNumber(fail)!};
+    return ok(outer.i);
+}
+
+f<Result<int>> failInFirstValue(bool fail) {
+    return ok(takeTwo(H(getNumber(fail)!), H(21), 0));
+}
+
+p check(string name, f<Result<int>>(bool) testCase) {
+    printf("-- %s fails\n", name);
+    const Result<int> failed = testCase(true);
+    printf("-- %s succeeds\n", name);
+    const Result<int> succeeded = testCase(false);
+    assert failed.isErr() && succeeded.isOk();
+}
+
+f<int> main() {
+    check("temporary", passTemporary);
+    check("returned value", passReturnedValue);
+    check("constant literal", passConstantLiteral);
+    check("ternary", passTernary);
+    check("copy", passCopy);
+    check("move", passMove);
+    check("nested call", passToNestedCall);
+    check("completed call", passToCompletedCall);
+    check("ctor", passToCtor);
+    check("method", passToMethod);
+    check("fct ptr", passToFctPtr);
+    check("subscript", passToSubscript);
+    check("field: temporary", storeTemporary);
+    check("field: constant literal", storeConstantLiteral);
+    check("field: ternary", storeTernary);
+    check("field: nested literal", storeNestedLiteral);
+    check("first value", failInFirstValue);
+}

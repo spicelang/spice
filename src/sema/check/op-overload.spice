@@ -170,6 +170,10 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         }
         arg.passing = ArgPassing::BY_COPY;
         operandIds.pushBack(this.ctx.sir.addArg(arg, operand.valueType, this.ctx.getSpan(node)));
+        // Only the subscript copies an operand before the next one is evaluated
+        if name == "op.subscript" {
+            this.structs.recordPendingValue(node, operand, arg.ctorFn);
+        }
     }
     OpOverloadCallNode call;
     call.operands = this.ctx.sir.addChildren(operandIds);

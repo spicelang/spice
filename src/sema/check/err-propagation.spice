@@ -16,6 +16,7 @@ import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/overload/function-matcher";
 import "@/sema/overload/overload-types";
+import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -158,5 +159,7 @@ public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& oper
     node.getErrFn = getErrMatch.instance;
     node.unwrapFn = unwrapMatch.instance;
     node.errCtorFn = errMatch.instance;
-    return makeTemporaryExpr(this.ctx.sir.addErrPropagate(node, payloadType, this.ctx.getSpan(id)), payloadType);
+    const SirId propagation = this.ctx.sir.addErrPropagate(node, payloadType, this.ctx.getSpan(id));
+    this.ctx.noteErrPropagation(propagation);
+    return makeTemporaryExpr(propagation, payloadType);
 }

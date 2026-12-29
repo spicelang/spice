@@ -806,12 +806,18 @@ f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
             const llvm::Type valueType = lowerReferenced(ctx, this.getType(arg.expr));
             const llvm::Value originalPtr = this.resolveAddress(arg.expr);
             const llvm::Value copyPtr = emitArgCopy(ctx, originalPtr, valueType, arg.ctorFn);
-            // Only external functions leave the copy to the caller. Attach the address of the copy to its temporary
+            // The caller destructs the copy for an external function, or if a later argument returns an error. Attach the address of the copy to its temporary
             ctx.bindArgCopyTemp(arg.expr, copyPtr);
             return ctx.unit.builder.createLoad(copyPtr, valueType);
         }
         case ArgPassing::BY_REF: { return convertToInterfaceRefIfRequired(ctx, this.resolveAddress(arg.expr), paramType, this.getType(arg.expr)); }
         default: {
+            if ctx.isPendingValue(arg.expr) {
+                // The callee takes the temporary over, but a later argument can return an error before: it needs an address
+                ExprResult res = this.emit(arg.expr);
+                ctx.bindPendingValue(arg.expr, resolveAddress(ctx, res));
+                return resolveValue(ctx, res, this.getType(arg.expr));
+            }
             const TypeNode& argTypeNode = ctx.store.get(this.getType(arg.expr).id);
             const QualType argType = argTypeNode.kind == TypeKind::REF ? QualType(argTypeNode.inner, this.getType(arg.expr).quals) : this.getType(arg.expr);
             // A sized array parameter takes the address of a writable array
@@ -1186,6 +1192,7 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
             const ArgNode& arg = ctx.body.store.getArg(operand);
             const llvm::Type valueType = lowerReferenced(ctx, this.getType(expr));
             const llvm::Value copyPtr = emitArgCopy(ctx, resolveAddress(ctx, res), valueType, arg.ctorFn);
+            ctx.bindArgCopyTemp(expr, copyPtr);
             args.pushBack(ctx.unit.builder.createLoad(copyPtr, valueType));
             continue;
         }
