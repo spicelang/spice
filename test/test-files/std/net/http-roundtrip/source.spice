@@ -3,7 +3,6 @@ import "std/net/http-client";
 import "std/net/http-server";
 import "std/net/socket";
 import "std/os/thread-pool";
-import "std/time/delay";
 
 /**
  * Drives a Spice HTTP server and a Spice HTTP client against each other over the loopback
@@ -11,42 +10,43 @@ import "std/time/delay";
  * requests in a fixed order.
  */
 f<int> main() {
+    // The port is open before the client starts, so its connections wait for the server and are not refused
+    HttpServer server = HttpServer(18085s);
+    server.serve("/", "<h1>Index</h1>");
+    server.get("/greet", p(const HttpRequest& request, HttpResponse& response) {
+        String greeting = String("hi ");
+        String who = request.getQueryParam("who");
+        greeting.append(who);
+        response.setBody(greeting, CONTENT_TYPE_TEXT);
+    });
+    server.post("/echo", p(const HttpRequest& request, HttpResponse& response) {
+        response.setStatus(STATUS_CREATED);
+        String echoed = String("echo:");
+        echoed.append(request.body);
+        response.setBody(echoed, CONTENT_TYPE_JSON);
+    });
+    server.get("/moved", p(const HttpRequest& request, HttpResponse& response) {
+        assert request.method == HttpMethod::GET;
+        response.redirectTo("/greet?who=redirected", STATUS_FOUND);
+    });
+
+    Result<bool> started = server.start();
+    assert started.isOk();
+
+    HttpServer* serverPtr = &server;
     ThreadPool pool = ThreadPool(2s);
 
     pool.enqueue(p() {
-        HttpServer server = HttpServer(18085s);
-        server.serve("/", "<h1>Index</h1>");
-        server.get("/greet", p(const HttpRequest& request, HttpResponse& response) {
-            String greeting = String("hi ");
-            String who = request.getQueryParam("who");
-            greeting.append(who);
-            response.setBody(greeting, CONTENT_TYPE_TEXT);
-        });
-        server.post("/echo", p(const HttpRequest& request, HttpResponse& response) {
-            response.setStatus(STATUS_CREATED);
-            String echoed = String("echo:");
-            echoed.append(request.body);
-            response.setBody(echoed, CONTENT_TYPE_JSON);
-        });
-        server.get("/moved", p(const HttpRequest& request, HttpResponse& response) {
-            assert request.method == HttpMethod::GET;
-            response.redirectTo("/greet?who=redirected", STATUS_FOUND);
-        });
-
-        Result<bool> started = server.start();
-        assert started.isOk();
-
         // index, greet, echo, the redirect plus the request it points at, unknown path,
         // method mismatch, the HEAD request and finally the request with an ambiguous length
         for int i = 0; i < 9; i++ {
-            Result<bool> handled = server.handleNextRequest();
+            Result<bool> handled = serverPtr.handleNextRequest();
             assert handled.isOk();
         }
-        server.close();
+        serverPtr.close();
     });
 
     pool.enqueue(p() {
-        delay(500); // give the server time to bind its port
         HttpClient client = HttpClient();
 
         Result<HttpResponse> index = client.get("http://127.0.0.1:18085/");

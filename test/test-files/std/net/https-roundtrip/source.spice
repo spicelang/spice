@@ -27,36 +27,36 @@ f<int> main() {
     Result<bool> keyWritten = writeFile("./https-test-key.pem", TEST_KEY_PEM);
     assert keyWritten.isOk();
 
+    // The port is open before the client starts, so its connections wait for the server and are not refused
+    HttpServer server = HttpServer(18446s);
+    Result<bool> tlsConfigured = server.useTls("./https-test-cert.pem", "./https-test-key.pem");
+    assert tlsConfigured.isOk();
+
+    server.serve("/", "<h1>Secure Index</h1>");
+    server.get("/greet", p(const HttpRequest& request, HttpResponse& response) {
+        String greeting = String("secure hi ");
+        String who = request.getQueryParam("who");
+        greeting.append(who);
+        response.setBody(greeting, CONTENT_TYPE_TEXT);
+    });
+
+    Result<bool> started = server.start();
+    assert started.isOk();
+
+    HttpServer* serverPtr = &server;
     ThreadPool pool = ThreadPool(2s);
 
     pool.enqueue(p() {
-        HttpServer server = HttpServer(18446s);
-        Result<bool> tlsConfigured = server.useTls("./https-test-cert.pem", "./https-test-key.pem");
-        assert tlsConfigured.isOk();
-
-        server.serve("/", "<h1>Secure Index</h1>");
-        server.get("/greet", p(const HttpRequest& request, HttpResponse& response) {
-            String greeting = String("secure hi ");
-            String who = request.getQueryParam("who");
-            greeting.append(who);
-            response.setBody(greeting, CONTENT_TYPE_TEXT);
-        });
-
-        Result<bool> started = server.start();
-        assert started.isOk();
-
         // garbage handshake, index, greet - a failed handshake must not stop the server from
         // going on to serve the requests that follow it
         for int i = 0; i < 3; i++ {
-            Result<bool> handled = server.handleNextRequest();
+            Result<bool> handled = serverPtr.handleNextRequest();
             assert handled.isOk();
         }
-        server.close();
+        serverPtr.close();
     });
 
     pool.enqueue(p() {
-        delay(500); // give the server time to bind its port and load the certificate
-
         // A client that connects but sends garbage instead of a TLS handshake must only fail its
         // own connection, not wedge or bring down the server for the real requests that follow
         Result<Socket> garbageSocket = openClientSocket("127.0.0.1", 18446s);
