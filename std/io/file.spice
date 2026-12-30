@@ -64,6 +64,9 @@ public const int SEEK_END = 2; // End of the file
 
 const int EOF = -1;
 
+// Number of bytes, that readFile reads at once
+const int READ_BLOCK_SIZE = 16384;
+
 public type FilePtr alias byte*;
 
 // Link external functions
@@ -72,6 +75,7 @@ ext f<int> fclose(FilePtr /*stream*/);
 ext f<int> chmod(string /*file path*/, short /*mode*/);
 ext f<int> remove(string /*file path*/);
 ext f<int> fgetc(FilePtr /*stream*/);
+ext f<unsigned long> fread(byte* /*buffer*/, unsigned long /*size*/, unsigned long /*count*/, FilePtr /*stream*/);
 ext f<int> fputc(int /*char*/, FilePtr /*stream*/);
 ext f<int> fputs(string /*string*/, FilePtr /*stream*/);
 ext f<int> access(string /*file path*/, int /*mode*/);
@@ -371,12 +375,15 @@ public f<Result<File>> openNewFile(const String& path, short permissions) {
 public f<Result<String>> readFile(string path) {
     // Open the file in read mode
     File file = openFile(path, MODE_READ)!;
-    // Read from the file char by char
+    // Read from the file block by block. The size of the file is no reliable limit, e.g. for a pipe or a file in /proc
     String output = String();
+    char[READ_BLOCK_SIZE] buffer;
     while true {
-        const char buffer = file.readChar();
-        if file.isEOF() { break; }
-        output += buffer;
+        unsafe {
+            const unsigned long count = fread(cast<byte*>(&buffer[0]), 1l, cast<unsigned long>(READ_BLOCK_SIZE), file.filePtr);
+            if count == 0l { break; }
+            output.append(cast<string>(&buffer[0]), count);
+        }
     }
     // Close the file
     file.close();

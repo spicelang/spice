@@ -1,0 +1,32 @@
+import "std/io/file";
+
+const string PATH = "./test-file-read-large.txt";
+
+// Write a file of the given size with a null byte in the middle, and compare it with what readFile returns
+p checkSize(unsigned long size) {
+    File file = openFile(PATH, MODE_WRITE).unwrap();
+    for unsigned long i = 0ul; i < size; i++ {
+        assert file.write(i == size / 2ul ? '\0' : cast<char>(97 + cast<int>(i % 26ul)));
+    }
+    assert file.close();
+
+    const Result<String> result = readFile(PATH);
+    assert result.isOk();
+    const String content = result.unwrap();
+    assert content.getLength() == size;
+    for unsigned long i = 0ul; i < size; i++ {
+        assert content[i] == (i == size / 2ul ? '\0' : cast<char>(97 + cast<int>(i % 26ul)));
+    }
+    printf("%lu bytes: ok\n", size);
+}
+
+f<int> main() {
+    // readFile reads in blocks of 16 KiB
+    checkSize(0ul);
+    checkSize(1ul);
+    checkSize(16383ul);
+    checkSize(16384ul);
+    checkSize(16385ul);
+    checkSize(50000ul);
+    assert deleteFile(PATH);
+}
