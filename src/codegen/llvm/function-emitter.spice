@@ -469,7 +469,7 @@ p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const Q
 p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const FunctionSpec& spec, const Vector<unsigned long>& paramLocals, llvm::Function fct,
     unsigned int argOffset) {
     // `result`. If the value is returned via memory, the result variable lives in the memory of the caller
-    if ctx.resultLocal != noLocalId() && body.resultInitialized {
+    if ctx.resultLocal != noLocalId() && (body.resultInitialized || body.resultNeedsDefault) {
         const LocalRecord& result = body.locals.get(ctx.resultLocal.index);
         llvm::Value resultAddress = getSRetArg(fct);
         if resultAddress.isNull() {
@@ -478,6 +478,9 @@ p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const Fu
         }
         ctx.setLocalAddr(ctx.resultLocal, resultAddress);
         ctx.declareLocalAt(ctx.resultLocal, resultAddress, spec.declSpan);
+        if body.resultNeedsDefault {
+            storeDefaultValue(ctx, result.valueType, resultAddress);
+        }
     }
     // The sret parameter is skipped
     unsigned int argNumber = argOffset;

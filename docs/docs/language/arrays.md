@@ -51,8 +51,8 @@ An array owns its elements. It treats each of them like a variable of the struct
 - A copy or a [`move`](builtins.md#the-move-builtin) of the array copies or moves every element. An array of structs that
   cannot be copied can still be moved.
 - An assignment to an element destructs the old element.
-- A function that returns such an array has to assign `result` as a whole before it uses single elements of it. To fill the
-  elements one by one, use a local array and return it.
+- A function that returns such an array has to assign [`result`](functions.md#the-implicit-result-variable) as a whole before
+  it uses single elements of it. To fill the elements one by one, use a local array and return it.
 - At the end of its lifetime, the array destructs its elements, the last one first. This also applies to a struct with an
   array field.
 

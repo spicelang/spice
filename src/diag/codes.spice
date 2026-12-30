@@ -345,7 +345,7 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::COMPTIME_ESCAPE: { return "The result of the evaluation does not outlive it"; }
         case SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED: { return "Field default value not supported"; }
         case SemanticErrorType::INSTANTIATION_LIMIT: { return "Limit of the generic instantiation exceeded"; }
-        case SemanticErrorType::RESULT_NOT_CONSTRUCTED: { return "Result array not constructed"; }
+        case SemanticErrorType::RESULT_NOT_CONSTRUCTED: { return "Result not constructed"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

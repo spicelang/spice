@@ -464,6 +464,22 @@ f<bool> testResultIsInitializedByAssignmentOnly() {
     return true;
 }
 
+// A use of `result` that may come before its assignment as a whole needs the default value. The assignment itself is no use
+#[test]
+f<bool> testResultNeedsItsDefaultValueForAnEarlyUse() {
+    ExprRun field = ExprRun("type Pair struct {\n    int a\n    int b\n}\n\nf<Pair> test() {\n    result.a = 1;\n}\n");
+    assert field.isClean();
+    const SirBody& fieldBody = field.bodies.get(Id<SirBodyTag>(0u));
+    assert fieldBody.resultNeedsDefault && fieldBody.resultInitialized;
+    ExprRun whole = ExprRun("type Pair struct {\n    int a\n    int b\n}\n\nf<Pair> test() {\n    result = Pair{1, 2};\n    result.a = 3;\n}\n");
+    assert whole.isClean() && !whole.bodies.get(Id<SirBodyTag>(0u)).resultNeedsDefault;
+    ExprRun branch = ExprRun("type Pair struct {\n    int a\n    int b\n}\n\nf<Pair> test(bool c) {\n    if c {\n        result = Pair{1, 2};\n    }\n    result.a = 3;\n}\n");
+    assert branch.isClean() && branch.bodies.get(Id<SirBodyTag>(0u)).resultNeedsDefault;
+    ExprRun read = ExprRun("f<int> test() {\n    return result;\n}\n");
+    assert read.isClean() && read.bodies.get(Id<SirBodyTag>(0u)).resultNeedsDefault;
+    return true;
+}
+
 // A heap pointer that is assigned to a heap pointer is moved from. A `result` that is moved from is not initialized at the end, a plain
 // pointer or a pointer without the heap qualifier on the target does not move
 #[test]

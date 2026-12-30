@@ -90,6 +90,8 @@ public type FnCheckContext struct {
     Vector<unsigned int> pendingFrames
     LocalId resultLocal
     bool resultConstructed // `result` holds a value on every path to the statement that is checked: it was assigned outside of any branch or loop (issue #1825)
+    public NodeId earlyResultUse // The first use of `result` that may come before its assignment as a whole. `noNodeId()` if there is none
+    public bool isEarlyResultUseError // Such a use needs a value that only a constructor can make
     Vector<bool> frameResultStates // For each open scope: `resultConstructed` when it was opened. A branch or loop gives it back when it closes
     bool lastScopeResult // `resultConstructed` at the end of the scope that was closed last, before a branch or loop gave the old state back
     unsigned int loopExits // The number of `break` and `continue` statements that were checked so far
@@ -126,6 +128,8 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.nextScopeId = 0u;
     this.resultLocal = noLocalId();
     this.resultConstructed = false;
+    this.earlyResultUse = noNodeId();
+    this.isEarlyResultUseError = false;
     this.lastScopeResult = false;
     this.loopExits = 0u;
     this.lastErrPropagation = noSirId();
@@ -217,6 +221,34 @@ public f<bool> FnCheckContext.getLastScopeResult() {
 public p FnCheckContext.setResultConstructed(bool constructed) {
     this.resultConstructed = constructed;
     this.lastScopeResult = constructed;
+}
+
+/**
+ * Note that `result` is used. It starts with its default value if that may happen before it is assigned as a whole. That is not enough for a type
+ * whose variables are constructed, also because the caller destructs the whole value. Code in an unsafe block constructs the value itself
+ *
+ * @param node The use
+ * @param needsCtor Whether a variable of the type of `result` has to be constructed or destructed
+ */
+public p FnCheckContext.noteResultUse(NodeId node, bool needsCtor) {
+    if this.resultConstructed {
+        return;
+    }
+    const bool isError = needsCtor && !this.doesAllowUnsafeOperations();
+    if !isNodeId(this.earlyResultUse) || (isError && !this.isEarlyResultUseError) {
+        this.earlyResultUse = node;
+        this.isEarlyResultUseError = isError;
+    }
+}
+
+/**
+ * Report the use of a `result` that needs a constructor, but is not assigned yet. The check of the body is done
+ */
+public p FnCheckContext.reportEarlyResultUse() {
+    if this.isEarlyResultUseError {
+        this.softError(SemanticErrorType::RESULT_NOT_CONSTRUCTED, this.earlyResultUse,
+            String("The type of 'result' has to be constructed, so assign the whole value before using it, or fill a local variable and return it"));
+    }
 }
 
 /**
@@ -812,6 +844,18 @@ f<unsigned int> FnCheckContext.addCapture(LambdaCapture& capture) {
     capture.mode = byReference ? CaptureMode::BY_REFERENCE : CaptureMode::BY_VALUE;
     this.captures.pushBack(capture);
     return cast<unsigned int>(this.captures.getSize() - 1ul);
+}
+
+/**
+ * Note that an assignment wrote a place. A field or an element of `result` counts as an assignment of `result`, like in the check for a missing return
+ *
+ * @param target The place
+ */
+public p FnCheckContext.markPlaceWritten(const TypedExpr& target) {
+    if this.resultLocal != noLocalId() && this.flow.isResultPlace(target.node) {
+        this.lifetime.initialize(this.resultLocal);
+    }
+    this.markWritten(target.entry, target.isPointee);
 }
 
 /**

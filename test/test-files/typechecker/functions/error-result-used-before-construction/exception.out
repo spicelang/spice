@@ -1,0 +1,32 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:32:5:
+Result not constructed: The type of 'result' has to be constructed, so assign the whole value before using it, or fill a local variable and return it
+
+32  result.id = 1; // The caller
+    ^^^^^^
+
+[Error|Semantic] ./source.spice:39:5:
+Result not constructed: The type of 'result' has to be constructed, so assign the whole value before using it, or fill a local variable and return it
+
+39  result.id = 1;
+    ^^^^^^
+
+[Error|Semantic] ./source.spice:43:5:
+Result not constructed: The type of 'result' has to be constructed, so assign the whole value before using it, or fill a local variable and return it
+
+43  result.id = 2;
+    ^^^^^^
+
+[Error|Semantic] ./source.spice:47:5:
+Result not constructed: The type of 'result' has to be constructed, so assign the whole value before using it, or fill a local variable and return it
+
+47  result.id = 2;
+    ^^^^^^
+
+[Error|Semantic] ./source.spice:67:9:
+Result not constructed: The type of 'result' has to be constructed, so assign the whole value before using it, or fill a local variable and return it
+
+67  result.id = 4;
+    ^^^^^^

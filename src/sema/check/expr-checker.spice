@@ -113,7 +113,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.escape = LambdaEscape(ctx, printer);
     this.returnEscape = ReturnEscape(ctx, interner);
     this.errs = ErrPropagationChecker(ctx, sema, matcher, printer, interner, graph, module, interner.intern("Result"));
-    this.unary = UnaryChecker(ctx, &this.ops, &this.overloads, &this.structs, printer, env, &this.errs);
+    this.unary = UnaryChecker(ctx, &this.ops, &this.overloads, printer, env, &this.errs);
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph, &this.needs);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);

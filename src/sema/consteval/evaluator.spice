@@ -2562,6 +2562,20 @@ f<bool> Evaluator.runCall(Frame& frame, const QualType& returnType, const Vector
             if !this.declareLocal(frame, Id<LocalTag>(cast<unsigned int>(i)), span) {
                 return false;
             }
+            const QualType resultType = body.locals.get(i).valueType;
+            if body.resultNeedsDefault {
+                unsigned long size = 0ul;
+                if !this.getSize(resultType, span, size) {
+                    return false;
+                }
+                const MemResult filled = this.memory.fill(frame.locals.get(i), cast<byte>(0), size);
+                if filled != MemResult::OK {
+                    return this.failMemory(filled, span);
+                }
+                if !this.storeDefault(frame.locals.get(i), resultType, span) {
+                    return false;
+                }
+            }
         }
     }
     Completion completion = Completion::NORMAL;

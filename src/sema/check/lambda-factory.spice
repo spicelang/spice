@@ -104,6 +104,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     StmtChecker stmts = StmtChecker(&ctx);
     LambdaChecker checker = LambdaChecker(&ctx, &stmts, this.interner, ctx.resultName);
     const LambdaOutcome outcome = checker.check(lambda);
+    ctx.reportEarlyResultUse();
     ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
     ctx.collectUnused(this.module.index, ctx.getSpan(lambda).start, this.sema.analysis.unusedLocals);
     // An error in the lambda is an error of the body around it too: the compilation fails, and a hard error stops it behind the module. A construct that is not
@@ -121,6 +122,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     checked.root = outcome.root;
     checked.hasErrors = !isSirId(outcome.root) || ctx.unsupported || ctx.incomplete || ctx.errored;
     checked.resultInitialized = ctx.isResultInitialized();
+    checked.resultNeedsDefault = isNodeId(ctx.earlyResultUse);
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
     checked.locals = ctx.exportLocals();

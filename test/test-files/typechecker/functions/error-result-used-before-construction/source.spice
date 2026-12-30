@@ -1,0 +1,70 @@
+f<int> compute() {
+    return 1;
+}
+
+type Owner struct {
+    String name
+    int id
+}
+
+type Constructed struct {
+    int id
+}
+
+p Constructed.ctor() {
+    this.id = 1;
+}
+
+type Computed struct {
+    int id
+    int other = compute()
+}
+
+type Convertible struct {
+    int id
+}
+
+p Convertible.ctor(int id) {
+    this.id = id;
+}
+
+f<Owner> assignField() {
+    result.id = 1; // The caller would destruct 'result.name'
+}
+
+f<Owner> assignInALoop(int count) {
+    for int i = 0; i < count; i++ {
+        result = Owner{String("name"), i};
+    }
+    result.id = 1;
+}
+
+f<Constructed> skipConstructor() {
+    result.id = 2;
+}
+
+f<Computed> skipDefaultValue() {
+    result.id = 2;
+}
+
+f<Convertible> keepZero() {
+    result.id = 3; // There is no constructor to call
+}
+
+f<Owner> assignBefore() {
+    result = Owner{String("name"), 1};
+    result.id = 2;
+}
+
+f<int> main() {
+    assignField();
+    assignInALoop(1);
+    skipConstructor();
+    skipDefaultValue();
+    keepZero();
+    assignBefore();
+    f<Owner>() lambda = f<Owner>() {
+        result.id = 4;
+    };
+    lambda();
+}

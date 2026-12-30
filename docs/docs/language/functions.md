@@ -53,6 +53,22 @@ f<int> getAge(bool adult) {
 This is equivalent to using an explicit `return` expression, but can be more readable when the return value is built
 up across multiple branches.
 
+Before its first assignment, `result` holds the default value of its type, so you can also set single fields or items of it:
+
+```spice
+type Point struct {
+    int x
+    int y
+}
+
+f<Point> getPoint() {
+    result.x = 1; // 'result.y' stays 0
+}
+```
+
+If a variable of the return type has to be constructed or destructed, assign `result` as a whole before using it. Alternatively,
+fill a local variable and return it, which makes no copy.
+
 Since every function and lambda function already declares `result`, a parameter or a variable named `result` directly
 in its body is a compile error. Assign to the implicit variable instead, or choose another name. Procedures have no
 `result` variable.

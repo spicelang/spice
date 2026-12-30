@@ -13,11 +13,13 @@ import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/resolved";
 import "@/sema/model/const-value";
+import "@/sema/members/array-construction";
 import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
 import "@/sema/model/place-entry";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
@@ -58,13 +60,13 @@ public type AtomicChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
     const SourceManager* sources
-    const Interner* interner
+    Interner* interner
     TypePrinter* printer
     ModuleId module
     FieldLookup fields
 }
 
-public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const SourceManager* sources, const Interner* interner, TypePrinter* printer,
+public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const SourceManager* sources, Interner* interner, TypePrinter* printer,
     ModuleId module) {
     this.ctx = ctx;
     this.sema = sema;
@@ -220,6 +222,10 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
             expr.local = local;
             expr.entry = makeLocalEntry(local);
             expr.alwaysConstructed = this.isAlwaysConstructedLocal(local, localType);
+            if this.ctx.getLocal(local).isResult && !this.ctx.getResultConstructed() {
+                MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
+                this.ctx.noteResultUse(id, constructsValue(*this.sema, queries, localType, true));
+            }
         }
         return expr;
     }

@@ -29,6 +29,7 @@ public type SirBody struct {
     public bool preambleAdded // `sema/lower` put the preamble of the constructor in front of the statements already
     public bool dropsElaborated // `sema/lower` elaborated the drops of the body already (`BodyQuery` does it on demand, the pass over all bodies skips such a body)
     public bool resultInitialized // `result` is INITIALIZED after the check, so the code generation allocates it. A moved `result` is not
+    public bool resultNeedsDefault // `result` is used before it is assigned as a whole (`result.x = 1`), so it starts with its default value
 }
 
 public p SirBody.ctor() {
@@ -39,6 +40,7 @@ public p SirBody.ctor() {
     this.preambleAdded = false;
     this.dropsElaborated = false;
     this.resultInitialized = false;
+    this.resultNeedsDefault = false;
 }
 
 /**

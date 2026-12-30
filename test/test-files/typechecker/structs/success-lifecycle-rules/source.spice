@@ -361,7 +361,9 @@ p D_27.dtor() {}
 
 f<D_27> test_27(D_27 a, bool c) {
     if c {
-        result.x = 1;
+        unsafe { // The field alone does not construct 'result'
+            result.x = 1;
+        }
     } else {
         result = a;
     }

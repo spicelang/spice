@@ -1,0 +1,124 @@
+// 'result' starts with its default value, if it is used before it is assigned as a whole
+
+type Point struct {
+    int x
+    int y = 8
+}
+
+type Line struct {
+    Point from
+    Point to
+}
+
+type Value union {
+    int number
+    double fraction
+}
+
+f<Point> assignField() {
+    result.x = 1;
+}
+
+f<Line> assignNestedField() {
+    result.to.x = 2;
+    result.to.y = 3;
+    return;
+}
+
+f<Point> assignInBranches(bool flag) {
+    if flag {
+        result.x = 4;
+    } else {
+        result.y = 5;
+    }
+}
+
+f<Point> assignCompound() {
+    result.y += 2;
+}
+
+p fill(Point& point) {
+    point.x = 6;
+}
+
+f<Point> passByReference() {
+    fill(result);
+    result.y = 7;
+}
+
+f<Point> bindReference() {
+    Point& point = result;
+    point.x = 9;
+    return point;
+}
+
+f<Point> returnAnother() {
+    result.x = 1;
+    return Point{result.x + 10, 11};
+}
+
+f<Point> overwrite() {
+    result.x = 1;
+    result = Point{12, 13};
+}
+
+f<int[3]> assignElement() {
+    result[1] = 14;
+}
+
+type Owner struct {
+    String name
+}
+
+// 'sizeof' does not evaluate 'result', so it needs no value
+f<Owner> takeSize() {
+    assert sizeof(result) == sizeof<Owner>();
+    result = Owner{String("owner")};
+}
+
+f<int> read() {
+    const int before = result;
+    return before + 15;
+}
+
+f<int> loop() {
+    for int i = 1; i <= 4; i++ {
+        result += i;
+    }
+    return result;
+}
+
+f<Value> assignUnion() {
+    result.number = 16;
+}
+
+const Point CONSTANT = assignField();
+static_assert(read() == 15, "Reads the default value");
+static_assert(returnAnother().x == 11, "Reads the field");
+
+p print(const string name, const Point& point) {
+    printf("%s: %d %d\n", name, point.x, point.y);
+}
+
+f<int> main() {
+    print("field", assignField());
+    const Line line = assignNestedField();
+    print("nested from", line.from);
+    print("nested to", line.to);
+    print("branch", assignInBranches(true));
+    print("other branch", assignInBranches(false));
+    print("compound", assignCompound());
+    print("by reference", passByReference());
+    print("reference", bindReference());
+    print("another", returnAnother());
+    print("overwritten", overwrite());
+    const int[3] elements = assignElement();
+    printf("elements: %d %d %d\n", elements[0], elements[1], elements[2]);
+    printf("size: %s\n", takeSize().name);
+    printf("read: %d\n", read());
+    printf("loop: %d\n", loop());
+    f<Point>() lambda = f<Point>() {
+        result.x = 17;
+    };
+    print("lambda", lambda());
+}

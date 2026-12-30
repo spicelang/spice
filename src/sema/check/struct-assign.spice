@@ -439,27 +439,6 @@ f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsS
 }
 
 /**
- * The caller destructs all elements of a returned array, so `result` has to be assigned as a whole before the function uses single elements of it. Code in an unsafe
- * block constructs the elements itself
- *
- * @param node The node of the error
- * @param array The array of a subscript
- * @return Whether the elements hold values. An error was reported otherwise
- */
-public f<bool> StructAssign.checkElementsConstructed(NodeId node, const TypedExpr& array) {
-    const LocalId resultVar = this.ctx.lookupResultVar();
-    if resultVar == noLocalId() || !array.entry.isLocal() || array.entry.local != resultVar || this.ctx.isResultConstructed(resultVar) {
-        return true;
-    }
-    if this.ctx.doesAllowUnsafeOperations() || isTriviallyDestructible(this.queries, removeReferenceWrapper(this.sema.types, array.valueType)) {
-        return true;
-    }
-    this.ctx.softError(SemanticErrorType::RESULT_NOT_CONSTRUCTED, node,
-        String("The elements of 'result' need a destructor, so assign the whole array first, or fill a local array and return it"));
-    return false;
-}
-
-/**
  * The destructor that an assignment calls on the value it overwrites. Only a place that holds a value is overwritten, outside of an unsafe block (code there
  * manages the lifetimes itself), and only if the struct has a destructor and the assignment copies or moves into it, or takes a temporary over.
  *
@@ -508,7 +487,7 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     // The referent of a reference field has always been constructed, however the field is reached
     const bool isElementOfResult = lhs.isSubscriptItem && this.ctx.lookupResultVar() != noLocalId() && lhs.entry.isLocal() && lhs.entry.local == this.ctx.lookupResultVar();
     const bool isConstructed = lhs.alwaysConstructed || (lhs.entry.isField() && isRef(store, lhs.valueType)) ||
-        isElementOfResult; // `checkElementsConstructed` rejects the element of a `result` that holds no value
+        isElementOfResult; // The use of a `result` that holds no value is an error (`reportEarlyResultUse`)
     if isFieldDecl {
         overwrites = !isFieldInit && isConstructed;
     }

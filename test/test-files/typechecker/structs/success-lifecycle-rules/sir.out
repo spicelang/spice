@@ -324,7 +324,9 @@ fn p D_27.dtor() {
 
 fn f<D_27> test_27(%a: D_27, %c: bool) {
   if %c {
-    %result.#0 = int(1)
+    unsafe {
+      %result.#0 = int(1)
+    }
   } else {
     %result = %a @{kind=COPY_ASSIGN, fnInstance=D_27.ctor(const D_27&)}
   }
