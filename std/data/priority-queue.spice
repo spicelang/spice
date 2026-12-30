@@ -118,6 +118,14 @@ public p PriorityQueue.dtor() {
  * Add an item to the priority queue
  */
 public p PriorityQueue.push(const T& item) {
+    // Fast path: without a reallocation the item stays where it is, even if it is an element of this priority queue
+    if this.size < this.capacity {
+        unsafe {
+            __placement_new<T>(&this.contents[this.size++], item);
+        }
+        this.siftUp(this.size - 1l);
+        return;
+    }
     // The item may be an element of this priority queue, so remember its index to find it again after a reallocation
     const unsigned long itemIdx = this.getElementIndex(item);
     // Check if we need to (re-)allocate memory. Treat an unallocated priority queue the same as a full one.
@@ -149,12 +157,9 @@ public f<T> PriorityQueue.pop() {
     this.swapItems(0l, this.size);
     this.siftDown(0l);
     unsafe {
-        // Copy out the removed item via a reference to its slot and destruct the slot. Assigning the subscript expression
-        // directly would move it bitwise, so destructing the slot afterwards would free resources, that the returned item
-        // still uses
-        T& item = this.contents[this.size];
-        result = item;
-        sDestruct(item);
+        // Move the item out of its slot. Assigning the subscript expression moves it bitwise, so it is neither copied nor
+        // destructed: the slot is not part of the priority queue anymore and the returned item takes over its resources
+        result = this.contents[this.size];
     }
 }
 
