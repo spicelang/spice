@@ -136,7 +136,7 @@ p ControlFlowAnalyzer.findJumps(SirId node) {
         return;
     }
     const bool assignedBefore = this.resultAssigned;
-    const bool ignoredReturns = this.returnsOnAllPaths(node);
+    this.returnsOnAllPaths(node);
     this.resultAssigned = assignedBefore;
 }
 

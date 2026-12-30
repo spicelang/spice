@@ -29,7 +29,6 @@ public type SirHeader struct {
     public SirId id = noSirId()
     public QualType valueType
     public Span span
-    public unsigned int flags = 0u
 }
 
 public p SirHeader.ctor(SirKind kind = SirKind::INVALID) {

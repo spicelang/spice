@@ -5,7 +5,6 @@ import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/types/type-store";
-import "@/source/span";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-node";
@@ -102,7 +101,6 @@ public type ErrPropagateNode struct {
     public SirId expr = noSirId() // EXPR
     public SirRange cleanups // DROP or FREE or LIFETIME_END
     public QualType resultType
-    public Span traceOrigin
     public FunctionInstanceId isErrFn = noFunctionInstanceId()
     public FunctionInstanceId getErrFn = noFunctionInstanceId()
     public FunctionInstanceId unwrapFn = noFunctionInstanceId()
