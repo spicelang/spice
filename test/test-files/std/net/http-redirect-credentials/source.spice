@@ -2,7 +2,6 @@ import "std/net/http";
 import "std/net/http-client";
 import "std/net/http-server";
 import "std/os/thread-pool";
-import "std/time/delay";
 
 // Answers with the credentials, that arrived with the request
 p showCredentials(const HttpRequest& request, HttpResponse& response) {
@@ -21,52 +20,56 @@ p showCredentials(const HttpRequest& request, HttpResponse& response) {
  * origin, once the redirect chain has left it.
  */
 f<int> main() {
-    ThreadPool pool = ThreadPool(3s);
+    // The ports are open before the client starts, so its connections wait for the servers and are not refused
 
     // The origin
+    HttpServer origin = HttpServer(18086s);
+    origin.get("/show", showCredentials);
+    origin.get("/same", p(const HttpRequest& request, HttpResponse& response) {
+        response.redirectTo("/show", STATUS_FOUND);
+    });
+    origin.get("/away", p(const HttpRequest& request, HttpResponse& response) {
+        response.redirectTo("http://127.0.0.1:18087/show", STATUS_FOUND);
+    });
+    origin.get("/bounce", p(const HttpRequest& request, HttpResponse& response) {
+        response.redirectTo("http://127.0.0.1:18087/back", STATUS_FOUND);
+    });
+    Result<bool> originStarted = origin.start();
+    assert originStarted.isOk();
+
+    // Another port on the same host
+    HttpServer other = HttpServer(18087s);
+    other.get("/show", showCredentials);
+    other.get("/back", p(const HttpRequest& request, HttpResponse& response) {
+        response.redirectTo("http://127.0.0.1:18086/show", STATUS_FOUND);
+    });
+    Result<bool> otherStarted = other.start();
+    assert otherStarted.isOk();
+
+    HttpServer* originPtr = &origin;
+    HttpServer* otherPtr = &other;
+    ThreadPool pool = ThreadPool(3s);
+
     pool.enqueue(p() {
-        HttpServer server = HttpServer(18086s);
-        server.get("/show", showCredentials);
-        server.get("/same", p(const HttpRequest& request, HttpResponse& response) {
-            response.redirectTo("/show", STATUS_FOUND);
-        });
-        server.get("/away", p(const HttpRequest& request, HttpResponse& response) {
-            response.redirectTo("http://127.0.0.1:18087/show", STATUS_FOUND);
-        });
-        server.get("/bounce", p(const HttpRequest& request, HttpResponse& response) {
-            response.redirectTo("http://127.0.0.1:18087/back", STATUS_FOUND);
-        });
-        Result<bool> started = server.start();
-        assert started.isOk();
         // Explicit credentials: same (+ show) and away. Default credentials: same (+ show), away and
         // bounce (+ show, after the way back)
         for int i = 0; i < 8; i++ {
-            Result<bool> handled = server.handleNextRequest();
+            Result<bool> handled = originPtr.handleNextRequest();
             assert handled.isOk();
         }
-        server.close();
+        originPtr.close();
     });
 
-    // Another port on the same host
     pool.enqueue(p() {
-        HttpServer server = HttpServer(18087s);
-        server.get("/show", showCredentials);
-        server.get("/back", p(const HttpRequest& request, HttpResponse& response) {
-            response.redirectTo("http://127.0.0.1:18086/show", STATUS_FOUND);
-        });
-        Result<bool> started = server.start();
-        assert started.isOk();
         // show (explicit), show (default) and back
         for int i = 0; i < 3; i++ {
-            Result<bool> handled = server.handleNextRequest();
+            Result<bool> handled = otherPtr.handleNextRequest();
             assert handled.isOk();
         }
-        server.close();
+        otherPtr.close();
     });
 
     pool.enqueue(p() {
-        delay(500); // give the servers time to bind their ports
-
         // Credentials set on the request
         HttpClient client = HttpClient();
         HttpRequest request = HttpRequest(HttpMethod::GET);

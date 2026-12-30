@@ -14,8 +14,11 @@ a copy is needed.
 The cases, that are known to fail, are listed in known_failures(). The run fails on every other failure, and on every known failure, that does not fail anymore, so
 the list can only shrink.
 
+With --no-sanitizer the programs are built without AddressSanitizer, for the platforms that have no runtime of it. The other rules are still checked, but a
+memory error is only found, if it crashes the program.
+
 Usage:
-    python tools/fuzz_ownership.py --compiler build/spice [--jobs N] [--filter PATTERN] [--out DIR]
+    python tools/fuzz_ownership.py --compiler build/spice [--jobs N] [--filter PATTERN] [--out DIR] [--no-sanitizer]
 """
 
 from __future__ import annotations
@@ -348,7 +351,7 @@ def check_output(case: Case, output: str) -> tuple[str, str]:
     return "", ""
 
 
-def run_case(case: Case, compiler: Path, out_dir: Path) -> tuple[str, str]:
+def run_case(case: Case, compiler: Path, out_dir: Path, sanitize: bool = True) -> tuple[str, str]:
     """The outcome of a case, an empty string if it passes, and its detail"""
     # A directory of its own: two builds into the same directory overwrite the object files of each other
     case_dir = out_dir / case.name
@@ -359,7 +362,8 @@ def run_case(case: Case, compiler: Path, out_dir: Path) -> tuple[str, str]:
     env = dict(os.environ, SPICE_STD_DIR=str(ROOT_DIR / "std"))
     must_reject = not KINDS[case.kind].copyable and needs_copy(case)
     try:
-        build = subprocess.run([str(compiler), "build", "--sanitizer=address", "-o", str(executable), str(source_file)],
+        options = ["--sanitizer=address"] if sanitize else []
+        build = subprocess.run([str(compiler), "build", *options, "-o", str(executable), str(source_file)],
                                capture_output=True, text=True, env=env, timeout=TIMEOUT, errors="replace")
         if build.returncode != 0:
             output = build.stdout + build.stderr
@@ -394,6 +398,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="Cases, that run at the same time")
     parser.add_argument("--filter", default="*", help="Only run the cases, whose name matches the pattern")
     parser.add_argument("--out", type=Path, default=ROOT_DIR / "build" / "fuzz-ownership", help="Directory of the programs of the cases")
+    parser.add_argument("--no-sanitizer", action="store_true", help="Build the programs without AddressSanitizer, where its runtime is missing")
     args = parser.parse_args()
 
     compiler = args.compiler.resolve()
@@ -404,7 +409,7 @@ def main() -> int:
         parser.error(f"No case matches '{args.filter}'")
 
     def run(case: Case) -> tuple[str, str]:
-        outcome, detail = run_case(case, compiler, args.out.resolve())
+        outcome, detail = run_case(case, compiler, args.out.resolve(), not args.no_sanitizer)
         if not outcome:
             shutil.rmtree(args.out.resolve() / case.name)
         else:

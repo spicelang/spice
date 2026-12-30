@@ -1,19 +1,15 @@
 import "std/os/thread-pool";
-import "std/time/delay";
 import "std/net/socket";
 
 f<int> main() {
-    ThreadPool tp = ThreadPool(3s);
-    // Server thread
-    tp.enqueue(p() {
-        printf("Opening server socket ...\n");
-        Result<Socket> socketRes = openServerSocket(18089s);
-        Socket socket = socketRes.unwrap();
-        printf("Server socket open.\n");
-    });
+    // The port is open before the client starts, so its connection is not refused
+    printf("Opening server socket ...\n");
+    Result<Socket> serverRes = openServerSocket(18089s);
+    Socket serverSocket = serverRes.unwrap();
+    printf("Server socket open.\n");
     // Client thread
+    ThreadPool tp = ThreadPool(1s);
     tp.enqueue(p() {
-        delay(50); // Wait for server to become available
         printf("Opening client socket ...\n");
         Result<Socket> socketRes = openClientSocket("127.0.0.1", 18089s);
         Socket socket = socketRes.unwrap();

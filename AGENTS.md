@@ -107,6 +107,8 @@ The helper scripts are Python-based and cross-platform.
 - Check the value ownership rules: stores every kind of struct value into every kind of destination and fails on a new failure,
   and on a known one, that is fixed but still listed in `known_failures()` of the script:
     - `python tools/fuzz_ownership.py --compiler build/spice`
+    - CI only runs it nightly, so run it before opening a PR that changes how values are copied, moved or destructed. On
+      Windows and macOS it runs with `--no-sanitizer` there, as the runners have no fitting AddressSanitizer runtime
 - See `python test/run-tests.py --help` for all options.
 - Compile all complete programs in the docs (`spice` code blocks with `f<int> main(`) with a built compiler. A
   `<!-- doc-test: skip <reason> -->` or `<!-- doc-test: expect-error <message> -->` comment in front of a code block
