@@ -429,11 +429,18 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if this.isUnresolved(rhs) {
         return rhs;
     }
+    const NodeId earlyResultUse = this.ctx.earlyResultUse;
+    const bool isEarlyResultUseError = this.ctx.isEarlyResultUseError;
     const TypedExpr lhs = exprs.checkExpr(node.lhs);
     if this.isUnresolved(lhs) {
         return lhs;
     }
     const OpKind op = this.getAssignOpKind(node.op);
+    // The assignment of the whole `result` is what gives it a value, so it is no use of it
+    if op == OpKind::ASSIGN && lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar() {
+        this.ctx.earlyResultUse = earlyResultUse;
+        this.ctx.isEarlyResultUseError = isEarlyResultUseError;
+    }
     // A capturing lambda keeps its captures in the frame that created it, so it must not be stored in a field. Only `=` is checked, in a constructor or elsewhere
     if op == OpKind::ASSIGN && lhs.entry.isField() && !this.escape.checkFieldStore(node.rhs, rhs) {
         return this.unresolved();
@@ -508,7 +515,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         this.ctx.inferCapturedType(lhs.entry.captureIndex, rhsType);
     }
     // The place that was written is initialized from now on, also if it is a field or is reached through an index or a pointer
-    this.ctx.markWritten(lhs.entry, lhs.isPointee);
+    this.ctx.markPlaceWritten(lhs);
     if isUnresolvedType(store, rhsType) {
         return this.unresolved();
     }

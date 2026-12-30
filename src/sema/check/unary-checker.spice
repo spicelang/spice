@@ -11,7 +11,6 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
 import "@/sema/check/op-overload";
-import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-fold";
 import "@/sema/consteval/fold-types";
@@ -42,18 +41,15 @@ public type UnaryChecker struct {
     FnCheckContext* ctx
     OpChecker* ops
     OpOverloads* overloads
-    StructAssign* structs
     TypePrinter* printer
     IRelationsEnv* env
     ErrPropagationChecker* errs // The error propagation operator `!`
 }
 
-public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, OpOverloads* overloads, StructAssign* structs, TypePrinter* printer, IRelationsEnv* env,
-    ErrPropagationChecker* errs) {
+public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, OpOverloads* overloads, TypePrinter* printer, IRelationsEnv* env, ErrPropagationChecker* errs) {
     this.ctx = ctx;
     this.ops = ops;
     this.overloads = overloads;
-    this.structs = structs;
     this.printer = printer;
     this.env = env;
     this.errs = errs;
@@ -407,9 +403,6 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
                 String("You are trying to access element with index ") + toString(constIndex) + " of an array with size " + toString(cast<long>(size)));
             return this.unresolved();
         }
-    }
-    if operandKind == TypeKind::ARRAY && !this.structs.checkElementsConstructed(id, operand) {
-        return this.unresolved();
     }
     QualType itemType = getContained(store, operandType);
     itemType.quals.set(QUAL_HEAP, false);

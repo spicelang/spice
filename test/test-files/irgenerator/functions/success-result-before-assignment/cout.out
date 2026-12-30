@@ -1,0 +1,15 @@
+field: 1 8
+nested from: 0 8
+nested to: 2 3
+branch: 4 8
+other branch: 0 5
+compound: 0 10
+by reference: 6 7
+reference: 9 8
+another: 11 11
+overwritten: 12 13
+elements: 0 14 0
+size: owner
+read: 15
+loop: 10
+lambda: 17 8

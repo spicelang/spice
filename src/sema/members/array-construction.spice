@@ -62,17 +62,28 @@ public f<bool> needsConstruction(SemaContext& sema, MemberQueries& queries, cons
  *         destructor will run
  */
 public f<bool> constructsElements(SemaContext& sema, MemberQueries& queries, const QualType& arrayType, bool prepare) {
-    if !isArray(sema.types, arrayType) || !holdsStruct(sema.types, arrayType) {
-        return false;
-    }
-    // Without a constructor to call, an array of elements that need no destructor keeps its zero value
-    const bool hasCtor = isFunctionInstanceId(findElementCtor(sema, queries, arrayType));
-    return !isTriviallyDestructible(queries, arrayType) || needsConstruction(sema, queries, arrayType, prepare, hasCtor);
+    return isArray(sema.types, arrayType) && constructsValue(sema, queries, arrayType, prepare);
 }
 
 /**
- * @param arrayType The type of an array of structs
- * @return The constructor without arguments of the elements, none if their struct has none
+ * The same for a single value, e.g. the `result` variable
+ *
+ * @param valueType The type of a struct or of an array. Any other type needs no construction
+ * @param prepare Whether the defaults that are not checked yet are checked now. Without it, such a default counts as no constant
+ * @return Whether the default value of the type is not enough for a variable of it
+ */
+public f<bool> constructsValue(SemaContext& sema, MemberQueries& queries, const QualType& valueType, bool prepare) {
+    if !holdsStruct(sema.types, valueType) {
+        return false;
+    }
+    // Without a constructor to call, a value that needs no destructor keeps its zero value
+    const bool hasCtor = isFunctionInstanceId(findElementCtor(sema, queries, valueType));
+    return !isTriviallyDestructible(queries, valueType) || needsConstruction(sema, queries, valueType, prepare, hasCtor);
+}
+
+/**
+ * @param arrayType The type of an array of structs, or of a struct
+ * @return The constructor without arguments of the elements or the struct, none if there is none
  */
 public f<FunctionInstanceId> findElementCtor(SemaContext& sema, MemberQueries& queries, const QualType& arrayType) {
     StructInstanceId id;

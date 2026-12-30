@@ -67,7 +67,7 @@ f<bool> ControlFlowAnalyzer.isAlwaysTrue(SirId cond) {
 
 // The root of a place: `result`, `result.field` and `result[0]` assign the result (the check looks at the name `result` and a fixed number of
 // nodes. Here the local of the result and any depth of fields and elements count, and a dereference does not)
-f<bool> ControlFlowAnalyzer.isResultPlace(SirId place) {
+public f<bool> ControlFlowAnalyzer.isResultPlace(SirId place) {
     SirId current = place;
     while isSirId(current) {
         switch this.sir.getKind(current) {
