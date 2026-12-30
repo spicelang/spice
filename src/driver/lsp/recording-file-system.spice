@@ -52,7 +52,12 @@ f<FileAnswer> askFileSystem(IFileSystem* fileSystem, FileQuestion question, cons
  */
 public type FileTrace struct {
     Vector<AnsweredQuestion> questions
-    UnorderedMap<String, bool> asked
+    UnorderedMap<String, unsigned long> asked // Kind of the question and path to its index
+    bool isContradictory // A question got two different answers, because the file changed in between. No state of the files gives both
+}
+
+public p FileTrace.ctor() {
+    this.isContradictory = false;
 }
 
 p FileTrace.add(FileQuestion question, const FilePath& path, const FileAnswer& answer) {
@@ -61,9 +66,11 @@ p FileTrace.add(FileQuestion question, const FilePath& path, const FileAnswer& a
     key += ':';
     key += pathText;
     if this.asked.contains(key) {
+        const FileAnswer& known = this.questions.get(this.asked.get(key)).answer;
+        this.isContradictory = this.isContradictory || known.ok != answer.ok || known.text != answer.text;
         return;
     }
-    this.asked.upsert(key, true);
+    this.asked.upsert(key, this.questions.getSize());
     this.questions.pushBack(AnsweredQuestion{question, pathText, answer});
 }
 
@@ -72,6 +79,9 @@ p FileTrace.add(FileQuestion question, const FilePath& path, const FileAnswer& a
  * @return Whether it gives the same answers
  */
 public f<bool> FileTrace.matches(IFileSystem* fileSystem) {
+    if this.isContradictory {
+        return false;
+    }
     foreach const AnsweredQuestion& entry : this.questions {
         const FileAnswer answer = askFileSystem(fileSystem, entry.question, FilePath(entry.path));
         if answer.ok != entry.answer.ok || answer.text != entry.answer.text {

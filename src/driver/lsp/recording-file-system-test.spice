@@ -87,3 +87,22 @@ f<bool> testTraceNoticesUnsavedTexts() {
     assert !trace.matches(overlayPtr);
     return true;
 }
+
+#[test]
+f<bool> testTraceNoticesChangesWhileRecording() {
+    FakeFileSystem fake;
+    fill(fake);
+    IFileSystem* fakePtr = &fake;
+    FileTrace trace;
+    RecordingFileSystem recording = RecordingFileSystem(fakePtr, &trace);
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "text";
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "text";
+    assert trace.matches(fakePtr);
+    fake.addFile("/work/a.spice", "next");
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "next";
+    assert !trace.matches(fakePtr);
+    // Neither of the two texts is the one that was analyzed
+    fake.addFile("/work/a.spice", "text");
+    assert !trace.matches(fakePtr);
+    return true;
+}

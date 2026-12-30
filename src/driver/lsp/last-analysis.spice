@@ -6,6 +6,7 @@ import "std/io/file";
 import "std/io/filepath";
 
 // Own imports
+import "@/base/system";
 import "@/driver/lsp/analysis";
 import "@/driver/lsp/project";
 import "@/driver/lsp/recording-file-system";
@@ -19,7 +20,7 @@ import "@/spice_packages/manifest/manifest-file";
 public type LastAnalysis struct {
     String documentPath // Empty if there was no analysis yet
     FileTrace trace
-    Vector<String> manifests // The analysis does not read them through the file system
+    Vector<String> settings // What the analysis depends on, but does not ask the file system for
     public String root // The root that the result belongs to
     public AnalysisResult result
 }
@@ -34,7 +35,7 @@ public type LastAnalysis struct {
 public p LastAnalysis.run(const String& documentPath, bool utf8, IFileSystem* fileSystem) {
     this.documentPath = documentPath;
     this.trace = FileTrace();
-    this.manifests = readManifests(documentPath, fileSystem);
+    this.settings = readSettings(documentPath, fileSystem);
     this.result = AnalysisResult();
     RecordingFileSystem recording = RecordingFileSystem(fileSystem, &this.trace);
     IFileSystem* recordingPtr = &recording;
@@ -50,35 +51,37 @@ public f<bool> LastAnalysis.isCurrent(const String& documentPath, IFileSystem* f
     if this.documentPath.isEmpty() || this.documentPath != documentPath || !this.trace.matches(fileSystem) {
         return false;
     }
-    const Vector<String> current = readManifests(documentPath, fileSystem);
-    if current.getSize() != this.manifests.getSize() {
+    const Vector<String> current = readSettings(documentPath, fileSystem);
+    if current.getSize() != this.settings.getSize() {
         return false;
     }
     for unsigned long i = 0ul; i < current.getSize(); i++ {
-        if current.get(i) != this.manifests.get(i) {
+        if current.get(i) != this.settings.get(i) {
             return false;
         }
     }
     return true;
 }
 
-// The manifests, that the analysis of a document depends on: the one of the document and the one of the entry of its project, each as its path and its text
-f<Vector<String>> readManifests(const String& documentPath, IFileSystem* fileSystem) {
-    Vector<String> manifests;
-    addManifest(FilePath(documentPath), manifests);
+// The dir of the std library, the entry of the project of the document, and the manifests of both files, each as its path and its text
+f<Vector<String>> readSettings(const String& documentPath, IFileSystem* fileSystem) {
+    Vector<String> settings;
+    settings.pushBack(String(findStdDir().toString()));
+    addManifest(FilePath(documentPath), settings);
     AnalysisRequest project;
     if findProjectEntry(documentPath, fileSystem, project) {
-        addManifest(FilePath(project.rootPath), manifests);
+        settings.pushBack(project.rootPath);
+        addManifest(FilePath(project.rootPath), settings);
     }
-    return manifests;
+    return settings;
 }
 
-p addManifest(const FilePath& path, Vector<String>& manifests) {
+p addManifest(const FilePath& path, Vector<String>& settings) {
     const FilePath manifestPath = findManifest(path);
-    manifests.pushBack(String(manifestPath.toString()));
+    settings.pushBack(String(manifestPath.toString()));
     if manifestPath.isEmpty() {
         return;
     }
     Result<String> text = readFile(manifestPath.toString());
-    manifests.pushBack(text.isOk() ? text.unwrap() : String());
+    settings.pushBack(text.isOk() ? text.unwrap() : String());
 }
