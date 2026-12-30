@@ -400,7 +400,11 @@ p StructChecker.checkMoveCalls(const StructInstance& instance, const StructDefNo
             !this.queries.findStructOfType(fieldType, fieldStruct) {
             continue;
         }
-        const FunctionInstanceId callee = this.queries.findCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
+        // The constructor that the lowering calls: a field without a move constructor is copied (`ImplicitMemberLowering.addTransfer`)
+        FunctionInstanceId callee = this.queries.findCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
+        if !isFunctionInstanceId(callee) {
+            callee = this.queries.findCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::COPY);
+        }
         if isFunctionInstanceId(callee) {
             this.sema.analysis.functionState(callee).used = true;
         }

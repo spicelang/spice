@@ -20,6 +20,16 @@ type Box<T> struct {
     T value
 }
 
+// The struct of the array has neither a move nor a copy constructor
+type Numbers struct {
+    Vector<int>[2] lists
+}
+
+type NumbersHolder struct {
+    Handle handle
+    Numbers numbers
+}
+
 f<Handle> makeHandle(int value) {
     return Handle{__new<int>(value)};
 }
@@ -55,6 +65,10 @@ f<int> main() {
     Box<Vector<int>> vectorBox = makeBox<Vector<int>>(7, Vector<int>([8, 9]));
     dyn movedVectorBox = move(vectorBox);
     printf("vector box: %d %d\n", *movedVectorBox.memory, movedVectorBox.value.get(1ul));
+
+    NumbersHolder numbersHolder = NumbersHolder{makeHandle(11), Numbers{[Vector<int>([12]), Vector<int>([13])]}};
+    NumbersHolder movedNumbers = move(numbersHolder);
+    printf("numbers: %d %d\n", *movedNumbers.handle.value, movedNumbers.numbers.lists[1].get(0ul));
 
     // Unsafe code manages the lifetimes itself: the assignment of a subscript item stays a bit copy
     Handle source = makeHandle(10);

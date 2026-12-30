@@ -40,6 +40,19 @@ p allocateCopy(const Handle& handle) {
     heap Handle* allocated = __new<Handle>(handle);
 }
 
+type Elements struct {
+    Handle[2] handles
+}
+
+type ElementsHolder struct {
+    Handle handle
+    Elements elements
+}
+
+p moveElements(ElementsHolder& holder) {
+    ElementsHolder moved = move(holder);
+}
+
 p copyManual(Manual& manual) {
     Manual copied = manual;
     Manual moved = move(manual);

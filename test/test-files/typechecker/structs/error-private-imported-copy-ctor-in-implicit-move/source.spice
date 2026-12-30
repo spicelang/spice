@@ -1,0 +1,11 @@
+import "item";
+
+type Box struct {
+    heap int* memory
+    Item item
+}
+
+f<int> main() {
+    Box box = Box{nil<heap int*>, Item(3)};
+    Box moved = move(box);
+}

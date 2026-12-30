@@ -189,6 +189,10 @@ f<int> main() {
 }
 ```
 
+A move transfers the memory, but it needs all other fields to be movable or copyable. A struct with a field that has the
+attribute `core.compiler.manualLifetime`, or with an array of structs that cannot be copied, needs a user-defined move
+constructor for `move(value)`.
+
 To make the struct copyable, define a copy constructor that allocates new memory for the copy. Containers like
 `Vector<T>` copy the values that are added to them, so they need a copyable type, too.
 

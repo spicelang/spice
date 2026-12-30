@@ -13,86 +13,92 @@ Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field
 40  Handle* allocated = __new<Handle>(handle);
                         ^^^^^^^^^^^^^^^^^^^^^
 
-[Error|Semantic] ./source.spice:44:5:
-Missing mandatory copy ctor: Struct 'Manual' cannot be copied, because its field 'text' has a manual lifetime. Declare a copy constructor or transfer the value with 'move'
-
-44  Manual copied = manual;
-    ^^^^^^^^^^^^^^^^^^^^^^
-
-[Error|Semantic] ./source.spice:45:5:
-Missing mandatory copy ctor: Struct 'Manual' cannot be moved, because its field 'text' has a manual lifetime. Declare a move constructor
-
-45  Manual moved = move(manual);
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-[Error|Semantic] ./source.spice:50:5:
-Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
-
-50  Handle declared = handle;
-    ^^^^^^^^^^^^^^^^^^^^^^^^
-
-[Error|Semantic] ./source.spice:51:5:
-Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
-
-51  dyn inferred = handle;
-    ^^^^^^^^^^^^^^^^^^^^^
-
-[Error|Semantic] ./source.spice:52:5:
-Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
-
-52  declared = handle;
-    ^^^^^^^^^^^^^^^^^
-
 [Error|Semantic] ./source.spice:53:5:
-Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+Missing mandatory copy ctor: Struct 'ElementsHolder' cannot be moved, because its field 'elements' has a type that cannot be moved. Declare a move constructor
 
-53  take(handle);
-    ^^^^^^^^^^^^
-
-[Error|Semantic] ./source.spice:54:28:
-Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
-
-54  Holder holder = Holder{handle};
-                           ^^^^^^
-
-[Error|Semantic] ./source.spice:55:5:
-Missing mandatory copy ctor: Struct 'Holder' cannot be copied, because its field 'handle' has a type that cannot be copied. Declare a copy constructor or transfer the value with 'move'
-
-55  Holder holderCopy = holder;
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+53  ElementsHolder moved = move(holder);
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 [Error|Semantic] ./source.spice:57:5:
-Missing mandatory copy ctor: Struct 'Box<Handle>' cannot be copied, because its field 'value' has a type that cannot be copied. Declare a copy constructor or transfer the value with 'move'
+Missing mandatory copy ctor: Struct 'Manual' cannot be copied, because its field 'text' has a manual lifetime. Declare a copy constructor or transfer the value with 'move'
 
-57  Box<Handle> boxCopy = box;
-    ^^^^^^^^^^^^^^^^^^^^^^^^^
+57  Manual copied = manual;
+    ^^^^^^^^^^^^^^^^^^^^^^
 
-[Error|Semantic] ./source.spice:58:26:
+[Error|Semantic] ./source.spice:58:5:
+Missing mandatory copy ctor: Struct 'Manual' cannot be moved, because its field 'text' has a manual lifetime. Declare a move constructor
+
+58  Manual moved = move(manual);
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:63:5:
 Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
 
-58  Handle[2] handles = [handle, makeHandle()];
-                         ^^^^^^
-
-[Error|Semantic] ./source.spice:59:5:
-Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
-
-59  Handle item = handles[0];
+63  Handle declared = handle;
     ^^^^^^^^^^^^^^^^^^^^^^^^
 
-[Error|Semantic] ./source.spice:60:23:
+[Error|Semantic] ./source.spice:64:5:
 Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
 
-60  Handle selected = true ? handle : makeHandle();
+64  dyn inferred = handle;
+    ^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:65:5:
+Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+
+65  declared = handle;
+    ^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:66:5:
+Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+
+66  take(handle);
+    ^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:67:28:
+Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+
+67  Holder holder = Holder{handle};
+                           ^^^^^^
+
+[Error|Semantic] ./source.spice:68:5:
+Missing mandatory copy ctor: Struct 'Holder' cannot be copied, because its field 'handle' has a type that cannot be copied. Declare a copy constructor or transfer the value with 'move'
+
+68  Holder holderCopy = holder;
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:70:5:
+Missing mandatory copy ctor: Struct 'Box<Handle>' cannot be copied, because its field 'value' has a type that cannot be copied. Declare a copy constructor or transfer the value with 'move'
+
+70  Box<Handle> boxCopy = box;
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:71:26:
+Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+
+71  Handle[2] handles = [handle, makeHandle()];
+                         ^^^^^^
+
+[Error|Semantic] ./source.spice:72:5:
+Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+
+72  Handle item = handles[0];
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:73:23:
+Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
+
+73  Handle selected = true ? handle : makeHandle();
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-[Error|Semantic] ./source.spice:61:15:
+[Error|Semantic] ./source.spice:74:15:
 Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
 
-61  int sum = handle + 1;
+74  int sum = handle + 1;
               ^^^^^^^^^^
 
-[Error|Semantic] ./source.spice:62:24:
+[Error|Semantic] ./source.spice:75:24:
 Missing mandatory copy ctor: Struct 'Handle' cannot be copied, because its field 'value' owns heap memory. Declare a copy constructor or transfer the value with 'move'
 
-62  p() lambda = p() { Handle captured = handle; };
+75  p() lambda = p() { Handle captured = handle; };
                        ^^^^^^^^^^^^^^^^^^^^^^^^

@@ -303,7 +303,8 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
             ctor = this.queries.findCtor(fieldInstance, CtorQuery::COPY);
         }
         ctor = this.resolveCallee(ctor, fieldStruct);
-        assert isFunctionInstanceId(ctor) || isTriviallyCopyable(this.queries, memberType);
+        // A struct with an array of structs has neither constructor, if only the elements need one. It is moved bit by bit, like a value of it on its own
+        assert isFunctionInstanceId(ctor) || isMove || isTriviallyCopyable(this.queries, memberType);
         if isFunctionInstanceId(ctor) {
             ArgNode arg;
             arg.expr = this.memberPlace(this.otherLocal, member);
