@@ -1,0 +1,142 @@
+import "std/data/hash-table";
+import "std/type/type-conversion";
+
+// Counts the live instances, to check that every key and value is destructed exactly once
+int LIVE_COUNT = 0;
+
+public type Tracked struct {
+    int value
+    String text
+}
+
+public p Tracked.ctor(int value) {
+    this.value = value;
+    this.text = String("tracked value number ") + toString(value);
+    LIVE_COUNT++;
+}
+
+public p Tracked.ctor(const Tracked& original) {
+    this.value = original.value;
+    this.text = original.text;
+    LIVE_COUNT++;
+}
+
+public p Tracked.dtor() {
+    LIVE_COUNT--;
+}
+
+// The temporary lives until the end of the scope, so give it a scope of its own
+p insert(HashTable<int, Tracked>& table, int key, int value) {
+    table.upsert(key, Tracked(value));
+}
+
+p testChurn() {
+    HashTable<int, Tracked> ht;
+    for int i = 0; i < 1000; i++ {
+        insert(ht, i, i);
+    }
+    assert LIVE_COUNT == 1000;
+    Tracked& stable = ht.get(500);
+
+    // Remove and insert over and over. The new entries reuse the memory of the removed ones
+    for int round = 1; round <= 20; round++ {
+        for int i = 0; i < 1000; i += 2 {
+            if i != 500 { ht.remove((round - 1) * 10000 * (i == 0 ? 0 : 1) + i); }
+        }
+        for int i = 2; i < 1000; i += 2 {
+            if i != 500 { insert(ht, round * 10000 + i, i); }
+        }
+        assert ht.getSize() == 999ul;
+        assert LIVE_COUNT == 999;
+    }
+    assert stable.value == 500;
+    assert stable.text == String("tracked value number 500");
+    for int i = 1; i < 1000; i += 2 {
+        assert ht.get(i).text == String("tracked value number ") + toString(i);
+    }
+    for int i = 2; i < 1000; i += 2 {
+        if i != 500 { assert ht.get(200000 + i).value == i; }
+    }
+
+    // Remove everything, without a clear
+    for int i = 1; i < 1000; i += 2 { ht.remove(i); }
+    for int i = 2; i < 1000; i += 2 { ht.remove(i == 500 ? i : 200000 + i); }
+    assert ht.isEmpty();
+    assert LIVE_COUNT == 0;
+    insert(ht, 1, 1);
+    assert ht.get(1).value == 1;
+
+    // Use the table again after a clear
+    ht.clear();
+    ht.clear();
+    assert LIVE_COUNT == 0;
+    insert(ht, 2, 2);
+    assert !ht.contains(1);
+    assert ht.get(2).value == 2;
+}
+
+// Entries, that are smaller than a pointer, or whose size is no multiple of the one of a pointer
+p testSmallEntries() {
+    HashTable<char, bool> tiny;
+    for int i = 0; i < 100; i++ { tiny.upsert(cast<char>(i), i % 2 == 0); }
+    for int i = 0; i < 100; i += 3 { tiny.remove(cast<char>(i)); }
+    for int i = 0; i < 100; i += 3 { tiny.upsert(cast<char>(i), i % 2 == 0); }
+    assert tiny.getSize() == 100ul;
+    for int i = 0; i < 100; i++ { assert tiny.get(cast<char>(i)) == (i % 2 == 0); }
+
+    HashTable<int, int[2]> odd;
+    for int i = 0; i < 100; i++ {
+        const int[2] value = [i, -i];
+        odd.upsert(i, value);
+    }
+    for int i = 0; i < 100; i += 3 { odd.remove(i); }
+    for int i = 0; i < 100; i += 3 {
+        const int[2] value = [i, -i];
+        odd.upsert(i, value);
+    }
+    assert odd.getSize() == 100ul;
+    for int i = 0; i < 100; i++ { assert odd.get(i)[0] == i && odd.get(i)[1] == -i; }
+}
+
+// The key and the value to insert may be part of the table, also if it grows or reuses a slot
+p testSelfInsert() {
+    HashTable<String, String> ht;
+    ht.upsert(String("first key"), String("first value"));
+    for int i = 0; i < 100; i++ {
+        ht.upsert(String("key ") + toString(i), ht.get(String("first key")));
+    }
+    ht.remove(String("key 7"));
+    ht.upsert(ht.get(String("first key")), ht.get(String("key 8")));
+    assert ht.getSize() == 101ul;
+    assert ht.get(String("first value")) == String("first value");
+    assert ht.get(String("key 99")) == String("first value");
+}
+
+p testAssignment() {
+    HashTable<int, Tracked> source;
+    for int i = 0; i < 100; i++ { insert(source, i, i); }
+    HashTable<int, Tracked> target;
+    insert(target, 1000, 1000);
+    target.remove(1000);
+    insert(target, 1001, 1001);
+    target = source;
+    assert LIVE_COUNT == 200;
+    source.clear();
+    assert LIVE_COUNT == 100;
+    assert target.getSize() == 100ul;
+    for int i = 0; i < 100; i++ { assert target.get(i).value == i; }
+    // Assign an empty table
+    target = source;
+    assert target.isEmpty();
+    assert LIVE_COUNT == 0;
+}
+
+f<int> main() {
+    testChurn();
+    assert LIVE_COUNT == 0;
+    testSmallEntries();
+    testSelfInsert();
+    testAssignment();
+    assert LIVE_COUNT == 0;
+    printf("All assertions passed!\n");
+}
