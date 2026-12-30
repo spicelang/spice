@@ -1,0 +1,80 @@
+// The code behind a loop or switch that a jump leaves is reachable, even if the body returns otherwise
+
+f<int> behindWhile(bool stop) {
+    while true {
+        if stop {
+            break;
+        }
+        return 1;
+    }
+    return 2;
+}
+
+f<int> behindFor(bool stop) {
+    for int i = 0; true; i++ {
+        if stop {
+            break;
+        }
+        return 1;
+    }
+    return 2;
+}
+
+f<int> behindDoWhile(bool skip) {
+    do {
+        if skip {
+            continue;
+        }
+        return 1;
+    } while false;
+    return 2;
+}
+
+f<int> behindNested(bool stop) {
+    while true {
+        while true {
+            if stop {
+                break 2;
+            }
+            return 1;
+        }
+    }
+    return 2;
+}
+
+// The `break` leaves the switch, not the loop
+f<int> behindSwitch(bool stop) {
+    while true {
+        switch 1 {
+            case 1: {
+                if stop {
+                    break;
+                }
+                return 1;
+            }
+            default: { return 3; }
+        }
+        return 2;
+    }
+}
+
+// `result` has a value before the `break`, so no return statement is missing
+f<int> countTo(int limit) {
+    int i = 0;
+    while true {
+        result = i;
+        if i == limit {
+            break;
+        }
+        i++;
+    }
+}
+
+f<int> main() {
+    printf("%d %d\n", behindWhile(false), behindWhile(true));
+    printf("%d %d\n", behindFor(false), behindFor(true));
+    printf("%d %d\n", behindDoWhile(false), behindDoWhile(true));
+    printf("%d %d\n", behindNested(false), behindNested(true));
+    printf("%d %d\n", behindSwitch(false), behindSwitch(true));
+    printf("%d\n", countTo(3));
+}

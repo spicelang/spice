@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/sema/model/const-pool";
 import "@/sema/model/body-ids";
@@ -17,6 +20,15 @@ public type ICallTargets interface {
 }
 
 /**
+ * A loop or switch, with the jumps that end its body
+ */
+type JumpFrame struct {
+    bool isSwitch = false
+    bool hasBreak = false // A reachable `break` leaves it
+    bool hasContinue = false // A reachable `continue` goes to its next round
+}
+
+/**
  * The control flow analysis on checked SIR: does a statement return on all of its paths? It ports `returnsOnAllControlPaths`,
  * quirks included, and replaces both of its uses: the marking of unreachable statements (the checker asks after each statement of a list) and the check
  * for a missing return.
@@ -24,11 +36,16 @@ public type ICallTargets interface {
  * Both run on the checked SIR, so a folded condition and a call of a `noReturn`
  * function end a path in both.
  *
- * Quirks that are kept: a `break` in a loop that runs forever does not end the path, an `if` looks at its else branch only if the then branch returns, a
- * switch stops at the first case that does not return, an assignment to `result` ends the path and stops the marking for the rest of the body (the
- * sticky flag `resultAssigned`), and `assert(f())` returns if `f()` does.
+ * A loop or switch that a reachable `break` leaves does not return, even if its body does otherwise (issue #2324). The same goes for a `continue` in a do-while loop,
+ * because it reaches the condition. One walk finds the jumps and the returns, so that nested loops do not take exponential time.
+ *
+ * Quirks that are kept: an assignment to `result` in the else branch of an `if` only counts if the then branch returns, and one in a case of a switch only if all cases
+ * before return. An assignment to `result` ends the path and stops the marking for the rest of the body (the sticky flag `resultAssigned`), and `assert(f())` returns
+ * if `f()` does.
  */
 public type ControlFlowAnalyzer struct {
+    Vector<JumpFrame> jumpFrames // The loops and switches around the node that is looked at, up to the node that the walk started with
+    unsigned int endedPaths = 0u // Not zero behind a statement that returns: the jumps there are not reachable
     const SirStore* sir
     const ConstPool* consts
     ICallTargets* calls
@@ -78,15 +95,81 @@ public f<bool> ControlFlowAnalyzer.isResultPlace(SirId place) {
     return false;
 }
 
+/**
+ * Note a `break` or `continue` at the loop or switch that it leaves. A jump that leaves the node that the walk started with has none
+ *
+ * @param times The number of loops that the jump leaves. A `break` counts the switches, too, a `continue` goes through them
+ */
+p ControlFlowAnalyzer.noteJump(unsigned int times, bool isContinue) {
+    if this.endedPaths > 0u {
+        return;
+    }
+    unsigned int seen = 0u;
+    for long i = cast<long>(this.jumpFrames.getSize()) - 1l; i >= 0l; i-- {
+        JumpFrame& frame = this.jumpFrames.get(i);
+        if isContinue && frame.isSwitch {
+            continue;
+        }
+        seen++;
+        if seen < times {
+            continue;
+        }
+        if isContinue {
+            frame.hasContinue = true;
+        } else {
+            frame.hasBreak = true;
+        }
+        return;
+    }
+}
+
+p ControlFlowAnalyzer.pushJumpFrame(bool isSwitch) {
+    JumpFrame frame;
+    frame.isSwitch = isSwitch;
+    this.jumpFrames.pushBack(frame);
+}
+
+// Look for the jumps in a node, whose returns do not count
+p ControlFlowAnalyzer.findJumps(SirId node) {
+    // Only the loops and switches around the node ask for the jumps
+    if this.jumpFrames.isEmpty() || !isSirId(node) {
+        return;
+    }
+    const bool assignedBefore = this.resultAssigned;
+    const bool ignoredReturns = this.returnsOnAllPaths(node);
+    this.resultAssigned = assignedBefore;
+}
+
+/**
+ * @param body The body of a loop
+ * @param isEndless Whether the condition of the loop is always true
+ * @param runsOnce Whether the body runs before the condition is checked for the first time
+ * @return Whether every path through the loop returns
+ */
+f<bool> ControlFlowAnalyzer.loopReturns(SirId body, bool isEndless, bool runsOnce) {
+    this.pushJumpFrame(false);
+    bool returns = false;
+    if isEndless || runsOnce {
+        returns = this.returnsOnAllPaths(body);
+    } else if this.jumpFrames.getSize() > 1ul {
+        this.findJumps(body);
+    }
+    const JumpFrame frame = this.jumpFrames.popBack();
+    return returns && !frame.hasBreak && (isEndless || !frame.hasContinue);
+}
+
 // Every statement is looked at, also after one that returns, because the flag can change
 f<bool> ControlFlowAnalyzer.blockReturns(SirId node) {
     const BlockNode& block = this.sir.getBlock(node);
+    const unsigned int endedBefore = this.endedPaths;
     bool returns = false;
     for unsigned int i = 0u; i < block.statements.count; i++ {
         if this.returnsOnAllPaths(this.sir.getChild(block.statements, i)) {
             returns = true;
+            this.endedPaths = endedBefore + 1u;
         }
     }
+    this.endedPaths = endedBefore;
     return returns;
 }
 
@@ -100,21 +183,33 @@ f<bool> ControlFlowAnalyzer.ifReturns(SirId node) {
     if ifNode.foldedBranch == FoldedBranch::ELSE {
         return hasElse && this.returnsOnAllPaths(ifNode.elseBody);
     }
-    return this.returnsOnAllPaths(ifNode.thenBody) && hasElse && this.returnsOnAllPaths(ifNode.elseBody);
+    if this.returnsOnAllPaths(ifNode.thenBody) {
+        return hasElse && this.returnsOnAllPaths(ifNode.elseBody);
+    }
+    this.findJumps(ifNode.elseBody);
+    return false;
 }
 
-// The cases are looked at up to the first one that does not return
+// Behind the first case that does not return, only the jumps count
 f<bool> ControlFlowAnalyzer.switchReturns(SirId node) {
     const SwitchNode& switchNode = this.sir.getSwitch(node);
+    const bool hasDefault = isSirId(switchNode.defaultBody);
+    bool returns = true;
+    this.pushJumpFrame(true);
     for unsigned int i = 0u; i < switchNode.cases.count; i++ {
-        if !this.returnsOnAllPaths(this.sir.getChild(switchNode.cases, i)) {
-            return false;
+        const SirId caseNode = this.sir.getChild(switchNode.cases, i);
+        if returns {
+            returns = this.returnsOnAllPaths(caseNode);
+        } else {
+            this.findJumps(caseNode);
         }
     }
-    if isSirId(switchNode.defaultBody) {
-        return this.returnsOnAllPaths(switchNode.defaultBody);
+    if returns {
+        returns = hasDefault ? this.returnsOnAllPaths(switchNode.defaultBody) : switchNode.coversAllEnumItems;
+    } else {
+        this.findJumps(switchNode.defaultBody);
     }
-    return switchNode.coversAllEnumItems;
+    return !this.jumpFrames.popBack().hasBreak && returns;
 }
 
 /**
@@ -146,15 +241,27 @@ public f<bool> ControlFlowAnalyzer.returnsOnAllPaths(SirId node) {
         case SirKind::IF: { return this.ifReturns(node); }
         case SirKind::WHILE: {
             const WhileNode& whileNode = this.sir.getWhile(node);
-            return this.isAlwaysTrue(whileNode.cond) && this.returnsOnAllPaths(whileNode.body);
+            return this.loopReturns(whileNode.body, this.isAlwaysTrue(whileNode.cond), false);
         }
-        case SirKind::DO_WHILE: { return this.returnsOnAllPaths(this.sir.getDoWhile(node).body); }
+        case SirKind::DO_WHILE: {
+            const DoWhileNode& doWhileNode = this.sir.getDoWhile(node);
+            return this.loopReturns(doWhileNode.body, this.isAlwaysTrue(doWhileNode.cond), true);
+        }
         case SirKind::FOR: {
             const ForNode& forNode = this.sir.getFor(node);
-            return this.isAlwaysTrue(forNode.cond) && this.returnsOnAllPaths(forNode.body);
+            return this.loopReturns(forNode.body, this.isAlwaysTrue(forNode.cond), false);
         }
+        case SirKind::FOREACH: { return this.loopReturns(this.sir.getForeach(node).body, false, false); }
         case SirKind::SWITCH: { return this.switchReturns(node); }
         case SirKind::CASE: { return this.returnsOnAllPaths(this.sir.getCase(node).body); }
+        case SirKind::BREAK: {
+            this.noteJump(this.sir.getBreak(node).times, false);
+            return false;
+        }
+        case SirKind::CONTINUE: {
+            this.noteJump(this.sir.getContinue(node).times, true);
+            return false;
+        }
         case SirKind::RETURN: { return true; }
         case SirKind::ASSERT: { return this.returnsOnAllPaths(this.sir.getAssert(node).cond); }
         case SirKind::ASSIGN: {
