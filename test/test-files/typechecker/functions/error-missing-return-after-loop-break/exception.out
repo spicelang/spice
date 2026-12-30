@@ -1,0 +1,20 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+2  f<string> choose(bool stop) {
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:12:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+12  f<int> chooseNested(bool stop) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:24:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+24  f<int> chooseOnce(bool skip) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

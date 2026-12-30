@@ -58,16 +58,6 @@ f<Tree> makeTreeInSwitch(int x) {
     }
 }
 
-// The end of the function is reached without `result`, so the function returns the default value of its type
-f<string> makeInLoop(bool stop) {
-    while true {
-        if stop {
-            break;
-        }
-        return "text";
-    }
-}
-
 f<int> main() {
     const Node node = makeNode();
     printf("%d %d\n", node.id.index, node.n);
@@ -80,7 +70,6 @@ f<int> main() {
     printf("%d %d\n", switched.id.index, switched.n);
     const Tree switchedTree = makeTreeInSwitch(1);
     printf("%d %d\n", switchedTree.nodes[0].id.index, switchedTree.count);
-    printf("'%s' '%s'\n", makeInLoop(false), makeInLoop(true));
 
     f<Node>() lambda = f<Node>() {
         result = Node();

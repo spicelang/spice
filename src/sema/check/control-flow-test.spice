@@ -190,11 +190,6 @@ f<bool> testLoops() {
     assert !run.flow.returnsOnAllPaths(run.whileStmt(run.constant(false), returning));
     assert !run.flow.returnsOnAllPaths(run.whileStmt(run.opaque(), returning));
     assert !run.flow.returnsOnAllPaths(run.whileStmt(run.constant(true), plain));
-    // This function can fall off its end after the break, but it counts as returning
-    Vector<SirId> items;
-    items.pushBack(run.ifStmt(run.opaque(), run.blockOf(run.breakStmt()), noSirId(), FoldedBranch::NONE));
-    items.pushBack(run.ret());
-    assert run.flow.returnsOnAllPaths(run.whileStmt(run.constant(true), run.block(items)));
     // A do-while loop runs its body once, so the condition does not matter
     DoWhileNode doWhile;
     doWhile.body = returning;
@@ -209,6 +204,64 @@ f<bool> testLoops() {
     assert run.flow.returnsOnAllPaths(run.sir.addFor(forNode, QualType(), Span()));
     forNode.cond = run.opaque();
     assert !run.flow.returnsOnAllPaths(run.sir.addFor(forNode, QualType(), Span()));
+    return true;
+}
+
+// The body `{ if ? { <jump> } return; }`
+f<SirId> FlowRun.jumpOrReturn(SirId jump) {
+    Vector<SirId> items;
+    items.pushBack(this.ifStmt(this.opaque(), this.blockOf(jump), noSirId(), FoldedBranch::NONE));
+    items.pushBack(this.ret());
+    return this.block(items);
+}
+
+f<SirId> FlowRun.doWhileStmt(SirId cond, SirId body) {
+    DoWhileNode node;
+    node.cond = cond;
+    node.body = body;
+    return this.sir.addDoWhile(node, QualType(), Span());
+}
+
+// A loop does not return if a `break` leaves it (issue #2324)
+#[test]
+f<bool> testJumpsOutOfLoops() {
+    FlowRun run;
+    const SirId endless = run.constant(true);
+    assert !run.flow.returnsOnAllPaths(run.whileStmt(endless, run.jumpOrReturn(run.breakStmt())));
+    assert !run.flow.returnsOnAllPaths(run.doWhileStmt(endless, run.jumpOrReturn(run.breakStmt())));
+    // A `break 2` leaves the outer loop, so nothing behind the inner loop is reached
+    BreakNode breakTwice;
+    breakTwice.times = 2u;
+    const SirId inner = run.whileStmt(endless, run.jumpOrReturn(run.sir.addBreak(breakTwice, QualType(), Span())));
+    assert run.flow.returnsOnAllPaths(inner);
+    assert !run.flow.returnsOnAllPaths(run.whileStmt(endless, run.blockOf(inner)));
+    // The `break` of an inner loop does not leave the outer one
+    Vector<SirId> items;
+    items.pushBack(run.whileStmt(endless, run.jumpOrReturn(run.breakStmt())));
+    items.pushBack(run.ret());
+    assert run.flow.returnsOnAllPaths(run.whileStmt(endless, run.block(items)));
+    // Also in an else branch behind a then branch that does not return
+    Vector<SirId> elseItems;
+    elseItems.pushBack(run.ifStmt(run.opaque(), run.blockOf(run.exprStmt(run.opaque())), run.blockOf(run.breakStmt()), FoldedBranch::NONE));
+    elseItems.pushBack(run.ret());
+    assert !run.flow.returnsOnAllPaths(run.whileStmt(endless, run.block(elseItems)));
+    // A `continue` only leaves a do-while loop whose condition can be false
+    const SirId continuing = run.jumpOrReturn(run.sir.addContinue(ContinueNode(), QualType(), Span()));
+    assert run.flow.returnsOnAllPaths(run.whileStmt(endless, continuing));
+    assert run.flow.returnsOnAllPaths(run.doWhileStmt(endless, continuing));
+    assert !run.flow.returnsOnAllPaths(run.doWhileStmt(run.opaque(), continuing));
+    // An unreachable `break` does not count
+    Vector<SirId> deadItems;
+    deadItems.pushBack(run.ret());
+    deadItems.pushBack(run.breakStmt());
+    assert run.flow.returnsOnAllPaths(run.whileStmt(endless, run.block(deadItems)));
+    // Behind an assignment to `result`, the function has a value to return
+    Vector<SirId> assignedItems;
+    assignedItems.pushBack(run.exprStmt(run.assign(run.local(0u))));
+    assignedItems.pushBack(run.ifStmt(run.opaque(), run.blockOf(run.breakStmt()), noSirId(), FoldedBranch::NONE));
+    const SirId assigning = run.whileStmt(endless, run.block(assignedItems));
+    assert run.flow.returnsOnAllPaths(assigning);
+    assert !run.flow.leavesOnAllPaths(assigning);
     return true;
 }
 

@@ -1,0 +1,35 @@
+// The `break` leaves the endless loop, so the end of the function is reached without a return value
+f<string> choose(bool stop) {
+    while true {
+        if stop {
+            break;
+        }
+        return "ok";
+    }
+}
+
+// The `break` leaves the inner and the outer loop
+f<int> chooseNested(bool stop) {
+    while true {
+        do {
+            if stop {
+                break 2;
+            }
+            return 1;
+        } while true;
+    }
+}
+
+// The `continue` goes to the condition, which ends the loop
+f<int> chooseOnce(bool skip) {
+    do {
+        if skip {
+            continue;
+        }
+        return 1;
+    } while false;
+}
+
+f<int> main() {
+    printf("%s %d %d\n", choose(true), chooseNested(true), chooseOnce(true));
+}
