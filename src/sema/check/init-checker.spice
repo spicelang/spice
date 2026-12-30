@@ -238,21 +238,23 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
         if isUnresolvedExpr(store, item) {
             return makeUnresolvedExpr(store);
         }
+        // The elements are values: a reference is read, so it mixes with values of its type
+        const QualType itemType = removeReferenceWrapper(store, item.valueType);
         if is(store, actualItemType, TypeKind::DYN) { // The first value decides the type
-            actualItemType = item.valueType;
-        } else if item.valueType.id != actualItemType.id {
+            actualItemType = itemType;
+        } else if itemType.id != actualItemType.id {
             String message = String("All provided values have to be of the same data type. You provided ");
             message += this.printer.getName(actualItemType, false);
             message += " and ";
-            message += this.printer.getName(item.valueType, false);
+            message += this.printer.getName(itemType, false);
             this.ctx.softError(SemanticErrorType::ARRAY_ITEM_TYPE_NOT_MATCHING, itemNode, message);
             return makeUnresolvedExpr(store);
         }
         elements.pushBack(item.node);
         // The array owns its elements: it takes a temporary over, and a value that belongs to someone else is copied into the element
         StructAssignment outcome;
-        if hasOwnershipRules(this.structs.queries, item.valueType) {
-            this.structs.perform(itemNode, item.valueType, item, true, false, outcome);
+        if hasOwnershipRules(this.structs.queries, itemType) {
+            this.structs.perform(itemNode, itemType, item, true, false, outcome);
         }
         items.pushBack(item);
         itemCtors.pushBack(outcome.ctor);

@@ -272,3 +272,6 @@ reference tests pin them.
 Phase 6 is done. Before, a copy of an array shared the memory of its elements with the original, and a function that
 returned an array destructed the elements before the caller could use them. A lambda captures an array of structs by
 reference, like a struct.
+
+The elements of an array literal are values, also if they are given as references: `[a, make()]` with `H& a` copies `a`, and
+`[a, a]` is an `H[2]`. With that, the matrix has no known failures left.

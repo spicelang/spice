@@ -74,7 +74,7 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
         canBeConstant = canBeConstant && !items.get(i).constant.isNull();
     }
     assert !items.isEmpty();
-    const llvm::Type itemType = ctx.lower(itemTypes.get(0ul));
+    const llvm::Type itemType = lowerReferenced(ctx, itemTypes.get(0ul)); // The item of a reference is the value that it refers to
     const llvm::Type arrayType = llvm::getArrayType(itemType, actualSize);
     llvm::IRBuilder& builder = ctx.unit.builder;
 

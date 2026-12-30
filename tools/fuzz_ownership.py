@@ -203,19 +203,8 @@ def needs_copy(case: Case) -> bool:
 
 
 def known_failures() -> dict[str, str]:
-    """The failures of the current compiler by case name (source-destination-kind) with their outcome. Every fix removes its group"""
-    cases = make_cases()
-
-    def group(outcome: str, destinations: str, sources: str, kinds: str) -> dict[str, str]:
-        return {case.name: outcome for case in cases
-                if case.destination in destinations.split() and case.source in sources.split() and case.kind in kinds.split()}
-
-    everything = " ".join(KINDS)
-    references = "refParam constRefParam refCall constRefCall ternaryPlace move vectorBack vectorGet"
-    return {
-        # An array literal rejects a value of a reference type next to a value
-        **group("rejected", "arrayLiteral", references, everything),
-    }
+    """The failures of the current compiler by case name (source-destination-kind) with their outcome. Every fix removes its entries. No case fails today"""
+    return {}
 
 
 def expected_operations(case: Case) -> tuple[int, int] | None:
