@@ -262,7 +262,8 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     if shouldShowCompileProgress(options, this.stdoutIsTerminal) {
         const bool runBackEnd = !options.lintOnly;
         const bool link = runBackEnd && options.outputContainer != OutputContainer::OBJECT_FILE;
-        this.context.progress.enable(runBackEnd, link, options.optLevel != OptLevel::O0, options.useLTO, getCompileJobCount(options, getCPUCoreCount()));
+        this.context.progress.enable(runBackEnd, link, options.optLevel != OptLevel::O0, options.useLTO, options.useThinLTO,
+            getCompileJobCount(options, getCPUCoreCount()));
     }
 
     LoaderOptions loaderOptions;

@@ -33,7 +33,7 @@ f<bool> testIsWholeProgramStage() {
 f<bool> testEnableComputesStepsPerModule() {
     { // Neither back end nor linking
         CompileProgress progress;
-        progress.enable(false, false, true, false, 4ul);
+        progress.enable(false, false, true, false, false, 4ul);
         assert progress.enabled;
         assert progress.stepsIrGenerator == 0ul;
         assert progress.stepsIrOptimizer == 0ul;
@@ -44,7 +44,7 @@ f<bool> testEnableComputesStepsPerModule() {
     }
     { // O0 skips the optimizer, the parallel back end divides the serial steps by the speedup
         CompileProgress progress;
-        progress.enable(true, true, false, false, 4ul);
+        progress.enable(true, true, false, false, false, 4ul);
         assert progress.stepsIrGenerator == 2ul;
         assert progress.stepsIrOptimizer == 0ul;
         assert progress.stepsObjectEmitter == 5ul;
@@ -54,7 +54,7 @@ f<bool> testEnableComputesStepsPerModule() {
     }
     { // The speedup is capped for many jobs
         CompileProgress progress;
-        progress.enable(true, false, true, false, 32ul);
+        progress.enable(true, false, true, false, false, 32ul);
         assert progress.stepsIrGenerator == 2ul;
         assert progress.stepsIrOptimizer == 16ul;
         assert progress.stepsObjectEmitter == 15ul;
@@ -62,19 +62,29 @@ f<bool> testEnableComputesStepsPerModule() {
     }
     { // No jobs count as one job
         CompileProgress progress;
-        progress.enable(true, false, true, false, 0ul);
+        progress.enable(true, false, true, false, false, 0ul);
         assert progress.stepsIrGenerator == STEPS_IR_GENERATOR;
         assert progress.stepsIrOptimizer == STEPS_IR_OPTIMIZER;
         assert progress.stepsObjectEmitter == STEPS_OBJECT_EMITTER_OPTIMIZED;
     }
     { // LTO runs serially and replaces the object emitter per module with the stages for the whole program
         CompileProgress progress;
-        progress.enable(true, true, true, true, 8ul);
+        progress.enable(true, true, true, true, false, 8ul);
         assert progress.stepsIrGenerator == STEPS_IR_GENERATOR;
         assert progress.stepsIrOptimizer == STEPS_IR_OPTIMIZER;
         assert progress.stepsObjectEmitter == 0ul;
         assert progress.stepsLtoIrOptimizer == STEPS_LTO_IR_OPTIMIZER;
         assert progress.stepsLtoObjectEmitter == STEPS_LTO_OBJECT_EMITTER;
+        assert progress.stepsLinking == STEPS_LINKING;
+    }
+    { // ThinLTO compiles the modules in parallel. The step for the whole program emits the objects as well
+        CompileProgress progress;
+        progress.enable(true, true, true, true, true, 8ul);
+        assert progress.stepsIrGenerator == 2ul;
+        assert progress.stepsIrOptimizer == 16ul;
+        assert progress.stepsObjectEmitter == 0ul;
+        assert progress.stepsLtoIrOptimizer == STEPS_THIN_LTO_IR_OPTIMIZER;
+        assert progress.stepsLtoObjectEmitter == STEPS_THIN_LTO_OBJECT_EMITTER;
         assert progress.stepsLinking == STEPS_LINKING;
     }
     return true;
@@ -100,7 +110,7 @@ f<bool> testDisabledProgressIgnoresReports() {
 #[test]
 f<bool> testBackEndPhaseMovesOnWithHalfOfTheModules() {
     CompileProgress progress;
-    progress.enable(true, false, true, false, 4ul);
+    progress.enable(true, false, true, false, false, 4ul);
     for unsigned long i = 0ul; i < 4ul; i++ {
         progress.addModule();
     }
@@ -123,7 +133,7 @@ f<bool> testBackEndPhaseMovesOnWithHalfOfTheModules() {
 #[test]
 f<bool> testProgressCompletesWithoutLTO() {
     CompileProgress progress;
-    progress.enable(true, true, true, false, 1ul);
+    progress.enable(true, true, true, false, false, 1ul);
     // Every module adds the steps of all its stages to the total
     const unsigned long stepsPerModule = 1ul + 1ul + 4ul + 4ul + 46ul + 44ul + 2ul;
     for unsigned long i = 0ul; i < 3ul; i++ {
@@ -167,7 +177,7 @@ f<bool> testProgressCompletesWithoutLTO() {
 #[test]
 f<bool> testProgressCompletesWithLTO() {
     CompileProgress progress;
-    progress.enable(true, false, true, true, 4ul);
+    progress.enable(true, false, true, true, false, 4ul);
     progress.addModule();
     progress.addModule();
     const unsigned long stepsPerModule = 1ul + 1ul + 4ul + 4ul + 46ul + 60ul + 60ul;
@@ -200,12 +210,53 @@ f<bool> testProgressCompletesWithLTO() {
 }
 
 #[test]
+f<bool> testEstimateStageProgress() {
+    assert estimateStageProgress(-1.0) == 0.0;
+    assert estimateStageProgress(0.0) == 0.0;
+    assert estimateStageProgress(0.5) == 0.5; // Linear at first
+    assert estimateStageProgress(0.75) == 0.75;
+    assert estimateStageProgress(1.0) == 0.875; // Slows down, but keeps moving
+    assert estimateStageProgress(2.0) > estimateStageProgress(1.0);
+    assert estimateStageProgress(1000.0) < 1.0; // Never complete
+    return true;
+}
+
+#[test]
+f<bool> testEstimateOfWholeProgramStage() {
+    CompileProgress progress;
+    progress.enable(true, false, true, true, true, 4ul);
+    progress.addModule();
+    assert progress.estimateCurrentSteps(1000l) == 0ul; // Nothing to estimate
+    progress.finishFrontEnd();
+    progress.finishTypeCheckerPre();
+    progress.finishTypeCheckerPost();
+    progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+    progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+    const unsigned long before = progress.bar.getCurrent();
+    assert before == 24ul;
+
+    // The 24 steps took 24 ms, so the 37 steps of the stage are expected to take 37 ms
+    progress.startEstimate(STEPS_THIN_LTO_IR_OPTIMIZER);
+    progress.estimateStartMicros = 24000l;
+    assert progress.estimateCurrentSteps(24000l) == before;
+    assert progress.estimateCurrentSteps(34500l) == before + 10ul;
+    assert progress.estimateCurrentSteps(24000000l) < before + STEPS_THIN_LTO_IR_OPTIMIZER;
+
+    // The end of the stage completes the steps, that the heartbeat has not completed yet
+    progress.bar.setCurrent(before + 10ul);
+    progress.finishBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    assert progress.bar.getCurrent() == before + STEPS_THIN_LTO_IR_OPTIMIZER;
+    assert progress.estimateCurrentSteps(24000000l) == progress.bar.getCurrent();
+    return true;
+}
+
+#[test]
 f<bool> testPrintAboveAndClear() {
     CompileProgress progress;
     assert !progress.enabled; // Disabled before it is enabled
     progress.printAboveBar(String()); // No-ops on a disabled bar
     progress.clear();
-    progress.enable(false, false, false, false, 1ul);
+    progress.enable(false, false, false, false, false, 1ul);
     progress.addModule();
     assert progress.enabled;
     progress.printAboveBar(String()); // Keeps the bar enabled

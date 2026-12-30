@@ -37,6 +37,9 @@ public const unsigned long STEPS_OBJECT_EMITTER_O0 = 14ul;
 public const unsigned long STEPS_OBJECT_EMITTER_OPTIMIZED = 44ul;
 public const unsigned long STEPS_LTO_IR_OPTIMIZER = 60ul; // Bitcode linker and post-link optimizer for the whole program
 public const unsigned long STEPS_LTO_OBJECT_EMITTER = 60ul; // Object emitter for the whole program
+// ThinLTO optimizes and emits the modules in one step on its own threads, regardless of the number of jobs. Measured in parallel, so not divided by the speedup
+public const unsigned long STEPS_THIN_LTO_IR_OPTIMIZER = 37ul;
+public const unsigned long STEPS_THIN_LTO_OBJECT_EMITTER = 1ul; // Only writes the emitted objects to disk
 public const unsigned long STEPS_LINKING = 2ul;
 // The parallel back end does not scale with the number of jobs, because a few modules (e.g. with many generic manifestations) take much longer
 // than the others and the jobs compete for memory bandwidth. With 32 jobs, it reaches about this speedup.
@@ -44,6 +47,8 @@ public const unsigned long MAX_BACK_END_SPEEDUP = 3ul;
 
 // Interval, in which the heartbeat thread refreshes the bar while a long-running stage reports no progress
 const int HEARTBEAT_INTERVAL_MILLIS = 50;
+// Share of a stage for the whole program, up to which the estimated progress is linear. Beyond, it slows down
+const double LINEAR_ESTIMATE_LIMIT = 0.75;
 
 /**
  * Back end stages that report their progress
@@ -65,7 +70,8 @@ public type BackEndStage enum {
  * of the parallel back end as well, which is why all accesses are locked.
  *
  * Some stages run only once for the whole program (the LTO stages and linking) and report no progress until they are done. In the meantime,
- * a heartbeat thread keeps the elapsed time and the ETA on the console up to date. The heartbeat lambda captures `this`, so the bar must stay
+ * a heartbeat thread keeps the elapsed time and the ETA on the console up to date. For the LTO stages, it also advances the bar by an estimate,
+ * that is based on the time the previous steps took. The heartbeat lambda captures `this`, so the bar must stay
  * at its address while a heartbeat runs.
  */
 public type CompileProgress struct {
@@ -85,6 +91,10 @@ public type CompileProgress struct {
     public unsigned long irGeneratorDone = 0ul // Modules, that finished the stage
     public unsigned long irOptimizerDone = 0ul
     public int backEndPhase = 0 // 0: generating, 1: optimizing, 2: emitting. Only ever increases
+    // The running stage for the whole program, whose progress the heartbeat estimates
+    public unsigned long estimatedSteps = 0ul // Steps of the stage, 0 if there is nothing to estimate
+    public unsigned long estimateStartSteps = 0ul // Steps that were completed before the stage
+    public long estimateStartMicros = 0l // Elapsed time at the start of the stage
     public bool heartbeatRunning = false
     public Vector<Thread> heartbeatThreads // Holds the heartbeat thread while it runs
 }
@@ -105,18 +115,22 @@ public p CompileProgress.dtor() {
  * @param runBackEnd Whether the back end runs
  * @param link Whether the object files are linked
  * @param optimized Whether the opt level is above O0
- * @param useLTO Whether LTO is enabled
+ * @param useLTO Whether LTO is enabled (full or thin)
+ * @param useThinLTO Whether the LTO is ThinLTO
  * @param jobCount Number of modules that the back end compiles in parallel
  */
-public p CompileProgress.enable(bool runBackEnd, bool link, bool optimized, bool useLTO, unsigned long jobCount) {
+public p CompileProgress.enable(bool runBackEnd, bool link, bool optimized, bool useLTO, bool useThinLTO, unsigned long jobCount) {
     if runBackEnd {
-        // Divide the serial steps by the speedup of the parallel back end. LTO always runs serially
-        unsigned long speedup = useLTO ? 1ul : jobCount;
+        // Divide the serial steps by the speedup of the parallel back end. Full LTO always runs serially
+        unsigned long speedup = useLTO && !useThinLTO ? 1ul : jobCount;
         if speedup > MAX_BACK_END_SPEEDUP { speedup = MAX_BACK_END_SPEEDUP; }
         if speedup == 0ul { speedup = 1ul; }
         this.stepsIrGenerator = divideRoundingUp(STEPS_IR_GENERATOR, speedup);
         this.stepsIrOptimizer = optimized ? divideRoundingUp(STEPS_IR_OPTIMIZER, speedup) : 0ul;
-        if useLTO {
+        if useThinLTO {
+            this.stepsLtoIrOptimizer = STEPS_THIN_LTO_IR_OPTIMIZER;
+            this.stepsLtoObjectEmitter = STEPS_THIN_LTO_OBJECT_EMITTER;
+        } else if useLTO {
             this.stepsLtoIrOptimizer = STEPS_LTO_IR_OPTIMIZER;
             this.stepsLtoObjectEmitter = STEPS_LTO_OBJECT_EMITTER;
         } else {
@@ -193,6 +207,7 @@ public p CompileProgress.startBackEndStage(BackEndStage stage) {
     if !this.enabled { return; }
     if isWholeProgramStage(stage) {
         this.setPhase(stage == BackEndStage::LTO_IR_OPTIMIZER ? COMPILE_PHASE_OPTIMIZING : COMPILE_PHASE_EMITTING);
+        this.startEstimate(this.getBackEndStageSteps(stage));
         this.startHeartbeat();
     }
 }
@@ -208,6 +223,11 @@ public p CompileProgress.finishBackEndStage(BackEndStage stage) {
         this.stopHeartbeat();
     }
     LockGuard _ = LockGuard(this.mutex);
+    if isWholeProgramStage(stage) {
+        // The heartbeat has completed a part of the steps already
+        this.bar.setCurrent(this.estimateStartSteps);
+        this.estimatedSteps = 0ul;
+    }
     this.bar.tick(this.getBackEndStageSteps(stage));
     if stage == BackEndStage::IR_GENERATOR { this.irGeneratorDone++; }
     if stage == BackEndStage::IR_OPTIMIZER { this.irOptimizerDone++; }
@@ -308,6 +328,35 @@ f<unsigned long> CompileProgress.getBackEndStageSteps(BackEndStage stage) {
 }
 
 /**
+ * Let the heartbeat estimate the progress of a stage, that reports none until it is done
+ *
+ * @param steps Number of steps the stage completes
+ */
+public p CompileProgress.startEstimate(unsigned long steps) {
+    LockGuard _ = LockGuard(this.mutex);
+    this.estimatedSteps = steps;
+    this.estimateStartSteps = this.bar.getCurrent();
+    this.estimateStartMicros = this.bar.getElapsedMicros();
+}
+
+/**
+ * Estimate the steps that are completed by now. The steps of the running stage are expected to take as long as the ones before the stage did on
+ * average. The caller must hold the mutex.
+ *
+ * @param elapsedMicros Time elapsed since the start of the bar
+ * @return Number of completed steps. Never less than the current steps of the bar
+ */
+public f<unsigned long> CompileProgress.estimateCurrentSteps(long elapsedMicros) {
+    const unsigned long current = this.bar.getCurrent();
+    if this.estimatedSteps == 0ul || this.estimateStartSteps == 0ul || this.estimateStartMicros <= 0l { return current; }
+    const double microsPerStep = cast<double>(this.estimateStartMicros) / cast<double>(this.estimateStartSteps);
+    const double expectedMicros = microsPerStep * cast<double>(this.estimatedSteps);
+    const double share = estimateStageProgress(cast<double>(elapsedMicros - this.estimateStartMicros) / expectedMicros);
+    const unsigned long estimate = this.estimateStartSteps + cast<unsigned long>(share * cast<double>(this.estimatedSteps));
+    return estimate > current ? estimate : current;
+}
+
+/**
  * Start a heartbeat thread that keeps the bar up to date while a stage reports no progress
  */
 p CompileProgress.startHeartbeat() {
@@ -339,7 +388,7 @@ p CompileProgress.runHeartbeat() {
         this.mutex.acquire();
         running = this.enabled && this.heartbeatRunning;
         if running {
-            this.bar.update(this.bar.getCurrent()); // Throttled by the bar itself
+            this.bar.update(this.estimateCurrentSteps(this.bar.getElapsedMicros())); // Throttled by the bar itself
         }
         this.mutex.release();
     }
@@ -369,6 +418,21 @@ p CompileProgress.stopHeartbeat() {
  */
 public f<bool> isWholeProgramStage(BackEndStage stage) {
     return stage == BackEndStage::LTO_IR_OPTIMIZER || stage == BackEndStage::LTO_OBJECT_EMITTER;
+}
+
+/**
+ * Estimate the progress of a stage from the time it runs. The estimate is linear at first and then slows down, so that a stage, that takes longer
+ * than expected, keeps moving, but never looks complete.
+ *
+ * @param timeShare Time the stage runs, as a share of its expected time
+ * @return Completed share of the stage, less than 1
+ */
+public f<double> estimateStageProgress(double timeShare) {
+    if timeShare <= 0.0 { return 0.0; }
+    if timeShare <= LINEAR_ESTIMATE_LIMIT { return timeShare; }
+    // Hyperbola that continues the line with the same slope and approaches 1
+    const double rest = 1.0 - LINEAR_ESTIMATE_LIMIT;
+    return 1.0 - rest * rest / (timeShare - LINEAR_ESTIMATE_LIMIT + rest);
 }
 
 /**

@@ -22,20 +22,20 @@ const long MIN_REDRAW_INTERVAL_MICROS = 100000l; // Redraw at most every 100 ms,
  * Downloading [================>                       ]  42% 420/1000 00:12 ETA 00:17
  */
 public type ProgressBar struct {
-    unsigned long total
-    unsigned long current
-    unsigned int width
-    string label
+    unsigned long total = 0ul
+    unsigned long current = 0ul
+    unsigned int width = DEFAULT_PROGRESS_BAR_WIDTH
+    string label = ""
     char fillChar = '='
     char headChar = '>'
     char emptyChar = ' '
     bool showCounter = true
-    long startMicros
-    long lastRenderMicros
+    long startMicros = 0l
+    long lastRenderMicros = 0l
     int lastRenderPercent = -1
-    unsigned long lastLineLength
-    bool started
-    bool finished
+    unsigned long lastLineLength = 0ul
+    bool started = false
+    bool finished = false
 }
 
 /**
