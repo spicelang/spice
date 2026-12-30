@@ -8,6 +8,7 @@ source_filename = "source.spice"
 @anon.string.0 = private unnamed_addr constant [4 x i8] c"red\00", align 4
 @anon.string.1 = private unnamed_addr constant [6 x i8] c"green\00", align 4
 @anon.string.2 = private unnamed_addr constant [5 x i8] c"blue\00", align 4
+@0 = private unnamed_addr constant [1 x i8] zeroinitializer, align 4
 @anon.string.3 = private unnamed_addr constant [5 x i8] c"item\00", align 4
 @anon.string.4 = private unnamed_addr constant [7 x i8] c"failed\00", align 4
 @errtrace.origin.sig.0 = private unnamed_addr constant [31 x i8] c"f<Result<int>> mightFail(bool)\00", align 4
@@ -41,7 +42,7 @@ switch.case.L12:                                  ; preds = %1
   ret ptr @anon.string.2, !dbg !16
 
 switch.exit.L9:                                   ; preds = %1
-  ret ptr null, !dbg !17
+  ret ptr @0, !dbg !17
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable

@@ -18,7 +18,6 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
-import "@/syntax/ast/ast-node";
 
 /**
  * The LLVM value of a compile-time constant of the type. The kind of the type decides, not the kind of the constant: an enum item is an `i32`. A
@@ -284,7 +283,8 @@ f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llv
 }
 
 /**
- * The default value of a struct: the default values of its elements, the address point of the vtable or the pointers of its interfaces first
+ * The default value of a struct: the constant default values of its fields and zero for the others, the address point of the vtable or the pointers of its interfaces
+ * first
  */
 f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
     assert model != nil<const ModelView*>;
@@ -314,7 +314,7 @@ f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store,
             fieldConstants.pushBack(emitConstValue(unit, store, instance.fieldTypes.get(i), defaultValue, text, model.getLine(structDecl.fields.get(i).span)));
             continue;
         }
-        assert !isNodeId(structDecl.fields.get(i).defaultValue);
+        // A default value that is no constant only runs in a constructor. A struct that no constructor has built yet has zero there
         fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.fieldTypes.get(i)));
     }
     return llvm::getConstNamedStruct(unit.types.lower(qualType.id), fieldConstants);

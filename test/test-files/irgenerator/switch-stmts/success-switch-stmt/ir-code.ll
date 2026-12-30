@@ -12,6 +12,7 @@ source_filename = "source.spice"
 @anon.string.8 = private unnamed_addr constant [6 x i8] c"Eight\00", align 4
 @anon.string.9 = private unnamed_addr constant [5 x i8] c"Nine\00", align 4
 @anon.string.10 = private unnamed_addr constant [4 x i8] c"NaN\00", align 4
+@0 = private unnamed_addr constant [1 x i8] zeroinitializer, align 4
 @printf.str.0 = private unnamed_addr constant [9 x i8] c"1 is %s\0A\00", align 4
 @printf.str.1 = private unnamed_addr constant [9 x i8] c"8 is %s\0A\00", align 4
 @printf.str.2 = private unnamed_addr constant [9 x i8] c"5 is %s\0A\00", align 4
@@ -76,7 +77,7 @@ switch.default.L13:                               ; preds = %1
   ret ptr @anon.string.10
 
 switch.exit.L2:                                   ; No predecessors!
-  ret ptr null
+  ret ptr @0
 }
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
