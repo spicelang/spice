@@ -34,7 +34,7 @@ f<bool> testSchedulerTimesTheStagesAndCountsTheModules() {
     IFrontEndObserver* observer = &scheduler;
 
     // The progress bar is enabled, so it counts the modules. 2 steps for the front end, 2 and 10 for the type checker, 2 for the symbol table builder
-    context.progress.enable(false, false, false, false, 1ul);
+    context.progress.enable(false, false, false, false, false, 1ul);
     observer.onModuleCreated(makeModuleId(0u));
     observer.onModuleCreated(makeModuleId(1u));
     assert context.progress.moduleCount == 2ul;
