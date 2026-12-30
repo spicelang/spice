@@ -47,7 +47,7 @@ public f<string> getParserErrorTypePrefix(const ParserErrorType code) {
     }
 }
 
-// Semantic: 145 code(s)
+// Semantic: 146 code(s)
 public type SemanticErrorType enum {
     REFERENCED_UNDEFINED_FUNCTION,
     REFERENCED_UNDEFINED_VARIABLE,
@@ -193,7 +193,8 @@ public type SemanticErrorType enum {
     COMPTIME_CYCLE,
     COMPTIME_ESCAPE,
     FIELD_DEFAULT_NOT_SUPPORTED,
-    INSTANTIATION_LIMIT
+    INSTANTIATION_LIMIT,
+    RESULT_NOT_CONSTRUCTED
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -344,6 +345,7 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::COMPTIME_ESCAPE: { return "The result of the evaluation does not outlive it"; }
         case SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED: { return "Field default value not supported"; }
         case SemanticErrorType::INSTANTIATION_LIMIT: { return "Limit of the generic instantiation exceeded"; }
+        case SemanticErrorType::RESULT_NOT_CONSTRUCTED: { return "Result array not constructed"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

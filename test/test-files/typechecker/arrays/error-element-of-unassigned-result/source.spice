@@ -1,0 +1,48 @@
+type Item struct {
+    String text
+}
+
+p Item.ctor(string text = "") {
+    this.text = String(text);
+}
+
+type Point struct {
+    int x
+}
+
+f<Item[2]> partly() {
+    result[0] = Item("one"); // The caller would destruct 'result[1]'
+}
+
+f<Item[2]> inParentheses() {
+    (result)[0] = Item("one");
+}
+
+f<Item[2]> inABranch(bool flag) {
+    if flag {
+        result = [Item("one"), Item("two")];
+    }
+    result[0].text = String("three");
+}
+
+f<Item[2]> assignedBefore(bool flag) {
+    if flag {
+        result = [Item("one"), Item("two")];
+    } else {
+        result = [Item("three"), Item("four")];
+    }
+    result[0] = Item("five");
+}
+
+f<Point[2]> needsNoDestructor() {
+    result[0].x = 1;
+    result[1].x = 2;
+}
+
+f<int> main() {
+    partly();
+    inParentheses();
+    inABranch(true);
+    assignedBefore(true);
+    needsNoDestructor();
+}

@@ -187,7 +187,9 @@ Only constructed elements may be destructed:
 - An array that is declared without a value constructs its elements with their constructor without arguments. If the
   elements need a destructor and have no such constructor, the declaration is an error, like the one of a single struct.
   Elements that need no destructor keep the zero value then.
-- The first assignment to an element constructs it, if nothing did before: for an element of `result`, and in a
+- `result` has to be assigned as a whole before single elements of it are used, if the elements need a destructor: the
+  caller destructs all of them. Everything else is the error `RESULT_NOT_CONSTRUCTED`.
+- The first assignment to an element constructs it, if nothing did before: in a
   constructor for an element of a field whose struct has no constructor without arguments. A later assignment to an
   element of such a field in the same constructor cannot be told from the first one, so it leaks the old element.
 

@@ -85,13 +85,17 @@ f<Item[2]> makeEither(bool first) {
 }
 
 f<Item[2]> makeResult() {
-    result[0] = Item(1);
-    result[1] = Item(2);
+    Item[2] items;
+    items[0] = Item(1);
+    items[1] = Item(2);
+    return items;
 }
 
 f<Item[2]> overwriteResult() {
     result = makeItems(1);
     result[0] = Item(3);
+    (result)[1] = Item(4);
+    (cast<Item[2]>(result))[1] = Item(5);
 }
 
 f<Item[2]> returnParam(Item[2] items) {
@@ -122,6 +126,38 @@ f<Result<int>> buildRows(bool fail) {
     Item last = Item(4);
     Item[2][2] rows = [row, [last, Item(getNumber(fail)!)]];
     return ok(rows[1][1].id);
+}
+
+// The source manages the lifetime of the elements: an assignment does not destruct the old one
+type Slots struct {
+    #[core.compiler.manualLifetime]
+    Item[2] items
+}
+
+p Slots.ctor() {}
+
+p Slots.fill(const Item& item) {
+    this.items[0] = item;
+}
+
+p Slots.clear() {
+    this.items[0].dtor();
+}
+
+p Slots.dtor() {}
+
+// It needs no destructor, but a move resets the source
+type Token struct {
+    int id
+}
+
+p Token.ctor(int id) {
+    this.id = id;
+}
+
+p Token.ctor(Token&& other) {
+    this.id = other.id;
+    other.id = -1;
 }
 
 p testDeclarations() {
@@ -223,6 +259,22 @@ p testLoops() {
     }
 }
 
+p testManualLifetime() {
+    const Item item = Item(1);
+    Slots slots;
+    slots.fill(item);
+    slots.clear();
+    slots.fill(item);
+    slots.clear();
+}
+
+p testMoveOnlyElements() {
+    Token[2] tokens = [Token(1), Token(2)];
+    Token[2] moved = move(tokens);
+    assert moved[0].id == 1 && moved[1].id == 2;
+    assert tokens[0].id == -1 && tokens[1].id == -1;
+}
+
 p testVector() {
     Vector<Holder> holders;
     for int i = 0; i < 6; i++ {
@@ -260,6 +312,9 @@ f<int> main() {
     testLambdas();
     printf("\nloops: ");
     testLoops();
+    printf("\nmanual lifetime: ");
+    testManualLifetime();
+    testMoveOnlyElements();
     printf("\nvector: ");
     testVector();
     printf("\nerror propagation: ");

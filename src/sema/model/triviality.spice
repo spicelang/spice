@@ -234,7 +234,7 @@ public f<bool> isTriviallyDestructible(MemberQueries& queries, const QualType& q
 }
 
 /**
- * An array of structs that need a constructor for a copy or a destructor follows the ownership rules of its elements: it is copied, moved and destructed element
+ * An array of structs that need a constructor for a copy or a move, or a destructor, follows the ownership rules of its elements: it is copied, moved and destructed element
  * by element. The bits of any other array are its value
  *
  * @param qualType A type
@@ -244,7 +244,12 @@ public f<bool> ownsElements(MemberQueries& queries, const QualType& qualType) {
     if !isArray(*queries.store, qualType) || !holdsStruct(*queries.store, qualType) {
         return false;
     }
-    return !isTriviallyCopyable(queries, qualType) || !isTriviallyDestructible(queries, qualType);
+    if !isTriviallyCopyable(queries, qualType) || !isTriviallyDestructible(queries, qualType) {
+        return true;
+    }
+    // The elements may only have a move constructor, which can reset the source
+    StructInstanceId id;
+    return queries.findStructOfType(getTrivialityElement(queries, qualType), id) && queries.hasCtor(queries.instances.structs.get(id), CtorQuery::MOVE);
 }
 
 /**
