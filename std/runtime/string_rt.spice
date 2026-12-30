@@ -208,14 +208,18 @@ public p String.append(const string appendix, unsigned long appendixLength) {
 
     unsafe {
         if newLength > this.capacity {
-            // The appendix may point into the own buffer, which the re-allocation frees, so copy it first. Checking whether it
-            // does, would compare the order of pointers into different allocations, which is not possible at compile time.
-            heap char* appendixCopy = malloc(appendixLength);
-            if appendixCopy == nil<heap char*> { panic(Error("Could not allocate enough memory for dynamic string object")); }
-            memcpy(appendixCopy, cast<char*>(appendix), appendixLength);
-            this.ensureCapacity(newLength);
-            memcpy(this.contents + this.length, appendixCopy, appendixLength);
-            free(appendixCopy);
+            // The appendix may point into the own buffer, so only free that after both parts are copied to a new one. A realloc would
+            // free it too early. Checking whether the appendix does, would compare the order of pointers into different
+            // allocations, which is not possible at compile time.
+            unsigned long newCapacity = this.capacity * RESIZE_FACTOR;
+            if newCapacity < newLength { newCapacity = newLength; }
+            heap char* oldContents = this.contents;
+            this.contents = malloc(newCapacity + 1l);
+            this.checkForOOM();
+            memcpy(this.contents, oldContents, this.length);
+            memcpy(this.contents + this.length, cast<char*>(appendix), appendixLength);
+            free(oldContents);
+            this.capacity = newCapacity;
         } else {
             // An appendix, that includes our own null terminator, overlaps with the target, so this needs memmove
             memmove(this.contents + this.length, cast<char*>(appendix), appendixLength);

@@ -93,7 +93,7 @@ public p Vector.ctor(Span<const T> items) {
  * @param original Vector to copy
  */
 public p Vector.ctor(const Vector<T>& original) {
-    this.resize(original.capacity);
+    this.resize(original.size);
     // Copy-construct each element individually, so non-trivial elements get their own owned resources
     // instead of aliasing the source's (a raw memcpy of the buffer would do the latter)
     for unsigned long index = 0ul; index < original.size; index++ {
@@ -112,9 +112,9 @@ public p Vector.ctor(const Vector<T>& original) {
 public p operator=<T>(Vector<T>& this, const Vector<T>& newValue) {
     // Self-assignment: leave the vector as is, clearing it first would destroy the items to copy
     if &this == &newValue { return; }
-    // Clear the old, resize the new one
+    // Clear the old items and make room for the new ones, reusing the buffer if it is large enough
     this.clear();
-    this.resize(newValue.capacity);
+    this.reserve(newValue.size);
     // Copy-construct each element individually, so non-trivial elements get their own owned resources
     // instead of aliasing the source's (a raw memcpy of the buffer would do the latter)
     for unsigned long index = 0ul; index < newValue.size; index++ {
@@ -161,12 +161,16 @@ public inline f<bool> Vector.isFull() {
  * Add an item at the end of the vector
  */
 public p Vector.pushBack<T>(const T& item) {
-    // The item may be an element of this vector, so remember its index to find it again after a reallocation
-    const unsigned long itemIdx = this.getElementIndex(item);
-    // Check if we need to (re-)allocate memory. Treat an unallocated vector the same as a full one.
-    if this.size == this.capacity {
-        this.resize(this.capacity == 0l ? INITIAL_CAPACITY : this.capacity * RESIZE_FACTOR);
+    // Fast path: without a reallocation the item stays where it is, even if it is an element of this vector
+    if this.size < this.capacity {
+        unsafe {
+            __placement_new<T>(&this.contents[this.size++], item);
+        }
+        return;
     }
+    // The item may be an element of this vector, so remember its index to find it again after the reallocation
+    const unsigned long itemIdx = this.getElementIndex(item);
+    this.resize(this.capacity == 0l ? INITIAL_CAPACITY : this.capacity * RESIZE_FACTOR);
     // Insert the element at the back
     unsafe {
         const T* source = itemIdx < this.size ? &this.contents[itemIdx] : &item;
@@ -448,8 +452,7 @@ p Vector.resize(unsigned long itemCount) {
     unsafe {
         heap byte*& oldAddress = cast<heap byte*>(this.contents);
         const unsigned long newSize = sizeof<T>() * itemCount;
-        Result<heap byte*> allocResult = sRealloc(oldAddress, newSize);
-        this.contents = cast<heap T*>(allocResult.unwrapAndMove());
+        this.contents = cast<heap T*>(sReallocUnsafe(oldAddress, newSize));
     }
     // Set new capacity
     this.capacity = itemCount;

@@ -1,0 +1,45 @@
+import "std/data/vector";
+
+f<int> main() {
+    Vector<String> original;
+    original.reserve(100);
+    original.pushBack(String("a"));
+    original.pushBack(String("b"));
+
+    // A copy allocates only the space for the items
+    Vector<String> copy = original;
+    assert copy.getSize() == 2;
+    assert copy.getCapacity() == 2;
+    assert copy == original;
+
+    // The copy is full, so this has to grow it. The item is an element of the vector itself
+    copy.pushBack(copy.get(0));
+    assert copy.getSize() == 3;
+    assert copy.get(2) == String("a");
+    assert original.getSize() == 2;
+
+    // The copy of a vector without items does not allocate
+    Vector<String> reserved;
+    reserved.reserve(100);
+    Vector<String> emptyCopy = reserved;
+    assert emptyCopy.getCapacity() == 0;
+    emptyCopy.pushBack(String("c"));
+    assert emptyCopy.get(0) == String("c");
+
+    // An assignment reuses the buffer, if it is large enough
+    reserved.pushBack(String("d"));
+    reserved = original;
+    assert reserved.getCapacity() == 100;
+    assert reserved == original;
+
+    // Otherwise it grows the buffer
+    Vector<String> small;
+    small.pushBack(String("e"));
+    Vector<String> large;
+    for int i = 0; i < 20; i++ { large.pushBack(String("item")); }
+    small = large;
+    assert small.getCapacity() == 20;
+    assert small == large;
+
+    printf("All assertions passed!\n");
+}
