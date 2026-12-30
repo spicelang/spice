@@ -203,7 +203,11 @@ instantiated has no types, so nothing is offered in it.
 References and rename must cover all files that can see a declaration, not only those reachable from one root. The server
 searches the workspace for each request, so there is no index to keep up to date:
 
-- The root of the document is analyzed, and the name under the cursor is resolved in its index.
+- The root of the document is analyzed, and the name under the cursor is resolved in its index. The last analysis of the
+  document is used again, if nothing changed since. It keeps every question that it asked the file system, with the
+  answer, and the manifests, the project entry and the std dir that it depends on. The request asks the same questions again and compares the answers, so that
+  unsaved texts and changes of other programs are noticed without a rule for each of them. That matters for rename, as
+  outdated positions would edit the wrong text.
 - Every other source file of the workspace folders, that contains the name as a word, is analyzed with the entry of its
   project, or on its own if that does not load it. A file that an earlier analysis has checked is skipped. Locals and
   parameters are only visible in their file, so no other root is analyzed for them.

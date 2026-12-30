@@ -1,0 +1,108 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/driver/lsp/overlay-file-system";
+import "@/driver/lsp/recording-file-system";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+
+// Ask for a file that exists, one that does not and a link
+p record(FileTrace& trace, IFileSystem* fileSystem) {
+    RecordingFileSystem recording = RecordingFileSystem(fileSystem, &trace);
+    assert recording.exists(FilePath("/work/a.spice"));
+    assert !recording.exists(FilePath("/work/b.spice"));
+    assert String(recording.canonical(FilePath("/work/link.spice")).toGenericString()) == "/work/a.spice";
+    assert recording.canonical(FilePath("/work/b.spice")).isEmpty();
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "text";
+    assert !recording.readFile(FilePath("/work/b.spice")).isOk();
+}
+
+p fill(FakeFileSystem& fake) {
+    fake.addFile("/work/a.spice", "text");
+    fake.addLink("/work/link.spice", "/work/a.spice");
+}
+
+#[test]
+f<bool> testTraceMatchesTheSameFiles() {
+    FakeFileSystem fake;
+    fill(fake);
+    IFileSystem* fakePtr = &fake;
+    FileTrace trace;
+    record(trace, fakePtr);
+    assert trace.matches(fakePtr);
+    // A file that was not asked for makes no difference
+    fake.addFile("/work/c.spice", "other");
+    assert trace.matches(fakePtr);
+    return true;
+}
+
+#[test]
+f<bool> testTraceNoticesChanges() {
+    FakeFileSystem original;
+    fill(original);
+    IFileSystem* originalPtr = &original;
+    FileTrace trace;
+    record(trace, originalPtr);
+
+    FakeFileSystem changedText;
+    fill(changedText);
+    changedText.addFile("/work/a.spice", "next");
+    IFileSystem* changedTextPtr = &changedText;
+    assert !trace.matches(changedTextPtr);
+
+    FakeFileSystem newFile;
+    fill(newFile);
+    newFile.addFile("/work/b.spice");
+    IFileSystem* newFilePtr = &newFile;
+    assert !trace.matches(newFilePtr);
+
+    FakeFileSystem movedLink;
+    fill(movedLink);
+    movedLink.addFile("/work/c.spice", "text");
+    movedLink.addLink("/work/link.spice", "/work/c.spice");
+    IFileSystem* movedLinkPtr = &movedLink;
+    assert !trace.matches(movedLinkPtr);
+
+    FakeFileSystem empty;
+    IFileSystem* emptyPtr = &empty;
+    assert !trace.matches(emptyPtr);
+    return true;
+}
+
+#[test]
+f<bool> testTraceNoticesUnsavedTexts() {
+    FakeFileSystem fake;
+    fill(fake);
+    IFileSystem* fakePtr = &fake;
+    FileTrace trace;
+    record(trace, fakePtr);
+    OverlayFileSystem overlay = OverlayFileSystem(fakePtr);
+    IFileSystem* overlayPtr = &overlay;
+    overlay.addDocument(String("/work/a.spice"), String("text"));
+    assert trace.matches(overlayPtr);
+    overlay.addDocument(String("/work/a.spice"), String("unsaved"));
+    assert !trace.matches(overlayPtr);
+    return true;
+}
+
+#[test]
+f<bool> testTraceNoticesChangesWhileRecording() {
+    FakeFileSystem fake;
+    fill(fake);
+    IFileSystem* fakePtr = &fake;
+    FileTrace trace;
+    RecordingFileSystem recording = RecordingFileSystem(fakePtr, &trace);
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "text";
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "text";
+    assert trace.matches(fakePtr);
+    fake.addFile("/work/a.spice", "next");
+    assert recording.readFile(FilePath("/work/a.spice")).unwrap() == "next";
+    assert !trace.matches(fakePtr);
+    // Neither of the two texts is the one that was analyzed
+    fake.addFile("/work/a.spice", "text");
+    assert !trace.matches(fakePtr);
+    return true;
+}

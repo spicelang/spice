@@ -1,0 +1,191 @@
+[
+  {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "capabilities": {},
+      "workspaceFolders": [
+        {
+          "uri": "${ROOT}",
+          "name": "p"
+        }
+      ]
+    }
+  },
+  {
+    "method": "initialized",
+    "params": {}
+  },
+  {
+    "method": "textDocument/didOpen",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "languageId": "spice",
+        "version": 1,
+        "text": "import \"helper\";\n\nf<int> main() {\n    int first = compute(1);\n    printf(\"%d\\n\", first + compute(2));\n}\n"
+      }
+    }
+  },
+  {
+    "id": 2,
+    "method": "textDocument/references",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 16
+      },
+      "context": {
+        "includeDeclaration": true
+      }
+    }
+  },
+  {
+    "id": 3,
+    "method": "textDocument/references",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 16
+      },
+      "context": {
+        "includeDeclaration": true
+      }
+    }
+  },
+  {
+    "write": "helper.spice",
+    "text": "// Written by\n// another program\npublic f<int> compute(int value) {\n    return value + 1;\n}\n"
+  },
+  {
+    "id": 4,
+    "method": "textDocument/references",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 16
+      },
+      "context": {
+        "includeDeclaration": true
+      }
+    }
+  },
+  {
+    "write": "helper.spice",
+    "text": "public f<int> compute(int value) {\n    return value + 1;\n}\n"
+  },
+  {
+    "id": 5,
+    "method": "textDocument/rename",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 16
+      },
+      "newName": "calculate"
+    }
+  },
+  {
+    "write": "helper.spice",
+    "text": "public f<int> compute(int value) {\n    return value + 1;\n}\n\npublic f<int> twice(int value) {\n    return compute(compute(value));\n}\n"
+  },
+  {
+    "id": 6,
+    "method": "textDocument/rename",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 16
+      },
+      "newName": "calculate"
+    }
+  },
+  {
+    "method": "textDocument/didChange",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice",
+        "version": 2
+      },
+      "contentChanges": [
+        {
+          "text": "import \"helper\";\n\nf<int> main() {\n    // A new line\n    int first = compute(1);\n    printf(\"%d\\n\", first + compute(2));\n}\n"
+        }
+      ]
+    }
+  },
+  {
+    "id": 7,
+    "method": "textDocument/references",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 4,
+        "character": 16
+      },
+      "context": {
+        "includeDeclaration": true
+      }
+    }
+  },
+  {
+    "id": 8,
+    "method": "textDocument/references",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 3,
+        "character": 16
+      },
+      "context": {
+        "includeDeclaration": true
+      }
+    }
+  },
+  {
+    "write": "helper.spice",
+    "text": "public f<int> other(int value) {\n    return value;\n}\n"
+  },
+  {
+    "id": 9,
+    "method": "textDocument/references",
+    "params": {
+      "textDocument": {
+        "uri": "${ROOT}/main.spice"
+      },
+      "position": {
+        "line": 4,
+        "character": 16
+      },
+      "context": {
+        "includeDeclaration": true
+      }
+    }
+  },
+  {
+    "id": 99,
+    "method": "shutdown"
+  },
+  {
+    "method": "exit"
+  }
+]

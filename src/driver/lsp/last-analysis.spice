@@ -1,0 +1,87 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/file";
+import "std/io/filepath";
+
+// Own imports
+import "@/base/system";
+import "@/driver/lsp/analysis";
+import "@/driver/lsp/project";
+import "@/driver/lsp/recording-file-system";
+import "@/modules/fs/file-system";
+import "@/spice_packages/manifest/manifest-file";
+
+/**
+ * The last analysis of a document, to answer several requests for the same texts with it. It is outdated as soon as one of the files, that it asked for, is
+ * different, no matter whether the client or another program changed it. So nothing has to reset it
+ */
+public type LastAnalysis struct {
+    String documentPath // Empty if there was no analysis yet
+    FileTrace trace
+    Vector<String> settings // What the analysis depends on, but does not ask the file system for
+    public String root // The root that the result belongs to
+    public AnalysisResult result
+}
+
+/**
+ * Analyze the program of a document, see `analyzeDocument`
+ *
+ * @param documentPath Canonical path of the document
+ * @param utf8 Position encoding. It has to be the same for all analyses
+ * @param fileSystem File system to load the sources from
+ */
+public p LastAnalysis.run(const String& documentPath, bool utf8, IFileSystem* fileSystem) {
+    this.documentPath = documentPath;
+    this.trace = FileTrace();
+    this.settings = readSettings(documentPath, fileSystem);
+    this.result = AnalysisResult();
+    RecordingFileSystem recording = RecordingFileSystem(fileSystem, &this.trace);
+    IFileSystem* recordingPtr = &recording;
+    this.root = analyzeDocument(documentPath, utf8, recordingPtr, this.result);
+}
+
+/**
+ * @param documentPath Canonical path of a document
+ * @param fileSystem File system with the current texts
+ * @return Whether an analysis of the document would give the same result
+ */
+public f<bool> LastAnalysis.isCurrent(const String& documentPath, IFileSystem* fileSystem) {
+    if this.documentPath.isEmpty() || this.documentPath != documentPath || !this.trace.matches(fileSystem) {
+        return false;
+    }
+    const Vector<String> current = readSettings(documentPath, fileSystem);
+    if current.getSize() != this.settings.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < current.getSize(); i++ {
+        if current.get(i) != this.settings.get(i) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The dir of the std library, the entry of the project of the document, and the manifests of both files, each as its path and its text
+f<Vector<String>> readSettings(const String& documentPath, IFileSystem* fileSystem) {
+    Vector<String> settings;
+    settings.pushBack(String(findStdDir().toString()));
+    addManifest(FilePath(documentPath), settings);
+    AnalysisRequest project;
+    if findProjectEntry(documentPath, fileSystem, project) {
+        settings.pushBack(project.rootPath);
+        addManifest(FilePath(project.rootPath), settings);
+    }
+    return settings;
+}
+
+p addManifest(const FilePath& path, Vector<String>& settings) {
+    const FilePath manifestPath = findManifest(path);
+    settings.pushBack(String(manifestPath.toString()));
+    if manifestPath.isEmpty() {
+        return;
+    }
+    Result<String> text = readFile(manifestPath.toString());
+    settings.pushBack(text.isOk() ? text.unwrap() : String());
+}

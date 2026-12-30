@@ -1,0 +1,127 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/io/filepath";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/modules/fs/file-system";
+
+type FileQuestion enum {
+    EXISTS,
+    CANONICAL,
+    TEXT
+}
+
+/**
+ * The answer of a file system to a question about a path
+ */
+type FileAnswer struct {
+    bool ok // The path exists, or could be resolved or read
+    String text // The canonical path or the text of the file
+}
+
+type AnsweredQuestion struct {
+    FileQuestion question
+    String path
+    FileAnswer answer
+}
+
+f<FileAnswer> askFileSystem(IFileSystem* fileSystem, FileQuestion question, const FilePath& path) {
+    result = FileAnswer{false, String()};
+    if question == FileQuestion::EXISTS {
+        result.ok = fileSystem.exists(path);
+    } else if question == FileQuestion::CANONICAL {
+        const FilePath canonical = fileSystem.canonical(path);
+        result.ok = !canonical.isEmpty();
+        result.text = String(canonical.toString());
+    } else {
+        Result<String> text = fileSystem.readFile(path);
+        result.ok = text.isOk();
+        if result.ok {
+            result.text = text.unwrap();
+        }
+    }
+}
+
+/**
+ * Everything that was asked of a file system, with the answers. The outcome of a computation, that knows the files only from these answers, stays the same
+ * as long as they do
+ */
+public type FileTrace struct {
+    Vector<AnsweredQuestion> questions
+    UnorderedMap<String, unsigned long> asked // Kind of the question and path to its index
+    bool isContradictory // A question got two different answers, because the file changed in between. No state of the files gives both
+}
+
+public p FileTrace.ctor() {
+    this.isContradictory = false;
+}
+
+p FileTrace.add(FileQuestion question, const FilePath& path, const FileAnswer& answer) {
+    const String pathText = String(path.toString());
+    String key = toString(question);
+    key += ':';
+    key += pathText;
+    if this.asked.contains(key) {
+        const FileAnswer& known = this.questions.get(this.asked.get(key)).answer;
+        this.isContradictory = this.isContradictory || known.ok != answer.ok || known.text != answer.text;
+        return;
+    }
+    this.asked.upsert(key, this.questions.getSize());
+    this.questions.pushBack(AnsweredQuestion{question, pathText, answer});
+}
+
+/**
+ * @param fileSystem File system to ask the same questions
+ * @return Whether it gives the same answers
+ */
+public f<bool> FileTrace.matches(IFileSystem* fileSystem) {
+    if this.isContradictory {
+        return false;
+    }
+    foreach const AnsweredQuestion& entry : this.questions {
+        const FileAnswer answer = askFileSystem(fileSystem, entry.question, FilePath(entry.path));
+        if answer.ok != entry.answer.ok || answer.text != entry.answer.text {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A file system, that forwards everything to another one and keeps the answers
+ */
+public type RecordingFileSystem struct : IFileSystem {
+    IFileSystem* base
+    FileTrace* trace
+}
+
+/**
+ * @param base File system that answers
+ * @param trace Receives the questions and the answers
+ */
+public p RecordingFileSystem.ctor(IFileSystem* base, FileTrace* trace) {
+    this.base = base;
+    this.trace = trace;
+}
+
+public f<bool> RecordingFileSystem.exists(const FilePath& path) {
+    const FileAnswer answer = askFileSystem(this.base, FileQuestion::EXISTS, path);
+    this.trace.add(FileQuestion::EXISTS, path, answer);
+    return answer.ok;
+}
+
+public f<FilePath> RecordingFileSystem.canonical(const FilePath& path) {
+    const FileAnswer answer = askFileSystem(this.base, FileQuestion::CANONICAL, path);
+    this.trace.add(FileQuestion::CANONICAL, path, answer);
+    return answer.ok ? FilePath(answer.text) : FilePath();
+}
+
+public f<Result<String>> RecordingFileSystem.readFile(const FilePath& path) {
+    const FileAnswer answer = askFileSystem(this.base, FileQuestion::TEXT, path);
+    this.trace.add(FileQuestion::TEXT, path, answer);
+    return answer.ok ? ok(answer.text) : err<String>("File cannot be read");
+}

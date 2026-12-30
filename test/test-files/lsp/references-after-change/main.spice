@@ -1,0 +1,6 @@
+import "helper";
+
+f<int> main() {
+    int first = compute(1);
+    printf("%d\n", first + compute(2));
+}
