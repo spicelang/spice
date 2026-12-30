@@ -46,6 +46,12 @@ f<int> main() {
 
 The `ctor` method can also be called manually like calling [other methods](methods.md).
 
+Before the body of a constructor runs, every field is initialized with its
+[default value](structs.md#default-field-values) or its constructor without arguments. A field of a struct type that needs a
+constructor, but has none without arguments, is not constructed until its first assignment. Until then, its fields hold their
+constant default values. A default value that is no constant, e.g. a function call, is not evaluated for it, so such a field
+is zero.
+
 ## Constructor overloading
 
 A struct can have multiple constructors with different parameter lists, just like [function overloading](functions.md):

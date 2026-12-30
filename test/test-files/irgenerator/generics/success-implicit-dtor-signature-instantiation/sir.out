@@ -11,6 +11,7 @@ fn p Tracker.dtor() {
 
 fn p Box<int>.ctor<int>(%value: const int&, %id: int) {
   ZeroInit(%this.#0)
+  ZeroInit(%this.#1)
   %this.#0 = %value
   %this.#1 = Tracker.ctor(int)(%id) @{kind=STEAL_TEMPORARY}
 }

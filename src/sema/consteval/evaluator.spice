@@ -2661,7 +2661,11 @@ f<bool> Evaluator.execStmt(Frame& frame, SirId id, Completion& completion) {
                 return this.storeUnionDefault(place, placeType, header.span);
             }
             const MemResult filled = this.memory.fill(place, cast<byte>(0), size);
-            return filled == MemResult::OK || this.failMemory(filled, header.span);
+            if filled != MemResult::OK {
+                return this.failMemory(filled, header.span);
+            }
+            // A struct has the constant default values of its fields
+            return isReference || !holdsStruct(*this.env.types, placeType) || this.storeDefault(place, placeType, header.span);
         }
         case SirKind::VTABLE_STORE: { return this.execVtableStore(frame, id); }
         case SirKind::DEFAULT_VALUE_INIT: { return this.execDefaultValueInit(frame, id); }
