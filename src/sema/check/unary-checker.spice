@@ -220,7 +220,11 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
                     String("Cannot apply de-referencing operator on type ") + this.printer.getName(unwrapped, true));
                 return this.unresolved();
             }
-            const QualType contained = getContained(store, unwrapped);
+            QualType contained = getContained(store, unwrapped);
+            // The heap qualifier belongs to the pointers of the type: `*q` of a `heap T**` is a `heap T*`, but `*q` of a `heap T*` is a `T`
+            if !isPtr(store, contained) && !isArray(store, contained) {
+                contained.quals.set(QUAL_HEAP, false);
+            }
             DerefNode deref;
             deref.ptr = operand.node;
             TypedExpr outExpr = makePlaceExpr(this.ctx.sir.addDeref(deref, contained, span), contained);

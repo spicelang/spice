@@ -1,0 +1,114 @@
+// TEST: --sanitizer=address
+
+import "std/runtime/memory_rt";
+
+// Every value gets an own id. The constructors and the destructor print it, so the output shows which value is copied
+int NEXT_ID = 1;
+
+public type Text struct {
+    String s
+    int id
+}
+
+public p Text.ctor(string s) {
+    this.s = String(s);
+    this.id = NEXT_ID++;
+    printf("ctor(%d) ", this.id);
+}
+
+public p Text.ctor(const Text& other) {
+    this.s = other.s;
+    this.id = NEXT_ID++;
+    printf("copy(%d<-%d) ", this.id, other.id);
+}
+
+public p Text.ctor(Text&& other) {
+    this.s = other.s;
+    this.id = NEXT_ID++;
+    printf("move(%d<-%d) ", this.id, other.id);
+}
+
+public p Text.dtor() {
+    printf("dtor(%d) ", this.id);
+}
+
+type Holder struct {
+    Text text
+}
+
+type T dyn;
+type Box<T> struct {
+    T value
+}
+
+f<int> operator+(Text lhs, Text rhs) {
+    return lhs.id + rhs.id;
+}
+
+p take(Text text) {
+    printf("take(%d) ", text.id);
+}
+
+p takeGeneric<T>(T value) {
+    printf("take(%d) ", value.id);
+}
+
+f<Text> returnPointee(heap Text*& ptr) {
+    return *ptr;
+}
+
+p testInitializations(heap Text*& ptr) {
+    printf("\ndeclaration: ");
+    { Text text = *ptr; }
+    printf("\ndyn: ");
+    { dyn text = *ptr; }
+    printf("\nmove: ");
+    { Text text = move(*ptr); }
+    printf("\ncast: ");
+    { Text text = cast<Text>(*ptr); }
+    printf("\nternary: ");
+    { Text text = true ? *ptr : Text("a temporary, that is long enough for the heap"); }
+    printf("\nreturn: ");
+    { Text text = returnPointee(ptr); }
+    printf("\nfield: ");
+    { Holder holder = Holder{*ptr}; }
+    printf("\ngeneric field: ");
+    { Box<Text> box = Box<Text>{*ptr}; }
+    printf("\nreference: ");
+    {
+        Text& text = *ptr;
+        const Text& constText = *ptr;
+        printf("%d %d", text.id, constText.id);
+    }
+}
+
+p testArguments(heap Text*& ptr) {
+    printf("\nargument: ");
+    take(*ptr);
+    printf("\ngeneric argument: ");
+    takeGeneric(*ptr);
+    printf("\nlambda argument: ");
+    p(Text) lambda = p(Text text) {};
+    lambda(*ptr);
+    printf("\noperands: ");
+    const int sum = *ptr + *ptr;
+}
+
+p testAssignments(heap Text*& ptr) {
+    printf("\nassignment: ");
+    Text text = Text("the other value, that is long enough for the heap");
+    text = *ptr;
+    printf("\nassignment to the pointee: ");
+    *ptr = text;
+    printf("\nend: ");
+}
+
+f<int> main() {
+    heap Text* ptr = __new<Text>("the value, that is long enough for the heap");
+    testInitializations(ptr);
+    testArguments(ptr);
+    testAssignments(ptr);
+    printf("\npointee: %d %s\n", ptr.id, ptr.s);
+    sDelete(ptr);
+    printf("\n");
+}

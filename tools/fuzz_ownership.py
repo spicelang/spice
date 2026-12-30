@@ -56,6 +56,7 @@ SOURCES = {
     "refCall": Source("getRef(a)", PLACE, True),
     "constRefCall": Source("getConstRef(a)", PLACE, True),
     "field": Source("w.h", PLACE),
+    "heapPointee": Source("*getHeapPointer(ptr)", PLACE),
     "arrayItem": Source("arr[1]", PLACE),
     "vectorGet": Source("vec.get(0)", PLACE, True),
     "vectorBack": Source("vec.back()", PLACE, True),
@@ -271,6 +272,12 @@ f<{type_name}&> getRef({type_name}& value) {{
 
 f<const {type_name}&> getConstRef(const {type_name}& value) {{
     return value;
+}}
+
+f<heap {type_name}*> getHeapPointer({type_name}* ptr) {{
+    unsafe {{
+        return cast<heap {type_name}*>(ptr);
+    }}
 }}
 
 p byValue({type_name} item) {{}}
