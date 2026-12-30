@@ -246,16 +246,6 @@ public type IExprChecker interface {
     public f<QualType> checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome);
 
     /**
-     * The value that a function returns must not refer to the frame of the function: a reference to a local variable or a by-value parameter would dangle, and so
-     * would the address of one. The check of a return statement is part of its assignment; the value of a lambda expression is returned implicitly and asks for it
-     *
-     * @param node The node of the returned value, where the diagnostic is reported
-     * @param value The returned value
-     * @param returnType The return type of the function
-     */
-    public p checkReturnEscape(NodeId node, const TypedExpr& value, const QualType& returnType);
-
-    /**
      * The constructor without arguments of a struct variable that is declared without a value. A struct that is not trivially constructible needs one
      *
      * @param node The declaration, the node of the error

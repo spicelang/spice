@@ -52,6 +52,7 @@ public type AssignKind enum {
     DTOR_THEN_COPY,
     SELF_ASSIGN_GUARDED,
     STEAL_TEMPORARY,
+    BIT_COPY,
     MEMCPY
 }
 
@@ -63,6 +64,7 @@ public f<string> getAssignKindName(AssignKind value) {
         case AssignKind::DTOR_THEN_COPY: { return "DTOR_THEN_COPY"; }
         case AssignKind::SELF_ASSIGN_GUARDED: { return "SELF_ASSIGN_GUARDED"; }
         case AssignKind::STEAL_TEMPORARY: { return "STEAL_TEMPORARY"; }
+        case AssignKind::BIT_COPY: { return "BIT_COPY"; }
         case AssignKind::MEMCPY: { return "MEMCPY"; }
     }
 }

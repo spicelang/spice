@@ -375,13 +375,16 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
     const QualType assigned = this.assign.getAssignResultType(node, target, false, noEntry(), value, false, true, "Passed wrong data type to return statement", outcome);
     // A reference to a local variable or its address would dangle, as soon as the function returns
     if !isUnresolvedType(*this.ctx.types, assigned) {
-        this.checkReturnEscape(node, value, target);
+        this.returnEscape.check(node, value.node, target, value.valueType);
     }
     return assigned;
 }
 
-public p ExprChecker.checkReturnEscape(NodeId node, const TypedExpr& value, const QualType& returnType) {
-    this.returnEscape.check(node, value.node, returnType, value.valueType);
+/**
+ * The value of a global variable or of the default of a field (`StructAssign.makeOwnValue`)
+ */
+public f<SirId> ExprChecker.makeOwnValue(NodeId node, const TypedExpr& value) {
+    return this.structs.makeOwnValue(node, value);
 }
 
 public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {

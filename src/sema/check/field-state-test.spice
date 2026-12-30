@@ -135,7 +135,7 @@ f<bool> testAssignmentOfASubscriptItemTakesTheBits() {
     BuiltinRunOptions options;
     BuiltinRun item = BuiltinRun((String(FIELD_TYPES) + "p test(E* items, E& target) {\n    unsafe {\n        target = items[0];\n    }\n}\n").getRaw(), options);
     assert item.isClean() && item.isComplete(item.getLastBody());
-    assert countAssigns(item, item.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    assert countAssigns(item, item.getLastBody(), AssignKind::BIT_COPY, false) == 1ul;
     assert countAssigns(item, item.getLastBody(), AssignKind::COPY_ASSIGN, false) == 0ul;
     return true;
 }
@@ -147,7 +147,7 @@ f<bool> testAssignmentOfACastedSubscriptItemTakesTheBits() {
     BuiltinRun item = BuiltinRun((String(FIELD_TYPES) + "p test(E* items, E& target) {\n    unsafe {\n        target = cast<E>(items[0]);\n    }\n}\n").getRaw(), options);
     // The only message is the warning about the identity cast
     assert item.sink.messages.getSize() == 1ul && item.sink.messages.get(0ul).contains("You cast from a type to itself") && item.isComplete(item.getLastBody());
-    assert countAssigns(item, item.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    assert countAssigns(item, item.getLastBody(), AssignKind::BIT_COPY, false) == 1ul;
     assert countAssigns(item, item.getLastBody(), AssignKind::COPY_ASSIGN, false) == 0ul;
     return true;
 }

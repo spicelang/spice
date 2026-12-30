@@ -20,7 +20,7 @@
 # The explicit casts (Cast)
 enum ConvKind: INT_RESIZE INT_SIGN INT_TO_FP FP_TO_INT FP_RESIZE PTR_TO_PTR ARRAY_DECAY STRUCT_TO_INTERFACE_REF INTERFACE_UP_CONVERSION CONSTIFY STRING_TO_CHAR_PTR CHAR_PTR_TO_STRING
 enum CaptureMode: BY_VALUE BY_REFERENCE
-enum AssignKind: STORE COPY_ASSIGN MOVE_ASSIGN DTOR_THEN_COPY SELF_ASSIGN_GUARDED STEAL_TEMPORARY MEMCPY
+enum AssignKind: STORE COPY_ASSIGN MOVE_ASSIGN DTOR_THEN_COPY SELF_ASSIGN_GUARDED STEAL_TEMPORARY BIT_COPY MEMCPY
 enum InitKind: DEFAULT ZERO DIRECT COPY MOVE CTOR
 enum ArgPassing: BY_VALUE BY_REF BY_COPY BY_MOVE
 enum TernaryMode: SELECT BRANCH
@@ -124,7 +124,8 @@ node CAST op
   child expr: EXPR
   field kind: ConvKind
 
-# Assignment and initialization
+# Assignment and initialization. `MEMCPY` copies a struct that needs no constructor, `BIT_COPY` the bits of any struct: the value has two owners afterwards, which is
+# up to an unsafe block. The code generation takes the bits over like the ones of a temporary
 node ASSIGN op
   child lhs: EXPR
   child rhs: EXPR

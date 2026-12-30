@@ -42,12 +42,14 @@ import "@/sema/lower/drop-elaboration";
 import "@/sema/lower/implicit-members";
 import "@/sema/members/default-members";
 import "@/sema/model/manifestation-hooks";
+import "@/sema/model/member-queries";
 import "@/sema/overload/candidate-index";
 import "@/sema/model/decl-id";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/type-resolver";
+import "@/sema/sir/ownership-verifier";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-verifier";
 import "@/sema/types/target-layout";
@@ -255,16 +257,18 @@ f<bool> PipelineHooks.verifyBodies(ModuleId mainModule) {
     if !__get_build_var<bool>("spice.is_debug") {
         return true;
     }
-    const Vector<String> problems = verifySirBodies(this.bodies);
+    MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
+    const Vector<SirProblem> problems = verifySirBodies(this.bodies, queries);
     if problems.isEmpty() {
         return true;
     }
-    // The problems have no place in the source, so they are reported at the entry of the main module
+    // A node that the lowering added has no place in the source, so its problem is reported at the entry of the main module
     const ModuleSyntax& syntax = this.loader.syntax.get(mainModule.index);
-    const Span span = getHeader(syntax.store, syntax.entry).span;
+    const Span entry = getHeader(syntax.store, syntax.entry).span;
     for unsigned long i = 0ul; i < problems.getSize(); i++ {
-        Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::INTERNAL_ERROR), span, String("SIR verifier: ") + problems.get(i));
-        this.sink.report(syntax.file, diagnostic);
+        const Span span = problems.get(i).span.isValid() ? problems.get(i).span : entry;
+        Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::INTERNAL_ERROR), span, String("SIR verifier: ") + problems.get(i).message);
+        this.sink.report(span.file, diagnostic);
     }
     return false;
 }

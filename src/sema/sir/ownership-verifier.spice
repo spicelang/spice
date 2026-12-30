@@ -1,0 +1,332 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/temps";
+import "@/sema/model/triviality";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+/**
+ * A problem that a verifier of the SIR found
+ */
+public type SirProblem struct {
+    public String message
+    public Span span // The place of the node in the source, invalid for a node that the lowering added
+}
+
+/**
+ * The check that every struct value, that a node of a body stores into a place that owns it, got there with a decision of the ownership rules
+ * (`StructAssign.decide`). A value reaches its new owner in one of these ways:
+ *
+ * - The node names the copy or move constructor.
+ * - The value is a temporary that the owner takes over. The scope of the temporary does not destruct it then.
+ * - A return passes a local variable on (`handedLocal`).
+ * - The struct needs no constructor, so a bit copy is correct.
+ * - An assignment in an unsafe block copies the bits (`AssignKind::BIT_COPY`).
+ *
+ * Everything else is a bit copy of a value that keeps its old owner: both would destruct it. It is a bug of the checker, which forgot to ask for a decision.
+ *
+ * Arrays do not destruct their elements yet. So a struct that needs a copy constructor only for the elements of an array has none and is copied bit by bit, and
+ * a temporary in an array literal stays with its scope.
+ */
+public type OwnershipVerifier struct {
+    const SirBody* body
+    MemberQueries* queries
+    public Vector<SirProblem> problems
+}
+
+/**
+ * @param body The body to verify
+ * @param queries The questions about the constructors of the structs
+ */
+public p OwnershipVerifier.ctor(const SirBody& body, MemberQueries& queries) {
+    this.body = &body;
+    this.queries = &queries;
+}
+
+p OwnershipVerifier.report(SirId id, const string problem) {
+    const String message = String(getSirKindName(this.body.store.getKind(id))) + "#" + toString(id.index) + ": " + problem;
+    this.problems.pushBack(SirProblem{message, getSirHeader(this.body.store, id).span});
+}
+
+f<QualType> OwnershipVerifier.getType(SirId id) {
+    return getSirHeader(this.body.store, id).valueType;
+}
+
+// The node that makes the value: a cast passes it on
+f<SirId> OwnershipVerifier.getProducer(SirId value) {
+    result = value;
+    while this.body.store.getKind(result) == SirKind::CAST {
+        result = this.body.store.getCast(result).expr;
+    }
+}
+
+// Whether the value is a new one, and not the one of a variable, a part of one or behind a reference
+f<bool> OwnershipVerifier.makesNewValue(SirId value) {
+    if isRef(*this.queries.store, this.getType(value)) {
+        return false;
+    }
+    const SirId producer = this.getProducer(value);
+    if isRef(*this.queries.store, this.getType(producer)) {
+        return false;
+    }
+    switch this.body.store.getKind(producer) {
+        case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::TEMP_REF, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS, SirKind::DEREF,
+            SirKind::INDEX, SirKind::ASSIGN: { return false; }
+        default: { return true; }
+    }
+}
+
+// Whether the value is a temporary that a scope would destruct, and if so, whether somebody took it over
+f<bool> OwnershipVerifier.findTemp(SirId value, bool& isTaken) {
+    const SirId producer = this.getProducer(value);
+    for unsigned long i = 0ul; i < this.body.temps.getSize(); i++ {
+        const TempInfo& temp = this.body.temps.get(i);
+        // The other entries of a node are the copies of its value
+        if temp.suffix == 0u && (temp.producer == value.index || temp.producer == producer.index) {
+            isTaken = temp.taken;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the struct has no copy constructor, although it is not trivially copyable, because only the elements of an array would need one
+f<bool> OwnershipVerifier.lacksCopyOfElements(const QualType& structType) {
+    StructInstanceId id;
+    if !this.queries.findStructOfType(structType, id) {
+        return false;
+    }
+    const StructInstance instance = this.queries.instances.structs.get(id);
+    NonCopyableField _field;
+    if this.queries.hasCtor(instance, CtorQuery::COPY) || findNonCopyableField(*this.queries, structType, _field) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        if !isArray(*this.queries.store, fieldType) && !isTriviallyCopyable(*this.queries, fieldType) && !this.lacksCopyOfElements(fieldType) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Check the value that a place of a struct type gets
+ *
+ * @param node The node that stores the value
+ * @param targetType The type of the place. A reference and everything that is no struct owns nothing
+ * @param value The value, none if it has no node (the item of an iterator)
+ * @param ctor The copy or move constructor that the node names, or none
+ */
+p OwnershipVerifier.verifyStore(SirId node, const QualType& targetType, SirId value, FunctionInstanceId ctor) {
+    if !is(*this.queries.store, targetType, TypeKind::STRUCT) || isFunctionInstanceId(ctor) {
+        return;
+    }
+    if isSirId(value) && this.makesNewValue(value) {
+        bool isTaken = false;
+        if this.findTemp(value, isTaken) && !isTaken {
+            this.report(node, "takes a temporary over, which its scope destructs, too");
+        }
+        return;
+    }
+    if !isTriviallyCopyable(*this.queries, targetType) && !this.lacksCopyOfElements(targetType) {
+        this.report(node, "copies a struct bit by bit, which still belongs to somebody else");
+    }
+}
+
+// The arguments of a call, whose by-value parameters own their value if the struct is not trivially copyable
+p OwnershipVerifier.verifyArgs(const SirRange& args, const Vector<QualType>& paramTypes) {
+    for unsigned int i = 0u; i < args.count && i < paramTypes.getSize(); i++ {
+        const SirId argId = this.body.store.getChild(args, i);
+        if !isOwnedByValueParam(*this.queries, paramTypes.get(i)) {
+            continue;
+        }
+        // An operand of an operator has no `Arg` node if the parameter takes it over
+        if this.body.store.getKind(argId) == SirKind::ARG {
+            const ArgNode& arg = this.body.store.getArg(argId);
+            this.verifyStore(argId, paramTypes.get(i), arg.expr, arg.ctorFn);
+        } else {
+            this.verifyStore(argId, paramTypes.get(i), argId, noFunctionInstanceId());
+        }
+    }
+}
+
+p OwnershipVerifier.verifyCall(const SirRange& args, FunctionInstanceId callee) {
+    // An external function has no instance. It does not destruct its parameters, so a value that is not copied stays with its owner
+    if isFunctionInstanceId(callee) {
+        this.verifyArgs(args, this.queries.instances.functions.get(callee).paramTypes);
+    }
+}
+
+p OwnershipVerifier.verifyAssign(SirId id) {
+    const AssignNode& node = this.body.store.getAssign(id);
+    const QualType lhsType = this.getType(node.lhs);
+    const QualType targetType = removeReferenceWrapper(*this.queries.store, lhsType);
+    if !is(*this.queries.store, targetType, TypeKind::STRUCT) {
+        return;
+    }
+    switch node.kind {
+        case AssignKind::STORE: {
+            // A reference that is bound stores the address
+            if !isRef(*this.queries.store, lhsType) {
+                this.report(id, "assigns a struct without a decision about its owner");
+            }
+        }
+        case AssignKind::COPY_ASSIGN, AssignKind::MOVE_ASSIGN: {
+            if !isFunctionInstanceId(node.fnInstance) {
+                this.report(id, "has no constructor");
+            }
+        }
+        case AssignKind::STEAL_TEMPORARY: {
+            if !this.makesNewValue(node.rhs) {
+                this.report(id, "takes a value over that is no temporary");
+            }
+            this.verifyStore(id, targetType, node.rhs, noFunctionInstanceId());
+        }
+        case AssignKind::MEMCPY: {
+            // An implicit constructor copies the address of a reference field, not its referent
+            if !isRef(*this.queries.store, lhsType) || !isRef(*this.queries.store, this.getType(node.rhs)) {
+                this.verifyStore(id, targetType, node.rhs, noFunctionInstanceId());
+            }
+        }
+        default: {}
+    }
+}
+
+p OwnershipVerifier.verifyReturn(SirId id) {
+    const ReturnNode& node = this.body.store.getReturn(id);
+    if !isSirId(node.value) {
+        return;
+    }
+    // The body of a lambda expression and the value of a global have no `result` variable. They return the type of the value
+    QualType returnType = this.getType(node.value);
+    for unsigned long i = 0ul; i < this.body.locals.getSize(); i++ {
+        if this.body.locals.get(i).isResult {
+            returnType = this.body.locals.get(i).valueType;
+        }
+    }
+    const bool isPassedOn = node.handedLocal != noLocalId() && this.body.store.getKind(node.value) == SirKind::LOCAL_REF &&
+        this.body.store.getLocalRef(node.value).local == node.handedLocal;
+    if !isPassedOn {
+        this.verifyStore(id, returnType, node.value, node.ctorFn);
+    }
+}
+
+p OwnershipVerifier.verifyArrayLit(SirId id) {
+    const ArrayLitNode& node = this.body.store.getArrayLit(id);
+    for unsigned int i = 0u; i < node.elements.count; i++ {
+        const SirId element = this.body.store.getChild(node.elements, i);
+        if !this.makesNewValue(element) {
+            const FunctionInstanceId ctor = node.elementCtors.count > 0u ? this.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
+            this.verifyStore(id, removeReferenceWrapper(*this.queries.store, this.getType(element)), element, ctor);
+        }
+    }
+}
+
+// Check one node: the ones that store no value have nothing to check
+p OwnershipVerifier.verifyNode(SirId id) {
+    const SirStore& store = this.body.store;
+    switch store.getKind(id) {
+        case SirKind::DECL: {
+            const DeclNode& node = store.getDecl(id);
+            if isSirId(node.init) {
+                this.verifyStore(id, this.getType(id), node.init, node.ctorFn);
+            }
+        }
+        case SirKind::ASSIGN: { this.verifyAssign(id); }
+        case SirKind::FIELD_INIT: {
+            const FieldInitNode& node = store.getFieldInit(id);
+            this.verifyStore(id, this.getType(id), node.expr, node.ctorFn);
+        }
+        case SirKind::DEFAULT_VALUE_INIT: {
+            // Without a value, the field gets the bits of a global
+            const DefaultValueInitNode& node = store.getDefaultValueInit(id);
+            this.verifyStore(id, this.getType(node.place), node.value, noFunctionInstanceId());
+        }
+        case SirKind::ARRAY_LIT: { this.verifyArrayLit(id); }
+        case SirKind::TERNARY: {
+            const TernaryNode& node = store.getTernary(id);
+            this.verifyStore(id, this.getType(id), node.thenExpr, node.trueCopies ? node.copyCtor : noFunctionInstanceId());
+            this.verifyStore(id, this.getType(id), node.elseExpr, node.falseCopies ? node.copyCtor : noFunctionInstanceId());
+        }
+        case SirKind::RETURN: { this.verifyReturn(id); }
+        case SirKind::CALL: {
+            const CallNode& node = store.getCall(id);
+            this.verifyCall(node.args, node.callee);
+        }
+        case SirKind::CTOR_CALL: {
+            const CtorCallNode& node = store.getCtorCall(id);
+            this.verifyCall(node.args, node.ctorFn);
+        }
+        case SirKind::OP_OVERLOAD_CALL: {
+            const OpOverloadCallNode& node = store.getOpOverloadCall(id);
+            this.verifyCall(node.operands, node.fnInstance);
+        }
+        case SirKind::FN_PTR_CALL: {
+            const FnPtrCallNode& node = store.getFnPtrCall(id);
+            // The first type of a function type is the one of the result
+            const TypeNode& functionNode = this.queries.store.get(getBaseType(*this.queries.store, this.getType(node.callee).id));
+            Vector<QualType> paramTypes;
+            for unsigned long i = 1ul; i < functionNode.paramTypes.getSize(); i++ {
+                paramTypes.pushBack(functionNode.paramTypes.get(i));
+            }
+            this.verifyArgs(node.args, paramTypes);
+        }
+        case SirKind::NEW_CALL: {
+            const NewCallNode& node = store.getNewCall(id);
+            if isFunctionInstanceId(node.ctorFn) {
+                this.verifyCall(node.args, node.ctorFn);
+            } else if node.args.count > 0u {
+                // A type that needs no constructor gets the value itself
+                const SirId arg = store.getChild(node.args, 0u);
+                this.verifyStore(id, getContained(*this.queries.store, this.getType(id)), store.getArg(arg).expr, store.getArg(arg).ctorFn);
+            }
+        }
+        case SirKind::CAPTURE_INIT: {
+            const CaptureInitNode& node = store.getCaptureInit(id);
+            if node.mode == CaptureMode::BY_VALUE {
+                this.verifyStore(id, this.getType(id), node.source, noFunctionInstanceId());
+            }
+        }
+        case SirKind::FOREACH: {
+            // The iterator still owns its item
+            const ForeachNode& node = store.getForeach(id);
+            this.verifyStore(id, this.body.locals.get(cast<unsigned long>(node.itemBinding.index)).valueType, noSirId(), node.itemCtor);
+        }
+        default: {}
+    }
+}
+
+/**
+ * Check the whole body, whose nodes are complete (`SirVerifier`)
+ *
+ * @param root The block of the body
+ */
+public p OwnershipVerifier.verify(SirId root) {
+    Vector<SirId> work;
+    work.pushBack(root);
+    while !work.isEmpty() {
+        const SirId id = work.popBack();
+        this.verifyNode(id);
+        collectSirChildren(this.body.store, id, work);
+    }
+}

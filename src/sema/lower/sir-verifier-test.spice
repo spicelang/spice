@@ -4,11 +4,15 @@
 import "std/data/vector";
 
 // Own imports
+import "@/sema/check/builtin-checker-test";
 import "@/sema/check/call-checker-test";
 import "@/base/id";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/sir/ownership-verifier";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-op";
@@ -22,9 +26,9 @@ import "@/source/span";
 // Tests of the SIR verifier (WP 5i). The verifier gets the SIR of the checker, which the lowering has not completed yet, so the jump targets
 // are the problems that the tests look for, until the lowering sets them.
 
-f<bool> hasProblem(const Vector<String>& problems, const string part) {
+f<bool> hasProblem(const Vector<SirProblem>& problems, const string part) {
     for unsigned long i = 0ul; i < problems.getSize(); i++ {
-        if problems.get(i).contains(part) {
+        if problems.get(i).message.contains(part) {
             return true;
         }
     }
@@ -34,7 +38,8 @@ f<bool> hasProblem(const Vector<String>& problems, const string part) {
 #[test]
 f<bool> testVerifierAcceptsABodyWithoutJumps() {
     CallRun run = CallRun("f<int> add(int a, int b) {\n    int s = a + b;\n    return s;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
-    const Vector<String> problems = verifySirBodies(run.bodies);
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    const Vector<SirProblem> problems = verifySirBodies(run.bodies, queries);
     assert problems.getSize() == 0ul;
     return true;
 }
@@ -42,7 +47,8 @@ f<bool> testVerifierAcceptsABodyWithoutJumps() {
 #[test]
 f<bool> testVerifierFindsAJumpWithoutTarget() {
     CallRun run = CallRun("f<int> main() {\n    int i = 0;\n    while true {\n        i++;\n        if i > 3 { break; }\n    }\n    return i;\n}\n");
-    const Vector<String> problems = verifySirBodies(run.bodies);
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    const Vector<SirProblem> problems = verifySirBodies(run.bodies, queries);
     assert hasProblem(problems, "Break");
     assert hasProblem(problems, "has no target");
     return true;
@@ -51,7 +57,8 @@ f<bool> testVerifierFindsAJumpWithoutTarget() {
 #[test]
 f<bool> testVerifierSkipsBodiesWithErrors() {
     CallRun run = CallRun("f<int> main() {\n    int i = unknownName;\n    return i;\n}\n");
-    const Vector<String> problems = verifySirBodies(run.bodies);
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    const Vector<SirProblem> problems = verifySirBodies(run.bodies, queries);
     assert problems.getSize() == 0ul;
     return true;
 }
@@ -113,5 +120,89 @@ f<bool> testVerifierChecksLocalsTypesAndOperatorCalls() {
     assert hasProblem(verifier.problems, "FnPtrCall#2: has no type");
     assert hasProblem(verifier.problems, "NewCall#3: has no type");
     assert hasProblem(verifier.problems, "has no operator function");
+    return true;
+}
+
+const string OWNER_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\nf<D> make() {\n    return D{1};\n}\n\n";
+
+// The first node of the kind in the body
+f<SirId> findFirst(const SirBody& body, SirKind kind) {
+    for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
+        if body.store.getKind(makeSirId(i)) == kind {
+            return makeSirId(i);
+        }
+    }
+    return noSirId();
+}
+
+f<Vector<SirProblem>> verifyOwners(BuiltinRun& run) {
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    OwnershipVerifier verifier = OwnershipVerifier(run.bodies.get(Id<SirBodyTag>(run.getLastBody())), queries);
+    verifier.verify(run.bodies.get(Id<SirBodyTag>(run.getLastBody())).root);
+    return verifier.problems;
+}
+
+// Every way to store a value that the checker decides is accepted
+#[test]
+f<bool> testOwnershipVerifierAcceptsTheDecisionsOfTheChecker() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(OWNER_TYPES) + "p take(D d) {}\n\nf<D> test(D& r, bool b) {\n    D copy = r;\n    D taken = make();\n    D moved = move(copy);\n    taken = r;\n    taken = make();\n    take(r);\n    take(make());\n    D either = b ? r : make();\n    D[2] items = [taken, make()];\n    return either;\n}\n").getRaw(), options);
+    assert run.isClean();
+    assert verifyOwners(run).isEmpty();
+    return true;
+}
+
+// A copy whose constructor gets lost is a bit copy of a value that belongs to somebody else
+#[test]
+f<bool> testOwnershipVerifierFindsACopyWithoutConstructor() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(OWNER_TYPES) + "p test(D& r) {\n    D copy = r;\n}\n").getRaw(), options);
+    assert run.isClean() && verifyOwners(run).isEmpty();
+    SirBody& body = run.bodies.get(Id<SirBodyTag>(run.getLastBody()));
+    body.store.getDecl(findFirst(body, SirKind::DECL)).ctorFn = noFunctionInstanceId();
+    assert hasProblem(verifyOwners(run), "Decl");
+    assert hasProblem(verifyOwners(run), "copies a struct bit by bit");
+    return true;
+}
+
+// A temporary that is still destructed by its scope has two owners
+#[test]
+f<bool> testOwnershipVerifierFindsATemporaryThatNobodyTookOver() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(OWNER_TYPES) + "p test() {\n    D taken = make();\n}\n").getRaw(), options);
+    assert run.isClean() && verifyOwners(run).isEmpty();
+    SirBody& body = run.bodies.get(Id<SirBodyTag>(run.getLastBody()));
+    assert body.temps.getSize() == 1ul;
+    body.temps.get(0ul).taken = false;
+    assert hasProblem(verifyOwners(run), "takes a temporary over, which its scope destructs, too");
+    return true;
+}
+
+// An assignment has to say what it does with the value, and only a temporary can be taken over
+#[test]
+f<bool> testOwnershipVerifierChecksTheKindOfAnAssignment() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(OWNER_TYPES) + "p test(D& r) {\n    D target = make();\n    target = r;\n}\n").getRaw(), options);
+    assert run.isClean() && verifyOwners(run).isEmpty();
+    SirBody& body = run.bodies.get(Id<SirBodyTag>(run.getLastBody()));
+    const SirId id = findFirst(body, SirKind::ASSIGN);
+    body.store.getAssign(id).kind = AssignKind::STORE;
+    assert hasProblem(verifyOwners(run), "assigns a struct without a decision about its owner");
+    body.store.getAssign(id).kind = AssignKind::STEAL_TEMPORARY;
+    assert hasProblem(verifyOwners(run), "takes a value over that is no temporary");
+    body.store.getAssign(id).kind = AssignKind::MEMCPY;
+    assert hasProblem(verifyOwners(run), "copies a struct bit by bit");
+    return true;
+}
+
+// A by-value argument is checked against the parameter of the called function
+#[test]
+f<bool> testOwnershipVerifierChecksArguments() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(OWNER_TYPES) + "p take(D d) {}\n\np test(D& r) {\n    take(r);\n}\n").getRaw(), options);
+    assert run.isClean() && verifyOwners(run).isEmpty();
+    SirBody& body = run.bodies.get(Id<SirBodyTag>(run.getLastBody()));
+    body.store.getArg(findFirst(body, SirKind::ARG)).ctorFn = noFunctionInstanceId();
+    assert hasProblem(verifyOwners(run), "Arg");
     return true;
 }

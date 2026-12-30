@@ -388,7 +388,7 @@ public f<SirBodyId> BodyChecker.checkConstantExpression(NodeId valueNode, const 
     }
     if matches {
         sirn::ReturnNode ret;
-        ret.value = value.node;
+        ret.value = exprs.makeOwnValue(valueNode, value);
         ctx.takeOverTemp(value.temp); // The global takes the value over, which is never destructed
         const SirId returnStmt = ctx.sir.addReturn(ret, QualType(), ctx.getSpan(valueNode));
         sirn::BlockNode block;
@@ -631,7 +631,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     if target != nil<SirStore*> {
         // The expression of a constructor
         if !isUnresolvedExpr(this.sema.types, value) && !ctx.unsupported && !ctx.incomplete && !ctx.errored && this.isEmittableDefault(ctx, value, fieldType) {
-            expression = value.node;
+            expression = exprs.makeOwnValue(valueNode, value);
         }
     } else if !isUnresolvedExpr(this.sema.types, value) {
         // An atomic constant was compared with the field type by the preparation of the struct
@@ -645,7 +645,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
         } else if store.getKind(value.node) == SirKind::STRING_LIT {
             const StringId text = store.getStringLit(value.node).stringId;
             defaultConst = this.consts.add(makeConstString(text));
-        } else if store.getKind(value.node) == SirKind::GLOBAL_REF {
+        } else if store.getKind(value.node) == SirKind::GLOBAL_REF && exprs.makeOwnValue(valueNode, value) == value.node {
             defaultGlobal = store.getGlobalRef(value.node).global;
         } else if dropsUnfolded && !this.isEmittableDefault(ctx, value, fieldType) {
             ctx.softError(SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED, fieldNode,
@@ -668,8 +668,9 @@ f<bool> BodyChecker.isEmittableDefault(const FnCheckContext& ctx, const TypedExp
     }
     const unsigned long temps = ctx.lifetime.getTemps().getSize();
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
-    // A struct that owns something has to be a new value: a copy of the bytes of an existing one would be destructed twice
-    if is(this.sema.types, fieldType, TypeKind::STRUCT) && value.temp == noTempId() && !isTriviallyDestructible(queries, fieldType) {
+    // A struct that owns something has to be a new value or one that a constructor copies: a copy of the bytes of an existing one would be destructed twice
+    if is(this.sema.types, fieldType, TypeKind::STRUCT) && value.temp == noTempId() && !isTriviallyDestructible(queries, fieldType) &&
+        isTriviallyCopyable(queries, fieldType) {
         return false;
     }
     return temps == 0ul || (temps == 1ul && value.temp != noTempId() && !is(this.sema.types, fieldType, TypeKind::REF));

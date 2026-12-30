@@ -398,12 +398,28 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     if isUnresolvedExpr(types, rhs) {
         return this.failedReturn(id);
     }
+    if !this.checkReturnedValue(node.assignExpr, resultInfo.valueType, rhs, ret) {
+        return this.failedReturn(id);
+    }
+    return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * The value of a return: how it reaches the caller. The value of a lambda expression is returned the same way
+ *
+ * @param node The node of the errors
+ * @param resultType The return type
+ * @param rhs The value
+ * @param ret Receives the value and what the struct rules decided
+ * @return Whether the value fits the return type. The error is reported otherwise
+ */
+public f<bool> StmtChecker.checkReturnedValue(NodeId node, const QualType& resultType, const TypedExpr& rhs, sirn::ReturnNode& ret) {
     StructAssignment outcome;
-    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs, outcome);
+    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node, resultType, rhs, outcome);
     // The returned temporary is the result: the caller destructs it. A reference as result takes it over too, and so does an assignment that failed
     this.ctx.takeOverTemp(rhs.temp);
     if this.isUnresolved(assigned) {
-        return this.failedReturn(id);
+        return false;
     }
     ret.value = rhs.node;
     // A struct that the return copies into the result is copied with the constructor of the struct rules. A temporary and a local that the return optimization
@@ -415,7 +431,7 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     if outcome.isStruct && outcome.isReturnOptimized {
         ret.handedLocal = rhs.local;
     }
-    return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
+    return true;
 }
 
 f<SirId> StmtChecker.checkBreakStmt(NodeId id) {
