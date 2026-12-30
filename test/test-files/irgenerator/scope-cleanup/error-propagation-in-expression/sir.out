@@ -55,7 +55,7 @@ fn f<Result<int>> inNestedOperands(%doFail: bool) {
 
 fn f<Result<int>> inTernaryBranch(%doFail: bool) {
   let %flag: bool = true
-  let %value: int = Ternary(%flag, ErrPropagate(mightFail(bool)(%doFail)) @{resultType=Result<int>, isErrFn=Result<int>.isErr<int>(), getErrFn=Result<int>.getErr<int>(), unwrapFn=Result<int>.unwrap<int>(), errCtorFn=err<int>(const Error&)} : int& exit { end %flag }, int(0)) @{mode=BRANCH} : int&
+  let %value: int = Ternary(%flag, ExprScope(ErrPropagate(mightFail(bool)(%doFail)) @{resultType=Result<int>, isErrFn=Result<int>.isErr<int>(), getErrFn=Result<int>.getErr<int>(), unwrapFn=Result<int>.unwrap<int>(), errCtorFn=err<int>(const Error&)} : int& exit { drop %tmp#0 via Result<int>.dtor<int>(); end %flag }) exit { drop %tmp#0 via Result<int>.dtor<int>() }, int(0)) @{mode=BRANCH} : int
   return ok<int>(const int&)(ref %value) exit { end %flag; end %value }
   exit { end %flag; end %value }
 }

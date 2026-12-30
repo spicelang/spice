@@ -1,0 +1,16 @@
+type Point struct {
+    int x
+}
+
+f<Point> makePoint() {
+    return Point{1};
+}
+
+f<Point&> choose(Point& ref, bool cond) {
+    return cond ? ref : makePoint();
+}
+
+f<int> main() {
+    Point point = Point{2};
+    choose(point, false);
+}
