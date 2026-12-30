@@ -86,7 +86,7 @@ jobs:
       - name: Check the value ownership matrix
         # Stores every kind of struct value into every kind of destination, with the compiler under test (media/specs/value-ownership.md).
         # It takes about 10 minutes, so it only runs nightly. The pushes are covered by the ownership verifier and the test cases
-        if: true # Temporary, to try the matrix on all platforms
+        if: github.event_name == 'schedule'
         run: python tools/fuzz_ownership.py --compiler build/test-tmp/compiler/spice
 
       - name: Save CCache
@@ -164,7 +164,7 @@ jobs:
 
       - name: Check the value ownership matrix
         # See the Linux job. The clang on the runner ships no AddressSanitizer runtime
-        if: true # Temporary, to try the matrix on all platforms
+        if: github.event_name == 'schedule'
         run: python tools/fuzz_ownership.py --compiler build/test-tmp/compiler/spice.exe --no-sanitizer
 
       - name: Save CCache
@@ -222,7 +222,7 @@ jobs:
 
       - name: Check the value ownership matrix
         # See the Linux job. The AddressSanitizer runtime of the system clang does not match the LLVM version of Spice
-        if: true # Temporary, to try the matrix on all platforms
+        if: github.event_name == 'schedule'
         run: python tools/fuzz_ownership.py --compiler build/test-tmp/compiler/spice --no-sanitizer
 
       - name: Save CCache
