@@ -1,0 +1,388 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "capabilities": {
+      "positionEncoding": "utf-16",
+      "textDocumentSync": {
+        "openClose": true,
+        "change": 1,
+        "save": true
+      },
+      "documentFormattingProvider": true,
+      "documentSymbolProvider": true,
+      "definitionProvider": true,
+      "hoverProvider": true,
+      "documentHighlightProvider": true,
+      "referencesProvider": true,
+      "renameProvider": true,
+      "completionProvider": {
+        "triggerCharacters": [
+          ".",
+          ":"
+        ]
+      }
+    },
+    "serverInfo": {
+      "name": "spice"
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "method": "textDocument/publishDiagnostics",
+  "params": {
+    "uri": "${ROOT}/main.spice",
+    "version": 1,
+    "diagnostics": []
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": [
+    {
+      "uri": "${ROOT}/helper.spice",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 14
+        },
+        "end": {
+          "line": 0,
+          "character": 21
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 16
+        },
+        "end": {
+          "line": 3,
+          "character": 23
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 27
+        },
+        "end": {
+          "line": 4,
+          "character": 34
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": [
+    {
+      "uri": "${ROOT}/helper.spice",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 14
+        },
+        "end": {
+          "line": 0,
+          "character": 21
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 16
+        },
+        "end": {
+          "line": 3,
+          "character": 23
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 27
+        },
+        "end": {
+          "line": 4,
+          "character": 34
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "result": [
+    {
+      "uri": "${ROOT}/helper.spice",
+      "range": {
+        "start": {
+          "line": 2,
+          "character": 14
+        },
+        "end": {
+          "line": 2,
+          "character": 21
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 3,
+          "character": 16
+        },
+        "end": {
+          "line": 3,
+          "character": 23
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 27
+        },
+        "end": {
+          "line": 4,
+          "character": 34
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "result": {
+    "changes": {
+      "${ROOT}/helper.spice": [
+        {
+          "range": {
+            "start": {
+              "line": 0,
+              "character": 14
+            },
+            "end": {
+              "line": 0,
+              "character": 21
+            }
+          },
+          "newText": "calculate"
+        }
+      ],
+      "${ROOT}/main.spice": [
+        {
+          "range": {
+            "start": {
+              "line": 3,
+              "character": 16
+            },
+            "end": {
+              "line": 3,
+              "character": 23
+            }
+          },
+          "newText": "calculate"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 27
+            },
+            "end": {
+              "line": 4,
+              "character": 34
+            }
+          },
+          "newText": "calculate"
+        }
+      ]
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 6,
+  "result": {
+    "changes": {
+      "${ROOT}/helper.spice": [
+        {
+          "range": {
+            "start": {
+              "line": 0,
+              "character": 14
+            },
+            "end": {
+              "line": 0,
+              "character": 21
+            }
+          },
+          "newText": "calculate"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 5,
+              "character": 11
+            },
+            "end": {
+              "line": 5,
+              "character": 18
+            }
+          },
+          "newText": "calculate"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 5,
+              "character": 19
+            },
+            "end": {
+              "line": 5,
+              "character": 26
+            }
+          },
+          "newText": "calculate"
+        }
+      ],
+      "${ROOT}/main.spice": [
+        {
+          "range": {
+            "start": {
+              "line": 3,
+              "character": 16
+            },
+            "end": {
+              "line": 3,
+              "character": 23
+            }
+          },
+          "newText": "calculate"
+        },
+        {
+          "range": {
+            "start": {
+              "line": 4,
+              "character": 27
+            },
+            "end": {
+              "line": 4,
+              "character": 34
+            }
+          },
+          "newText": "calculate"
+        }
+      ]
+    }
+  }
+}
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": [
+    {
+      "uri": "${ROOT}/helper.spice",
+      "range": {
+        "start": {
+          "line": 0,
+          "character": 14
+        },
+        "end": {
+          "line": 0,
+          "character": 21
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/helper.spice",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 11
+        },
+        "end": {
+          "line": 5,
+          "character": 18
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/helper.spice",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 19
+        },
+        "end": {
+          "line": 5,
+          "character": 26
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 4,
+          "character": 16
+        },
+        "end": {
+          "line": 4,
+          "character": 23
+        }
+      }
+    },
+    {
+      "uri": "${ROOT}/main.spice",
+      "range": {
+        "start": {
+          "line": 5,
+          "character": 27
+        },
+        "end": {
+          "line": 5,
+          "character": 34
+        }
+      }
+    }
+  ]
+}
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "result": []
+}
+{
+  "jsonrpc": "2.0",
+  "id": 9,
+  "result": []
+}
+{
+  "jsonrpc": "2.0",
+  "id": 99,
+  "result": null
+}
