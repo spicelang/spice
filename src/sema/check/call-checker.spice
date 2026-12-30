@@ -974,6 +974,9 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, call.node, String("No matching constructor found for type '") + env.typeName(structType) + "'");
             return false;
         }
+        if isCopy && !this.structs.ensureCopyable(structType, call.node, false) {
+            return false;
+        }
         if isCopy && !isTriviallyCopyable(this.structs.queries, structType) {
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, call.node, String("No matching copy constructor found for type '") + env.typeName(structType) + "'");
             return false;

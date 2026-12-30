@@ -1,0 +1,6 @@
+moved: 1, source is nil: 1
+arguments: 2 3
+holder: 1 5
+box: 6 a string, that is long enough for the heap
+vector box: 7 9
+unsafe: 10

@@ -1,0 +1,67 @@
+import "std/runtime/memory_rt";
+
+// Every copy of a struct that owns memory is an error, if the struct has no copy constructor
+
+type Handle struct {
+    heap int* value
+}
+
+type Holder struct {
+    Handle handle
+}
+
+type T dyn;
+type Box<T> struct {
+    T value
+}
+
+type Manual struct {
+    #[core.compiler.manualLifetime]
+    String text
+}
+
+p Manual.dtor() {}
+
+f<int> operator+(Handle lhs, int rhs) {
+    return *lhs.value + rhs;
+}
+
+f<Handle> makeHandle() {
+    return Handle{__new<int>(1)};
+}
+
+p take(Handle _handle) {}
+
+f<Handle> returnReferent(const Handle& handle) {
+    return handle;
+}
+
+p allocateCopy(const Handle& handle) {
+    heap Handle* allocated = __new<Handle>(handle);
+}
+
+p copyManual(Manual& manual) {
+    Manual copied = manual;
+    Manual moved = move(manual);
+}
+
+f<int> main() {
+    Handle handle = makeHandle();
+    Handle declared = handle;
+    dyn inferred = handle;
+    declared = handle;
+    take(handle);
+    Holder holder = Holder{handle};
+    Holder holderCopy = holder;
+    Box<Handle> box = Box<Handle>{makeHandle()};
+    Box<Handle> boxCopy = box;
+    Handle[2] handles = [handle, makeHandle()];
+    Handle item = handles[0];
+    Handle selected = true ? handle : makeHandle();
+    int sum = handle + 1;
+    p() lambda = p() { Handle captured = handle; };
+    lambda();
+    returnReferent(handle);
+    allocateCopy(handle);
+    copyManual(*nil<Manual*>);
+}

@@ -5,7 +5,6 @@ import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
-import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/runtime-decls";
 
@@ -40,34 +39,16 @@ public p emitHeapDealloc(FnEmitContext& ctx, llvm::Value variableAddress) {
 }
 
 /**
- * Transfer the heap storage of a field of a copy or move constructor. A copy allocates new storage and copies the contents, if the original owns some. A move takes
- * the pointer over and clears the original
+ * Move the heap storage of a field in a move constructor: take the pointer over and clear the original
  *
  * @param ctx The context of the function
  * @param srcAddress The address of the heap pointer to take the storage from
  * @param dstAddress The address of the heap pointer of the new object
- * @param pointeeType The lowered type of the storage
- * @param isMove Whether the storage is taken over instead of copied
  */
-public p emitHeapTransfer(FnEmitContext& ctx, llvm::Value srcAddress, llvm::Value dstAddress, llvm::Type pointeeType, bool isMove) {
+public p emitHeapTransfer(FnEmitContext& ctx, llvm::Value srcAddress, llvm::Value dstAddress) {
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Type ptrType = llvm::getPtrTy(*ctx.unit.context);
     const llvm::Value originalHeapAddress = builder.createLoad(srcAddress, ptrType);
-    if isMove {
-        storeValue(builder, originalHeapAddress, dstAddress);
-        storeValue(builder, llvm::getNullValue(ptrType), srcAddress);
-        return;
-    }
-    // The new pointer stays valid if the original one is nil
-    storeValue(builder, llvm::getNullValue(ptrType), dstAddress);
-    const llvm::BasicBlock thenBlock = ctx.createBlock(String("nullptrcheck.then"));
-    const llvm::BasicBlock exitBlock = ctx.createBlock(String("nullptrcheck.exit"));
-    const llvm::Value hasStorage = builder.createICmp(llvm::LLVMIntPredicate::NE, originalHeapAddress, llvm::getNullValue(ptrType));
-    ctx.insertCondJump(hasStorage, thenBlock, exitBlock);
-    ctx.switchToBlock(thenBlock);
-    const llvm::Value newHeapAddress = emitHeapAlloc(ctx, ctx.unit.module.getTypeSizeInBits(pointeeType) / 8ul);
-    storeValue(builder, newHeapAddress, dstAddress);
-    emitShallowCopy(ctx, originalHeapAddress, pointeeType, newHeapAddress);
-    ctx.insertJump(exitBlock);
-    ctx.switchToBlock(exitBlock);
+    storeValue(builder, originalHeapAddress, dstAddress);
+    storeValue(builder, llvm::getNullValue(ptrType), srcAddress);
 }

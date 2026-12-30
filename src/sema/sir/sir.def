@@ -345,9 +345,7 @@ node DEFAULT_VALUE_INIT stmt
   child value?: EXPR
   field fieldIndex: unsigned int
 
-# The copy or move of a heap pointer field: a move stores the pointer and nils the source, a copy allocates the memory of the pointee, if the source is no nil,
-# and copies it shallowly
+# The move of a heap pointer field in an implicit move constructor: it stores the pointer and nils the source
 node HEAP_TRANSFER stmt
   child dst: EXPR
   child src: EXPR
-  field move: bool

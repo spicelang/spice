@@ -48,19 +48,6 @@ import "@/syntax/ast/ast-node";
 // - A field of a heap type that is no pointer asserts. It is skipped here.
 
 /**
- * A struct that waits for the decisions about the structs of its fields
- */
-type PendingDecision struct {
-    StructInstanceId instance
-    bool withMoveCtor
-}
-
-p PendingDecision.ctor(StructInstanceId instance, bool withMoveCtor) {
-    this.instance = instance;
-    this.withMoveCtor = withMoveCtor;
-}
-
-/**
  * The decisions about the implicit members, and the queue of the structs that wait. It lives as long as the compilation does, because the queue spans the modules.
  * It must not be moved after it is built
  */
@@ -68,7 +55,7 @@ public type DefaultMembers struct : IManifestationHooks {
     SemaContext* sema
     MemberQueries queries
     ModelEnv env
-    Vector<PendingDecision> pending
+    Vector<StructInstanceId> pending
     Interner* interner
     IDiagnosticSink* sink // Receives the errors of the callees that the decisions make. nil: the lookups only scan, no callee instance is made
     Vector<FileId> files // By the index of the module: the file that the errors of the decisions about its structs belong to
@@ -133,7 +120,7 @@ public p DefaultMembers.sweepModule(ModuleId module) {
         }
         // The preset and then its manifestations. One that is made while the sweep runs is decided when it is made, without a move constructor
         for unsigned long position = 0ul; position < this.sema.instances.getInstanceCount(decl); position++ {
-            this.decideOrQueue(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, position)), true);
+            this.decideOrQueue(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, position)));
         }
     }
 }
@@ -158,7 +145,7 @@ public p DefaultMembers.afterStructManifested(StructInstanceId instance) {
     const StructInstanceId preset = Id<StructInstance>(this.sema.instances.getInstanceIndex(made.decl, 0ul));
     this.sema.analysis.structState(instance).inheritsPresetMembers = !made.isPreset && this.sema.analysis.getStructState(preset).implicitDefaultMembersDecided;
     if this.isSwept(this.sema.decls.get(this.sema.instances.structs.get(instance).decl).module) {
-        this.decideOrQueue(instance, false);
+        this.decideOrQueue(instance);
     }
 }
 
@@ -166,24 +153,22 @@ public p DefaultMembers.afterStructManifested(StructInstanceId instance) {
  * Decide the implicit members of a struct, or queue it until the structs of its fields are decided. A struct is decided once
  *
  * @param instance The struct
- * @param withMoveCtor Whether the struct may get a move constructor
  */
-public p DefaultMembers.decideOrQueue(StructInstanceId instance, bool withMoveCtor) {
+public p DefaultMembers.decideOrQueue(StructInstanceId instance) {
     if this.sema.analysis.getStructState(instance).implicitDefaultMembersDecided {
         return;
     }
     Vector<StructInstanceId> visited;
     if !this.isFullyManifested(instance, visited) {
         for unsigned long i = 0ul; i < this.pending.getSize(); i++ {
-            if this.pending.get(i).instance == instance {
-                this.pending[i].withMoveCtor = this.pending.get(i).withMoveCtor || withMoveCtor;
+            if this.pending.get(i) == instance {
                 return;
             }
         }
-        this.pending.pushBack(PendingDecision(instance, withMoveCtor));
+        this.pending.pushBack(instance);
         return;
     }
-    this.decide(instance, withMoveCtor);
+    this.decide(instance);
     this.drain();
 }
 
@@ -223,22 +208,22 @@ p DefaultMembers.drain() {
     bool progressed = true;
     while progressed {
         progressed = false;
-        const Vector<PendingDecision> snapshot = this.pending;
+        const Vector<StructInstanceId> snapshot = this.pending;
         for unsigned long i = 0ul; i < snapshot.getSize(); i++ {
-            const PendingDecision entry = snapshot.get(i);
-            if this.sema.analysis.getStructState(entry.instance).implicitDefaultMembersDecided {
+            const StructInstanceId waiting = snapshot.get(i);
+            if this.sema.analysis.getStructState(waiting).implicitDefaultMembersDecided {
                 continue;
             }
             Vector<StructInstanceId> visited;
-            if !this.isFullyManifested(entry.instance, visited) {
+            if !this.isFullyManifested(waiting, visited) {
                 continue;
             }
-            this.decide(entry.instance, entry.withMoveCtor);
+            this.decide(waiting);
             progressed = true;
         }
-        Vector<PendingDecision> remaining;
+        Vector<StructInstanceId> remaining;
         for unsigned long i = 0ul; i < this.pending.getSize(); i++ {
-            if !this.sema.analysis.getStructState(this.pending.get(i).instance).implicitDefaultMembersDecided {
+            if !this.sema.analysis.getStructState(this.pending.get(i)).implicitDefaultMembersDecided {
                 remaining.pushBack(this.pending.get(i));
             }
         }
@@ -249,13 +234,11 @@ p DefaultMembers.drain() {
 /**
  * Decide the members of a struct whose field structs are decided, in the order: constructor, copy constructor, move constructor, destructor
  */
-public p DefaultMembers.decide(StructInstanceId instance, bool withMoveCtor) {
+public p DefaultMembers.decide(StructInstanceId instance) {
     this.sema.analysis.structState(instance).implicitDefaultMembersDecided = true;
     this.decideCtor(instance);
     this.decideCopyCtor(instance);
-    if withMoveCtor {
-        this.decideMoveCtor(instance);
-    }
+    this.decideMoveCtor(instance);
     this.decideDtor(instance);
     this.inheritDefaultMethods(instance);
 }
@@ -384,21 +367,23 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
 }
 
 /**
- * The copy constructor. A struct gets one if a field needs a copy constructor or is a heap pointer, or the struct has a vtable, and it has none
+ * The copy constructor. A struct gets one if a field needs a copy constructor or the struct has a vtable, and it has none. A struct with a field that cannot be
+ * copied, e.g. an owning heap pointer, gets none: a copy of it is an error (`StructAssign.ensureCopyable`)
  */
 p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
     const StructInstance structInstance = this.sema.instances.structs.get(instance); // A copy: the lookups of the fields grow the tables
     if this.queries.hasCtor(structInstance, CtorQuery::COPY) {
         return;
     }
+    // The compiler does not know how to copy a struct with an owning heap pointer or a field with a manual lifetime: that is the job of a copy constructor of the
+    // source. It comes before the inherited one, because a field of the manifestation may not be copyable while the one of the preset is
+    NonCopyableField nonCopyable;
+    if findNonCopyableField(this.queries, this.getThisType(instance), nonCopyable) {
+        return;
+    }
     if this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
         this.sema.analysis.structState(instance).inheritedCopyCtor = true;
         this.addCopyCtor(instance);
-        return;
-    }
-    // A struct with a field of a manual lifetime has no implicit copy constructor: the field has no copy semantics that the compiler knows. Copying the struct is
-    // the job of a copy constructor of the source
-    if this.queries.hasManualField(structInstance) {
         return;
     }
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
@@ -416,9 +401,6 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
                 }
             }
             copyCtorRequired = copyCtorRequired || fieldRequiresCopyCtor;
-        }
-        if fieldType.quals.isHeap() && isPtr(this.sema.types, fieldType) {
-            copyCtorRequired = true;
         }
     }
     if !copyCtorRequired && !this.queries.emitsVTable(structInstance) {
@@ -463,7 +445,7 @@ f<bool> DefaultMembers.hasInheritedMember(StructInstanceId instance, Symbol name
  * its source. A vtable alone is no reason
  */
 p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
-    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    const StructInstance structInstance = this.sema.instances.structs.get(instance); // A copy: the lookups of the fields grow the tables
     // A preset of a generic struct is no complete type
     if structInstance.isPreset && !this.sema.decls.getStruct(structInstance.decl).templateParams.isEmpty() {
         return;
@@ -481,6 +463,11 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
         const QualType fieldType = fieldTypes.get(i);
         StructInstanceId fieldStruct;
         if this.getFieldStruct(instance, fieldType, fieldStruct) {
+            // A field that can neither be moved nor copied (a manual lifetime inside of it) leaves the move to a constructor of the source, too
+            NonCopyableField nonMovable;
+            if findNonMovableField(this.queries, fieldType, nonMovable) {
+                return;
+            }
             moveCtorRequired = moveCtorRequired || this.queries.hasCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
         }
         if fieldType.quals.isHeap() && isPtr(this.sema.types, fieldType) {
@@ -491,6 +478,16 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
         return;
     }
     DerivationError error;
+    // The constructor moves or copies the fields with their constructors, which are made as instances by the lookup
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType fieldType = fieldTypes.get(i);
+        StructInstanceId fieldStruct;
+        if this.getFieldStruct(instance, fieldType, fieldStruct) && !hasAnyGenericParts(this.sema.types, fieldType) {
+            Vector<RequestedArg> args;
+            args.pushBack(RequestedArg(toRef(this.sema.types, toNonConst(fieldType), true, error), true));
+            this.lookupInField(instance, fieldStruct, this.queries.ctorName, fieldType, args);
+        }
+    }
     Vector<QualType> params;
     params.pushBack(toRef(this.sema.types, toNonConst(this.getThisType(instance)), true, error));
     this.addImplicitMember(instance, this.queries.ctorName, params);

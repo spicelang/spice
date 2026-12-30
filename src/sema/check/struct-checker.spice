@@ -210,13 +210,13 @@ public f<bool> StructChecker.checkCopyPreambles(NodeId def, DeclId decl) {
 
 // The check of one struct instance: the decision, if it is still open, and the preambles of its implicit members
 p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
-    // A struct that is still undecided is decided now, without a move constructor, before its members are checked
+    // A struct that is still undecided is decided now, before its members are checked
     if !this.sema.analysis.getStructState(id).implicitDefaultMembersDecided {
         DefaultMembers members;
         members.init(this.sema, this.interner);
         members.setSink(this.sink);
         members.setModuleFile(this.module, this.file);
-        members.decideOrQueue(id, false);
+        members.decideOrQueue(id);
     }
     // The struct has to implement the methods of its interfaces. The check reports at the struct definition
     if !this.sema.analysis.getStructState(id).interfacesChecked {

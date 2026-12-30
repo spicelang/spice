@@ -12,7 +12,7 @@ source_filename = "source.spice"
 @printf.str.1 = private unnamed_addr constant [36 x i8] c"Offsets: a=%d, b=%d, h=%d, size=%d\0A\00", align 4
 @printf.str.2 = private unnamed_addr constant [28 x i8] c"Actual offsets: a=%d, b=%d\0A\00", align 4
 @printf.str.3 = private unnamed_addr constant [23 x i8] c"VTable ptr intact: %d\0A\00", align 4
-@printf.str.4 = private unnamed_addr constant [28 x i8] c"Copy VTable ptr intact: %d\0A\00", align 4
+@printf.str.4 = private unnamed_addr constant [29 x i8] c"Moved VTable ptr intact: %d\0A\00", align 4
 @printf.str.5 = private unnamed_addr constant [40 x i8] c"Outer offsets: a=%d, c=%d, member.a=%d\0A\00", align 4
 @printf.str.6 = private unnamed_addr constant [25 x i8] c"Outer: a=%d, b=%d, c=%d\0A\00", align 4
 @printf.str.7 = private unnamed_addr constant [34 x i8] c"Outer VTable ptrs intact: %d, %d\0A\00", align 4
@@ -35,41 +35,6 @@ define void @_ZN5Inner4ctorEv(ptr noundef nonnull align 8 dereferenceable(32) %0
 }
 
 ; Function Attrs: mustprogress noinline nounwind optnone uwtable
-define void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %0, ptr %1) #0 {
-  %this = alloca ptr, align 8
-  store ptr %0, ptr %this, align 8
-  %3 = load ptr, ptr %this, align 8
-  %4 = load ptr, ptr %1, align 8
-  store ptr %4, ptr %3, align 8
-  %5 = getelementptr inbounds nuw %struct.Inner, ptr %1, i32 0, i32 1
-  %6 = getelementptr inbounds nuw %struct.Inner, ptr %3, i32 0, i32 1
-  call void @llvm.memcpy.p0.p0.i64(ptr %6, ptr %5, i64 4, i1 false)
-  %7 = getelementptr inbounds nuw %struct.Inner, ptr %1, i32 0, i32 2
-  %8 = getelementptr inbounds nuw %struct.Inner, ptr %3, i32 0, i32 2
-  call void @llvm.memcpy.p0.p0.i64(ptr %8, ptr %7, i64 8, i1 false)
-  %9 = getelementptr inbounds nuw %struct.Inner, ptr %1, i32 0, i32 3
-  %10 = getelementptr inbounds nuw %struct.Inner, ptr %3, i32 0, i32 3
-  %11 = load ptr, ptr %9, align 8
-  store ptr null, ptr %10, align 8
-  %12 = icmp ne ptr %11, null
-  br i1 %12, label %nullptrcheck.then, label %nullptrcheck.exit
-
-nullptrcheck.then:                                ; preds = %2
-  %13 = call ptr @_Z12sAllocUnsafem(i64 4)
-  store ptr %13, ptr %10, align 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %13, ptr %11, i64 4, i1 false)
-  br label %nullptrcheck.exit
-
-nullptrcheck.exit:                                ; preds = %nullptrcheck.then, %2
-  ret void
-}
-
-; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #1
-
-declare ptr @_Z12sAllocUnsafem(i64)
-
-; Function Attrs: mustprogress noinline nounwind optnone uwtable
 define void @_ZN5Inner4ctorEO5Inner(ptr noundef nonnull align 8 dereferenceable(32) %0, ptr %1) #0 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -89,6 +54,9 @@ define void @_ZN5Inner4ctorEO5Inner(ptr noundef nonnull align 8 dereferenceable(
   store ptr null, ptr %9, align 8
   ret void
 }
+
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #1
 
 ; Function Attrs: mustprogress noinline nounwind optnone uwtable
 define void @_ZN5Inner4dtorEv(ptr noundef nonnull align 8 dereferenceable(32) %0) #0 {
@@ -161,7 +129,7 @@ define internal noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull
 define dso_local noundef i32 @main() #4 {
   %inner = alloca %struct.Inner, align 8
   %base = alloca i64, align 8
-  %copy = alloca %struct.Inner, align 8
+  %moved = alloca %struct.Inner, align 8
   %outer = alloca %struct.Outer, align 8
   %constLiteral = alloca %struct.Inner, align 8
   %ten = alloca i32, align 4
@@ -187,11 +155,11 @@ define dso_local noundef i32 @main() #4 {
   %11 = zext i1 %10 to i32
   %12 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %11)
   call void @_ZN5Inner5printEv(ptr noundef nonnull align 8 dereferenceable(32) %inner)
-  call void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %copy, ptr %inner)
-  %13 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %copy)
+  call void @_ZN5Inner4ctorEO5Inner(ptr noundef nonnull align 8 dereferenceable(32) %moved, ptr %inner)
+  %13 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %moved)
   %14 = zext i1 %13 to i32
   %15 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %14)
-  call void @_ZN5Inner5printEv(ptr noundef nonnull align 8 dereferenceable(32) %copy)
+  call void @_ZN5Inner5printEv(ptr noundef nonnull align 8 dereferenceable(32) %moved)
   call void @_ZN5Outer4ctorEv(ptr noundef nonnull align 8 dereferenceable(72) %outer)
   %a.addr3 = getelementptr inbounds %struct.Outer, ptr %outer, i64 0, i32 0, i32 1
   store i32 4, ptr %a.addr3, align 4
@@ -244,7 +212,7 @@ define dso_local noundef i32 @main() #4 {
   call void @_ZN5Inner4dtorEv(ptr noundef nonnull align 8 dereferenceable(32) %literal)
   call void @_ZN5Inner4dtorEv(ptr noundef nonnull align 8 dereferenceable(32) %constLiteral)
   call void @_ZN5Outer4dtorEv(ptr noundef nonnull align 8 dereferenceable(72) %outer)
-  call void @_ZN5Inner4dtorEv(ptr noundef nonnull align 8 dereferenceable(32) %copy)
+  call void @_ZN5Inner4dtorEv(ptr noundef nonnull align 8 dereferenceable(32) %moved)
   call void @_ZN5Inner4dtorEv(ptr noundef nonnull align 8 dereferenceable(32) %inner)
   ret i32 0
 }

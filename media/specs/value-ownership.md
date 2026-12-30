@@ -139,9 +139,9 @@ A struct cannot be copied, if it declares no copy constructor and
 - it holds an owning `heap` pointer, directly or through a field, or
 - a field needs a copy constructor, but has none that can be called.
 
-Today the implicit copy constructor handles a `heap` field by allocating the size of one pointee and copying its bytes.
-That is wrong for a buffer, which has more than one element, and for a pointee that needs its own copy constructor. It is
-no longer generated for these structs. `heap-specifier.md` already states that the copy constructor is mandatory for a
+The implicit copy constructor used to handle a `heap` field by allocating the size of one pointee and copying its bytes.
+That was wrong for a buffer, which has more than one element, and for a pointee that needs its own copy constructor. It
+is no longer generated for these structs. `heap-specifier.md` already states that the copy constructor is mandatory for a
 struct with a `heap` field.
 
 The error is reported where a copy is needed, not at the declaration of the struct: a struct that is only constructed,
@@ -213,6 +213,13 @@ an initializer before. An iterator that is not made by the loop belongs to someb
 it. A ternary is a reference only if both sides refer to a place. Next to a temporary, it is a value, also for a struct
 that needs no destructor. The action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor
 is copied bit by bit.
+
+Phase 4 is done: a copy of a struct that cannot be copied is the error `COPY_CTOR_REQUIRED`, also for a struct with a
+field of a manual lifetime. A move of a struct is an error, too, if a field can neither be moved nor copied. The
+explicit copies `T(value)` and `__new<T>(value)` report that the value does not bind to the move constructor. The
+assignment of a subscript item in an `unsafe` block stays a bit copy. Every instantiation of a generic struct gets an
+implicit move constructor now: one that was made late had none, and its moves fell back to the implicit copy
+constructor.
 
 The pointee of a `heap T*` is a `T` without the `heap` qualifier, which belongs to the pointer. So `*ptr` is copied like any
 other place, and the pointer still owns its pointee.

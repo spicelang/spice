@@ -4,6 +4,7 @@
 import "std/data/vector";
 
 // Own imports
+import "@/base/interner";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
@@ -12,14 +13,35 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
+/**
+ * Why a field prevents the copy of its struct
+ */
+public type NonCopyableReason enum {
+    OWNS_MEMORY, // An owning heap pointer
+    MANUAL_LIFETIME, // The compiler does not know whether the field holds a value
+    FIELD_NOT_COPYABLE // The struct of the field cannot be copied itself
+}
+
+/**
+ * The field that prevents the copy of a struct
+ */
+public type NonCopyableField struct {
+    public Symbol name
+    public NonCopyableReason reason
+}
+
 // The triviality of a type: whether it needs a call to construct, copy or destruct it. The answers depend on the methods that a struct has, the
 // implicit ones included, so they are only final for a struct once the decisions about its implicit members are taken. They are not cached.
 //
 // A struct that holds itself behind an array of pointers (`Node*[2]`) would run in circles. A struct that is on the way already adds nothing here: its
 // answer is the one of the first visit.
 
+// The type of the elements of an array. An array of pointers does not own what they point to, so the pointers stay
 f<QualType> getTrivialityElement(const MemberQueries& queries, const QualType& qualType) {
-    return getBase(*queries.store, qualType);
+    result = qualType;
+    while isArray(*queries.store, result) {
+        result = getContained(*queries.store, result);
+    }
 }
 
 // Whether the struct is on the way already. Otherwise it is added to the way
@@ -81,6 +103,11 @@ public f<bool> isTriviallyConstructible(MemberQueries& queries, const QualType& 
     return isTriviallyConstructibleOn(queries, qualType, visiting);
 }
 
+// Whether a field of the type owns the memory that it points to
+f<bool> isOwningPointer(MemberQueries& queries, const QualType& fieldType) {
+    return fieldType.quals.isHeap() && isPtr(*queries.store, fieldType);
+}
+
 f<bool> isTriviallyCopyableOn(MemberQueries& queries, const QualType& qualType, Vector<TypeId>& visiting) {
     if isArray(*queries.store, qualType) {
         return isTriviallyCopyableOn(queries, getTrivialityElement(queries, qualType), visiting);
@@ -97,7 +124,8 @@ f<bool> isTriviallyCopyableOn(MemberQueries& queries, const QualType& qualType, 
         return false;
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        if !isTriviallyCopyableOn(queries, instance.fieldTypes.get(i), visiting) {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        if isOwningPointer(queries, fieldType) || !isTriviallyCopyableOn(queries, fieldType, visiting) {
             return false;
         }
     }
@@ -107,11 +135,60 @@ f<bool> isTriviallyCopyableOn(MemberQueries& queries, const QualType& qualType, 
 /**
  * @param qualType A type
  * @return Whether a value of the type can be copied bit by bit: a struct needs a copy constructor, or a field that needs one. A reference, a pointer and a heap
- *         pointer are trivially copyable, the struct that holds a heap pointer is not, because it gets an implicit copy constructor
+ *         pointer are trivially copyable, the struct that holds a heap pointer is not, because it owns the memory behind it
  */
 public f<bool> isTriviallyCopyable(MemberQueries& queries, const QualType& qualType) {
     Vector<TypeId> visiting;
     return isTriviallyCopyableOn(queries, qualType, visiting);
+}
+
+f<bool> findNonCopyableFieldOn(MemberQueries& queries, const QualType& qualType, bool isMove, Vector<TypeId>& visiting, NonCopyableField& out) {
+    StructInstanceId id;
+    if !is(*queries.store, qualType, TypeKind::STRUCT) || isOnTheWay(visiting, qualType.id) || !queries.findStructOfType(qualType, id) {
+        return false;
+    }
+    const StructInstance& instance = queries.instances.structs.get(id);
+    if queries.hasCtor(instance, CtorQuery::COPY) || (isMove && queries.hasCtor(instance, CtorQuery::MOVE)) {
+        return false;
+    }
+    const Vector<FieldDecl>& fields = queries.decls.getStruct(instance.decl).fields;
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize() && i < fields.getSize(); i++ {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        const bool isOwning = !isMove && isOwningPointer(queries, fieldType);
+        const bool isManual = fields.get(i).isManual;
+        NonCopyableField nested;
+        if isOwning || isManual || findNonCopyableFieldOn(queries, getTrivialityElement(queries, fieldType), isMove, visiting, nested) {
+            out.name = fields.get(i).name;
+            out.reason = isOwning ? NonCopyableReason::OWNS_MEMORY : (isManual ? NonCopyableReason::MANUAL_LIFETIME : NonCopyableReason::FIELD_NOT_COPYABLE);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * A struct without a copy constructor cannot be copied if it owns memory, has a field with a manual lifetime or a field that cannot be copied itself. A bit copy
+ * of it would give the same value two owners
+ *
+ * @param qualType A type
+ * @param out Receives the first field that prevents the copy
+ * @return Whether the type is a struct that cannot be copied
+ */
+public f<bool> findNonCopyableField(MemberQueries& queries, const QualType& qualType, NonCopyableField& out) {
+    Vector<TypeId> visiting;
+    return findNonCopyableFieldOn(queries, qualType, false, visiting, out);
+}
+
+/**
+ * The same for a move, which takes an owning heap pointer over
+ *
+ * @param qualType A type
+ * @param out Receives the first field that prevents the move
+ * @return Whether the type is a struct that can neither be moved nor copied
+ */
+public f<bool> findNonMovableField(MemberQueries& queries, const QualType& qualType, NonCopyableField& out) {
+    Vector<TypeId> visiting;
+    return findNonCopyableFieldOn(queries, qualType, true, visiting, out);
 }
 
 /**

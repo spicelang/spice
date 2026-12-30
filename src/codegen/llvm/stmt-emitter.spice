@@ -354,14 +354,13 @@ p StmtEmitter.emitVtableStore(SirId id) {
 }
 
 /**
- * The heap field of a copy or move constructor: the storage is copied into new memory, or taken over from the original
+ * The heap field of a move constructor: the storage is taken over from the original
  */
 p StmtEmitter.emitHeapTransferStmt(SirId id) {
     const HeapTransferNode& node = this.fnCtx.body.store.getHeapTransfer(id);
-    const QualType dstType = this.exprs.getType(node.dst);
     const llvm::Value srcAddress = this.exprs.resolveAddress(node.src);
     const llvm::Value dstAddress = this.exprs.resolveAddress(node.dst);
-    emitHeapTransfer(*this.fnCtx, srcAddress, dstAddress, this.fnCtx.unit.types.lower(this.fnCtx.store.get(dstType.id).inner), node.move);
+    emitHeapTransfer(*this.fnCtx, srcAddress, dstAddress);
 }
 
 /**

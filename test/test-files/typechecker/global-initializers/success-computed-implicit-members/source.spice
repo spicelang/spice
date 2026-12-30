@@ -26,6 +26,11 @@ p Inner.ctor() {
     this.count++;
 }
 
+// The compiler does not know how to copy the memory, so the struct needs a copy constructor
+p Inner.ctor(const Inner<T>& other) {
+    this.count = other.count;
+}
+
 type Outer<T> struct {
     Inner<T> inner
 }

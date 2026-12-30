@@ -154,21 +154,20 @@ f<bool> testReleaseBuildStoresOnlyDefaultValues() {
     return true;
 }
 
-// The copy constructor copies a struct field with its copy constructor, a heap pointer by its own node and the rest bit by bit
+// The copy constructor copies a struct field with its copy constructor and the rest bit by bit
 #[test]
 f<bool> testCopyCtorTransfersTheMembersInOrder() {
+    const string source = "type Inner struct {\n    int a\n}\n\np Inner.ctor() {}\n\np Inner.ctor(const Inner& o) {}\n\ntype Outer struct {\n    Inner in\n    int x = 5\n    double d\n}\n\n";
     BuiltinRunOptions options;
-    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
+    BuiltinRun run = BuiltinRun((String(source) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
     lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
     assert run.isClean();
     const SirBody* body = findImplicitBody(run, MemberKind::COPY_CTOR);
     assert body != nil<const SirBody*>;
     const Vector<SirKind> kinds = statementKinds(*body);
-    assert kinds.getSize() == 4ul;
-    assert kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::HEAP_TRANSFER && kinds.get(2ul) == SirKind::ASSIGN && kinds.get(3ul) == SirKind::ASSIGN;
+    assert kinds.getSize() == 3ul && kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::ASSIGN && kinds.get(2ul) == SirKind::ASSIGN;
     const BlockNode& root = body.store.getBlock(body.root);
-    assert !body.store.getHeapTransfer(body.store.getChild(root.statements, 1u)).move;
-    assert body.store.getAssign(body.store.getExprStmt(body.store.getChild(root.statements, 2u)).expr).kind == AssignKind::MEMCPY;
+    assert body.store.getAssign(body.store.getExprStmt(body.store.getChild(root.statements, 1u)).expr).kind == AssignKind::MEMCPY;
     return true;
 }
 
@@ -176,14 +175,12 @@ f<bool> testCopyCtorTransfersTheMembersInOrder() {
 #[test]
 f<bool> testMoveCtorMovesTheHeapPointer() {
     BuiltinRunOptions options;
-    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = move(o);\n}\n").getRaw(), options);
     lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
     const SirBody* body = findImplicitBody(run, MemberKind::MOVE_CTOR);
     assert body != nil<const SirBody*>;
     const Vector<SirKind> kinds = statementKinds(*body);
     assert kinds.getSize() == 4ul && kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::HEAP_TRANSFER;
-    const BlockNode& root = body.store.getBlock(body.root);
-    assert body.store.getHeapTransfer(body.store.getChild(root.statements, 1u)).move;
     return true;
 }
 

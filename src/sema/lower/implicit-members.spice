@@ -318,11 +318,11 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
             return;
         }
     }
-    if memberType.quals.isHeap() {
+    // Only a move constructor has heap pointers to transfer: a struct with one has no implicit copy constructor
+    if isMove && memberType.quals.isHeap() {
         HeapTransferNode node;
         node.dst = this.memberPlace(this.thisLocal, member);
         node.src = this.memberPlace(this.otherLocal, member);
-        node.move = isMove;
         out.pushBack(this.body.store.addHeapTransfer(node, QualType(), Span()));
         return;
     }

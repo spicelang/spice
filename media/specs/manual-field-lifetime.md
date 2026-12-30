@@ -86,8 +86,8 @@ least one state of the struct. A declared copy constructor is the fallback of a 
 constructor (TC:7515), and `COPY_CTOR_REQUIRED` is only raised where a struct that is not trivially copyable is copied
 and has none (legacy `ir-generator.spice:1124`, not ported to the new compiler yet). So no new check is needed: a struct with a manual
 field has no implicit copy constructor and is not trivially copyable. Legacy then raises `COPY_CTOR_REQUIRED` at a copy of it
-without a declared copy constructor. The compiler accepts such a copy until that check is ported (for all structs, with the IR
-generation work packages). Likewise the implicit move constructor is not generated
+without a declared copy constructor. The compiler does so, too, since phase 4 of
+[value-ownership.md](value-ownership.md). Likewise the implicit move constructor is not generated
 (`decideMoveCtor` already returns if a copy constructor is declared, and does so for a manual field now), so a move falls
 back to the declared copy constructor.
 

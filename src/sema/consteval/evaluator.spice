@@ -2345,8 +2345,7 @@ f<bool> Evaluator.dropPlace(Frame& frame, const DropNode& node, const Span& span
 }
 
 /**
- * The copy or move of a heap pointer field, in the implicit copy and move constructors: a move stores the pointer and nils the source, a copy allocates memory
- * for the pointee, if the source is no nil, and copies it shallowly
+ * The move of a heap pointer field, in the implicit move constructor: it stores the pointer and nils the source
  */
 f<bool> Evaluator.execHeapTransfer(Frame& frame, SirId id) {
     const HeapTransferNode& node = frame.body.store.getHeapTransfer(id);
@@ -2357,27 +2356,7 @@ f<bool> Evaluator.execHeapTransfer(Frame& frame, SirId id) {
     if !this.evalPlace(frame, node.src, srcSlot) || !this.evalPlace(frame, node.dst, dstSlot) || !this.loadPointer(srcSlot, span, original) {
         return false;
     }
-    if node.move {
-        return this.storePointer(dstSlot, original, span) && this.storePointer(srcSlot, ConstPointer(), span);
-    }
-    // The new pointer stays nil if the original one is
-    if !this.storePointer(dstSlot, ConstPointer(), span) {
-        return false;
-    }
-    if original.isNull() {
-        return true;
-    }
-    unsigned long size = 0ul;
-    ConstPointer copy;
-    if !this.getPointeeSize(this.typeOf(frame, node.dst), span, size) {
-        return false;
-    }
-    const MemResult allocated = this.memory.allocate(AllocKind::HEAP, size, copy);
-    if allocated != MemResult::OK {
-        return this.failMemory(allocated, span);
-    }
-    const MemResult copied = this.memory.transfer(copy, original, size);
-    return (copied == MemResult::OK || this.failMemory(copied, span)) && this.storePointer(dstSlot, copy, span);
+    return this.storePointer(dstSlot, original, span) && this.storePointer(srcSlot, ConstPointer(), span);
 }
 
 /**

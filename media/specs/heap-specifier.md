@@ -66,5 +66,6 @@ it points to.
 ### Struct implications
 
 When a struct has a field with the `heap` qualifier, the compiler will automatically generate a destructor for the
-struct. The destructor will free the memory allocated for the `heap` field. The compiler will also make the copy
-constructor mandatory for the struct. This is done to prevent double freeing of the memory.
+struct. The destructor will free the memory allocated for the `heap` field. The struct gets no implicit
+copy constructor: copying it without a declared one is an error at the place of the copy. This is done to prevent double
+freeing of the memory. The implicit move constructor takes the memory over.

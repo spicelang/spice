@@ -231,15 +231,15 @@ f<bool> testArrayOfStructsIsNoFieldToConstruct() {
 // ─── the copy constructor ─────────────────────────────────────────────────────
 
 #[test]
-f<bool> testHeapPointerGetsCopyMoveCtorAndDtor() {
+f<bool> testHeapPointerGetsMoveCtorAndDtorButNoCopyCtor() {
     MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\n");
     assert run.ok;
-    assert run.hasImplicit("S", CtorQuery::COPY) && run.hasImplicit("S", CtorQuery::MOVE) && run.hasImplicitDtor("S") && !run.hasImplicitDefaultCtor("S");
-    // The parameter of the copy constructor is `const S&`, the one of the move constructor `S&&`
+    // The compiler does not know how to copy the memory that the pointer owns
+    assert !run.hasImplicit("S", CtorQuery::COPY) && run.hasImplicit("S", CtorQuery::MOVE) && run.hasImplicitDtor("S") && !run.hasImplicitDefaultCtor("S");
+    // The parameter of the move constructor is `S&&`
     const StructInstance& instance = run.structOf("S");
     const MemberQueries& queries = run.members.getQueries();
-    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(0ul))) == CtorKind::COPY;
-    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(1ul))) == CtorKind::MOVE;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(0ul))) == CtorKind::MOVE;
     return true;
 }
 
@@ -255,7 +255,7 @@ f<bool> testUserCopyCtorBlocksTheMoveCtorOnly() {
 f<bool> testUserMoveCtorBlocksTheImplicitOne() {
     MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\np S.ctor(S&& other) {}\n");
     assert run.ok;
-    assert run.hasImplicit("S", CtorQuery::COPY) && !run.hasImplicit("S", CtorQuery::MOVE);
+    assert !run.hasImplicit("S", CtorQuery::COPY) && !run.hasImplicit("S", CtorQuery::MOVE);
     return true;
 }
 
@@ -292,6 +292,24 @@ f<bool> testFieldStructWithDtorGivesTheOuterStructADtor() {
     return true;
 }
 
+#[test]
+f<bool> testNonCopyableFields() {
+    MemberRun run = MemberRun((String("type Owner struct {\n    heap int* data\n}\ntype Pointers struct {\n    Owner* one\n    Owner*[2] more\n}\n") +
+        "type Mixed struct {\n    Owner* pointer\n    Owner value\n}\ntype Elements struct {\n    Owner[2] owners\n}\n" +
+        "type Copyable struct {\n    heap int* data\n}\np Copyable.ctor(const Copyable& other) {}\ntype Holder struct {\n    Copyable value\n}\n").getRaw());
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    NonCopyableField field;
+    assert findNonCopyableField(queries, run.typeOf("Owner"), field) && field.name == run.sym("data") && field.reason == NonCopyableReason::OWNS_MEMORY;
+    // A pointer without the qualifier owns nothing, and it does not hide a value of the same struct
+    assert !findNonCopyableField(queries, run.typeOf("Pointers"), field) && isTriviallyCopyable(queries, run.typeOf("Pointers"));
+    assert findNonCopyableField(queries, run.typeOf("Mixed"), field) && field.name == run.sym("value") && field.reason == NonCopyableReason::FIELD_NOT_COPYABLE;
+    assert findNonCopyableField(queries, run.typeOf("Elements"), field) && field.name == run.sym("owners");
+    assert !findNonCopyableField(queries, run.typeOf("Copyable"), field) && !findNonCopyableField(queries, run.typeOf("Holder"), field);
+    assert run.hasImplicit("Holder", CtorQuery::COPY);
+    return true;
+}
+
 // ─── the order of the decisions ───────────────────────────────────────────────
 
 #[test]
@@ -299,26 +317,14 @@ f<bool> testStructWaitsForTheStructOfItsField() {
     // A circular import leads to a struct that is swept before the struct of its field. Here the decisions are asked for in that order
     MemberRun run = MemberRun("type Inner struct {\n    heap int* data\n}\ntype Outer struct {\n    Inner inner\n}\n", false);
     assert run.ok;
-    run.members.decideOrQueue(run.idOf("Outer"), true);
+    run.members.decideOrQueue(run.idOf("Outer"));
     // `Outer` waits: nothing is decided yet
     assert run.structOf("Outer").methods.isEmpty() && !run.sema.analysis.getStructState(run.idOf("Outer")).implicitDefaultMembersDecided;
-    run.members.decideOrQueue(run.idOf("Inner"), true);
+    run.members.decideOrQueue(run.idOf("Inner"));
     // The decision about `Inner` drains the queue
     assert run.hasImplicitDtor("Inner") && run.hasImplicitDtor("Outer");
-    assert run.hasImplicit("Outer", CtorQuery::COPY) && run.hasImplicit("Outer", CtorQuery::MOVE);
+    assert !run.hasImplicit("Outer", CtorQuery::COPY) && run.hasImplicit("Outer", CtorQuery::MOVE);
     assert run.sema.analysis.getStructState(run.idOf("Outer")).implicitDefaultMembersDecided;
-    return true;
-}
-
-#[test]
-f<bool> testQueueKeepsTheMoveCtorOfAnEarlierRequest() {
-    MemberRun run = MemberRun("type Inner struct {\n    heap int* data\n}\ntype Outer struct {\n    Inner inner\n}\n", false);
-    assert run.ok;
-    // The first request wants a move constructor, the second does not: the entry keeps what either asked for
-    run.members.decideOrQueue(run.idOf("Outer"), true);
-    run.members.decideOrQueue(run.idOf("Outer"), false);
-    run.members.decideOrQueue(run.idOf("Inner"), true);
-    assert run.hasImplicit("Outer", CtorQuery::MOVE);
     return true;
 }
 
@@ -330,7 +336,7 @@ f<bool> testStructWithAFieldStructOfAnUnpreparedModuleWaits() {
     assert run.ok;
     StructInstance& instance = run.structOf("S");
     instance.fieldTypes.pushBack(QualType(run.sema.types.getNominal(TypeKind::STRUCT, run.sym("Later"), 9999ul, Vector<QualType>()), getDefaultQualifiers(TypeKind::STRUCT)));
-    run.members.decideOrQueue(run.idOf("S"), true);
+    run.members.decideOrQueue(run.idOf("S"));
     assert !run.sema.analysis.getStructState(run.idOf("S")).implicitDefaultMembersDecided && run.structOf("S").methods.isEmpty();
     return true;
 }
@@ -366,7 +372,7 @@ f<bool> testTrivialityOfPrimitivesAndStructs() {
     assert isTriviallyConstructible(queries, plain) && isTriviallyCopyable(queries, plain) && isTriviallyDestructible(queries, plain);
     const QualType withCtor = run.typeOf("WithCtor");
     assert !isTriviallyConstructible(queries, withCtor) && isTriviallyCopyable(queries, withCtor) && isTriviallyDestructible(queries, withCtor);
-    // A struct with a heap pointer is only trivially constructible: its implicit copy constructor and destructor are decided
+    // A struct with a heap pointer is only trivially constructible: it owns the memory, so a copy and the destructor are not trivial
     const QualType withHeap = run.typeOf("WithHeap");
     assert isTriviallyConstructible(queries, withHeap) && !isTriviallyCopyable(queries, withHeap) && !isTriviallyDestructible(queries, withHeap);
     return true;
@@ -451,7 +457,7 @@ f<bool> testManualFieldGetsNoImplicitMembers() {
     // Without the attribute, the field struct gives the outer one a default constructor and a destructor
     MemberRun plain = MemberRun((String(inner) + "type Outer struct {\n    Inner inner\n    heap int* data\n}\n").getRaw());
     assert plain.ok;
-    assert plain.hasImplicitDefaultCtor("Outer") && plain.hasImplicit("Outer", CtorQuery::COPY) && plain.hasImplicit("Outer", CtorQuery::MOVE) && plain.hasImplicitDtor("Outer");
+    assert plain.hasImplicitDefaultCtor("Outer") && !plain.hasImplicit("Outer", CtorQuery::COPY) && plain.hasImplicit("Outer", CtorQuery::MOVE) && plain.hasImplicitDtor("Outer");
     // With it, the struct and the heap pointer are the business of the source: no implicit member skips them, none handles them
     MemberRun manual = MemberRun((String(inner) +
         "type Outer struct {\n    #[core.compiler.manualLifetime]\n    Inner inner\n    #[core.compiler.manualLifetime]\n    heap int* data\n}\np Outer.dtor() {}\n").getRaw());

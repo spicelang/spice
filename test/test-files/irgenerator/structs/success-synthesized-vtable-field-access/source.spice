@@ -35,10 +35,10 @@ f<int> main() {
     printf("VTable ptr intact: %d\n", hasVTablePtr(inner));
     inner.print();
 
-    // Default copy ctor
-    Inner copy = inner;
-    printf("Copy VTable ptr intact: %d\n", hasVTablePtr(copy));
-    copy.print();
+    // Default move ctor
+    Inner moved = move(inner);
+    printf("Moved VTable ptr intact: %d\n", hasVTablePtr(moved));
+    moved.print();
 
     // Composed and nested fields
     Outer outer;

@@ -200,19 +200,6 @@ f<bool> testEvaluatorPassesCapturingLambdasDown() {
 }
 
 #[test]
-f<bool> testEvaluatorCopiesHeapFieldsOfImplicitCopyConstructors() {
-    const string source = "type Box struct {\n    heap int* data\n    int tag\n}\n\nf<int> run() {\n    Box original = Box{__new<int>(7), 1};\n    Box copy = original;\n    *original.data = 9;\n    Box empty = Box{nil<heap int*>, 2};\n    Box emptyCopy = empty;\n    const int nothing = emptyCopy.data == nil<heap int*> ? 100 : 0;\n    return *copy.data * 1000 + *original.data * 10 + nothing + copy.tag;\n}\n";
-    ConstValue value;
-    unsigned long liveBytes = 1ul;
-    String detail;
-    assert evaluate(source, "run", Vector<ConstValue>(), value, detail, &liveBytes) == EvalStatus::OK;
-    // The copy keeps the 7, the original has the 9, the copy of the nil pointer is nil, and every allocation is freed by the destructors
-    assert value.asInt() == 7000 + 90 + 100 + 1;
-    assert liveBytes == 0ul;
-    return true;
-}
-
-#[test]
 f<bool> testEvaluatorMovesHeapFieldsOfImplicitMoveConstructors() {
     const string source = "type Box struct {\n    heap int* data\n    int tag\n}\n\nf<int> run() {\n    Box original = Box{__new<int>(7), 3};\n    Box moved = move(original);\n    const int emptied = original.data == nil<heap int*> ? 100 : 0;\n    return *moved.data * 1000 + emptied + moved.tag;\n}\n";
     ConstValue value;
