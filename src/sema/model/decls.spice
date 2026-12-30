@@ -178,7 +178,6 @@ public type UnionDecl struct {
 // An enum item has no declaration of its own: the name registry knows it as `Enum::item` (`DeclKind::ENUM_ITEM`)
 public type EnumItemDecl struct {
     public Symbol name = noSymbol()
-    public NodeId value = noNodeId() // `noNodeId()`: the value follows the previous item
     public unsigned int position = 0u // The index among the item nodes of the enum, which is the index into `EnumItemValues`. A duplicate name has no declaration, so this is not the index into `EnumDecl.items`
 }
 

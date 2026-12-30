@@ -31,7 +31,6 @@ public type FunctionInstanceState struct {
  */
 public type NominalInstanceState struct {
     public bool used = false
-    public bool isNewlyInserted = false
     public bool implicitDefaultMembersDecided = false // The default constructor, copy constructor, move constructor and destructor are decided
     public bool inheritsPresetMembers = false // A manifestation that was made after its preset was decided: it has the implicit members of the preset
     public bool inheritedCopyCtor = false // The implicit copy constructor of the manifestation is the one of its preset, with the struct of the preset as parameter (5d.6b)

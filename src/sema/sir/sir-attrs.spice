@@ -267,7 +267,6 @@ p writeErrPropagateAttrs(StringStream& out, ISirNames* names, const SirStore& st
     if isTypeId(node.resultType.id) && startSirAttr(out, any, skip, "resultType") {
         out << "=" << names.getTypeText(node.resultType);
     }
-    // The position of `traceOrigin` is not part of the text form
     if node.isErrFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "isErrFn") {
         out << "=" << names.getFunctionName(node.isErrFn);
     }
