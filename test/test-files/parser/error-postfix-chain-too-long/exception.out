@@ -1,0 +1,1 @@
+[Error|Parser] ./source.spice:3:514: Nesting is too deep: Expressions, postfix operators, blocks, types and else-if branches can be nested up to 256 levels deep

@@ -16,13 +16,22 @@ import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 
 /**
- * The maximum nesting of expressions, statement blocks, data types and else-if branches. The rules are recursive descent, so the
- * nesting is as deep as the call stack, and the stages after the parser walk the tree recursively as well. A level of nested parentheses costs about 4 KB of stack. The main thread has 8 MB on Linux and macOS, but only
- * 1 MB on Windows by default. On 1 MB, nested parentheses overflow the stack at about 260 levels, brackets at about 250, `sizeof`
- * and struct initializers at about 230. Blocks, types and prefix operators need much less per level. Real code nests far less. For
- * comparison, rustc limits the recursion to 128 levels, clang the nesting of brackets to 256.
+ * The maximum nesting of expressions, statement blocks, data types and else-if branches. A chain of postfix operators nests, too:
+ * `x.a[0]--` is a tree of three levels, although the parser reads it in a loop. The rules are recursive descent, so the nesting is
+ * as deep as the call stack, and the stages after the parser walk the tree recursively as well. A level of nested parentheses
+ * costs about 4 KB of stack. The main thread has 8 MB on Linux and macOS, but only 1 MB on Windows by default. On 1 MB, nested
+ * parentheses overflow the stack at about 260 levels, brackets at about 250, `sizeof` and struct initializers at about 230, chains
+ * of `--` at about 220 and of method calls at about 170. Blocks, types and prefix operators need much less per level. Real code
+ * nests far less. For comparison, rustc limits the recursion to 128 levels, clang the nesting of brackets to 256.
  */
 public const unsigned int MAX_NESTING_DEPTH = 256u;
+
+/**
+ * The maximum length of a chain of binary operators. The parser puts the operands of `a + b + c` into one node, but the stages after
+ * it nest them, one level per operator. On 8 MB, a chain of `String` concatenations overflows the stack at about 3900 operators and
+ * one of numbers at about 5900. The limit is higher than the one for the nesting, as generated code can have long sums.
+ */
+public const unsigned int MAX_BINARY_CHAIN_LENGTH = 2048u;
 
 // After this many errors, the parser gives up, as a file with that many is usually not a source file at all
 public const unsigned int MAX_SYNTAX_ERRORS = 100u;
@@ -33,6 +42,34 @@ public type ItemKind enum {
     STATEMENT,
     SIGNATURE,
     FIELD
+}
+
+/**
+ * The number of operators that are chained in an expression. Every operator wraps the ones before it, so it is also the depth that
+ * they add to the tree.
+ */
+public type ChainDepth struct {
+    unsigned int links = 0u // Operators of the current expression, the ones in its operands included
+}
+
+/**
+ * Begin an expression, whose chain starts at zero
+ *
+ * @return The links of the expression around it, for `leave`
+ */
+public f<unsigned int> ChainDepth.enter() {
+    const unsigned int outerLinks = this.links;
+    this.links = 0u;
+    return outerLinks;
+}
+
+/**
+ * End the expression that the last `enter` began. The expression around it is at least as deep
+ *
+ * @param outerLinks The result of `enter`
+ */
+public p ChainDepth.leave(unsigned int outerLinks) {
+    this.links = this.links > outerLinks ? this.links : outerLinks;
 }
 
 /**
@@ -70,6 +107,8 @@ public type ParserState struct {
     public unsigned int pendingGreaters = 0u // A `>>` was split by consumeGenericClose, the second `>` is still to be consumed
     public bool isParsingFieldType = false // Data types are parsed for a struct or union field
     unsigned int nestingDepth = 0u // Levels of nested expressions, statement blocks and data types that the rules are in
+    public ChainDepth postfixChain
+    public ChainDepth binaryChain
 }
 
 /**
@@ -144,17 +183,22 @@ public p ParserState.expect(TokenType tokenType) {
  * without calling `leaveNesting`. True if the rule may go on
  */
 public f<bool> ParserState.enterNesting() {
-    if this.failed {
-        return false;
-    }
-    if this.nestingDepth >= MAX_NESTING_DEPTH {
-        this.fail(ParserErrorType::NESTING_TOO_DEEP, this.stream.getToken().span,
-            String("Expressions, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + String(" levels deep"));
-        this.unrecoverable = true;
+    if this.failed || !this.checkNesting(this.nestingDepth) {
         return false;
     }
     this.nestingDepth++;
     return true;
+}
+
+// Whether another level fits below the given number of levels. The error is reported otherwise
+f<bool> ParserState.checkNesting(unsigned int depth) {
+    if depth < MAX_NESTING_DEPTH {
+        return true;
+    }
+    this.fail(ParserErrorType::NESTING_TOO_DEEP, this.stream.getToken().span,
+        String("Expressions, postfix operators, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + String(" levels deep"));
+    this.unrecoverable = true;
+    return false;
 }
 
 /**
@@ -162,6 +206,35 @@ public f<bool> ParserState.enterNesting() {
  */
 public p ParserState.leaveNesting() {
     this.nestingDepth--;
+}
+
+/**
+ * Add a postfix operator to the current expression. It shares the limit of the nesting
+ *
+ * @return False if the tree gets too deep. The error is reported then
+ */
+public f<bool> ParserState.addPostfixLink() {
+    if !this.checkNesting(this.nestingDepth + this.postfixChain.links) {
+        return false;
+    }
+    this.postfixChain.links++;
+    return true;
+}
+
+/**
+ * Add a binary operator to the current expression
+ *
+ * @return False if the chain gets too long. The error is reported then
+ */
+public f<bool> ParserState.addBinaryLink() {
+    if this.binaryChain.links >= MAX_BINARY_CHAIN_LENGTH {
+        this.fail(ParserErrorType::NESTING_TOO_DEEP, this.stream.getToken().span,
+            String("An expression can chain up to ") + toString(MAX_BINARY_CHAIN_LENGTH) + String(" binary operators"));
+        this.unrecoverable = true;
+        return false;
+    }
+    this.binaryChain.links++;
+    return true;
 }
 
 /**
