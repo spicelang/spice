@@ -2,12 +2,19 @@ import "std/math/hash";
 import "std/iterator/iterable";
 import "std/iterator/iterator";
 import "std/data/pair";
+import "std/data/vector";
 
 // Smallest slot array the table ever allocates. Always a power of two, like every capacity.
 const unsigned long MIN_CAPACITY = 16l;
 // The table grows once MAX_LOAD_NUMERATOR / MAX_LOAD_DENOMINATOR of its slots are in use
 const unsigned long MAX_LOAD_NUMERATOR = 3l;
 const unsigned long MAX_LOAD_DENOMINATOR = 4l;
+
+// Number of entries of the first entry block of a table. Every further block doubles it, up to the maximum
+const unsigned long MIN_BLOCK_ENTRIES = 4l;
+const unsigned long MAX_BLOCK_ENTRIES = 256l;
+// An entry block starts with a pointer to the previous block. The header is larger than that to keep the entries aligned like malloc does
+const unsigned long BLOCK_HEADER_SIZE = 16l;
 
 // Reserved hash values that mark a slot as free. A key hash is moved out of this range by hashKey(),
 // so the cached hash of a slot doubles as its state and can be read without touching the entry.
@@ -20,7 +27,7 @@ type K dyn;
 type V dyn;
 
 /**
- * A single key-value pair, allocated on its own so that it never moves.
+ * A single key-value pair. It lives in one of the entry blocks of the table and never moves.
  */
 type Entry<K, V> struct {
     K key
@@ -49,16 +56,21 @@ type Slot<K, V> struct {
  * The average case assumes a good hash distribution. In the worst case, all keys probe the same
  * chain of slots, degrading every operation to a linear scan.
  *
- * The entries themselves live in their own allocations and are never relocated, only the slot array
+ * The entries themselves live in blocks, that hold many of them, and are never relocated, only the slot array
  * is rebuilt when the table grows. A reference obtained from get() therefore stays valid until that
  * particular key is removed, the table is cleared or the table is destructed - inserting other keys
- * never invalidates it.
+ * never invalidates it. The memory of a removed entry is reused by a later insertion. It is only freed when
+ * the table is cleared or destructed.
  */
 public type HashTable<K, V> struct : IIterable<Pair<K, V>> {
     Slot<K, V>* slots = nil<Slot<K, V>*> // Slot array; nil while unallocated
     unsigned long capacity = 0l          // Number of slots, always a power of two; 0 while unallocated
     unsigned long size = 0l              // Number of occupied slots
     unsigned long tombstones = 0l        // Number of slots vacated by remove()
+    byte* blocks = nil<byte*>            // Newest entry block, linked to the previous ones; nil while there are no entries
+    Vector<Entry<K, V>*> freeEntries     // Memory of the entries vacated by remove()
+    unsigned long blockCapacity = 0l     // Number of entries, that fit into the newest block
+    unsigned long blockSize = 0l         // Number of entries handed out from the newest block
 }
 
 /**
@@ -92,6 +104,10 @@ public p operator=<K, V>(HashTable<K, V>& this, const HashTable<K, V>& newValue)
     // Self-assignment: leave the table as is, clearing it first would destroy the entries to copy
     if &this == &newValue { return; }
     this.clear();
+    // Allocate the slots up front instead of growing step by step
+    if newValue.size * MAX_LOAD_DENOMINATOR > this.capacity * MAX_LOAD_NUMERATOR {
+        this.rehash(toPowerOfTwo(newValue.size * MAX_LOAD_DENOMINATOR / MAX_LOAD_NUMERATOR));
+    }
     this.copyEntriesFrom(newValue);
 }
 
@@ -117,28 +133,39 @@ public p HashTable.dtor() {
  * @param value The value to insert
  */
 public p HashTable.upsert(const K& key, const V& value) {
-    // Grow up front, so the slot picked below already belongs to the final slot array
-    this.growIfRequired();
+    if this.capacity == 0l { this.rehash(MIN_CAPACITY); }
 
+    // Search for the key and remember the first vacated slot of its probe chain on the way. The load factor keeps at least one
+    // slot of every table empty, so the search always ends
     const Hash keyHash = this.hashKey(key);
-    const unsigned long existingIdx = this.findSlot(key, keyHash);
-    if existingIdx != this.capacity {
-        // The key is already present. Overwriting the value in place keeps the entry where it is,
-        // which is what keeps references handed out for this key valid.
-        unsafe {
-            Entry<K, V>* entry = this.slots[existingIdx].entry;
-            // Assignments in unsafe blocks do not destruct the old value, so destruct it before copying the new one in.
-            // Upserting the stored value itself is a no-op, destructing it first would destroy the value to copy from.
-            if &entry.value != &value {
-                sDestruct(entry.value);
-                entry.value = value;
+    const unsigned long mask = this.capacity - 1l;
+    unsigned long idx = keyHash & mask;
+    unsigned long freeIdx = this.capacity;
+    unsafe {
+        while this.slots[idx].hash != HASH_EMPTY {
+            const Slot<K, V>& candidate = this.slots[idx];
+            if candidate.hash == keyHash && candidate.entry.key == key {
+                // The key is already present. Overwriting the value in place keeps the entry where it is,
+                // which is what keeps references handed out for this key valid.
+                Entry<K, V>* entry = candidate.entry;
+                // Assignments in unsafe blocks do not destruct the old value, so destruct it before copying the new one in.
+                // Upserting the stored value itself is a no-op, destructing it first would destroy the value to copy from.
+                if &entry.value != &value {
+                    sDestruct(entry.value);
+                    entry.value = value;
+                }
+                return;
             }
+            if candidate.hash == HASH_TOMBSTONE && freeIdx == this.capacity { freeIdx = idx; }
+            idx = (idx + 1l) & mask;
         }
-        return;
     }
+    // Without a vacated slot, the new entry goes to the empty slot at the end of the chain
+    if freeIdx == this.capacity { freeIdx = idx; }
 
-    // Otherwise occupy the first free slot on the probe chain
-    const unsigned long freeIdx = this.findFreeSlot(keyHash);
+    // Growing replaces the slot array, so the free slot has to be searched again
+    if this.growIfRequired() { freeIdx = this.findFreeSlot(keyHash); }
+
     unsafe {
         Slot<K, V>& slot = this.slots[freeIdx];
         if slot.hash == HASH_TOMBSTONE { this.tombstones--; }
@@ -189,7 +216,10 @@ public p HashTable.remove(const K& key) {
     if idx == this.capacity { return; }
     unsafe {
         Slot<K, V>& slot = this.slots[idx];
-        this.deleteEntry(slot.entry);
+        destructEntry(slot.entry);
+        // Keep the memory of the entry for a later insertion
+        this.freeEntries.pushBack(slot.entry);
+        slot.entry = nil<Entry<K, V>*>;
         // Leave a tombstone behind. Marking the slot empty would cut every probe chain running
         // through it, hiding keys that were inserted after a collision on this slot.
         slot.hash = HASH_TOMBSTONE;
@@ -227,20 +257,24 @@ public inline const f<bool> HashTable.isEmpty() {
 }
 
 /**
- * Clear the hash table, removing all key-value pairs. The slot array is kept for reuse.
+ * Clear the hash table, removing all key-value pairs. The slot array is kept for reuse, the entry blocks are freed.
  */
 public p HashTable.clear() {
+    // Without a block, there was no insertion since the last clear, so all slots are empty
+    if this.blocks == nil<byte*> { return; }
     for unsigned long i = 0l; i < this.capacity; i++ {
         unsafe {
             Slot<K, V>& slot = this.slots[i];
             if slot.hash >= HASH_FIRST_VALID {
-                this.deleteEntry(slot.entry);
+                destructEntry(slot.entry);
             }
+            slot.entry = nil<Entry<K, V>*>;
             slot.hash = HASH_EMPTY;
         }
     }
     this.size = 0l;
     this.tombstones = 0l;
+    this.freeBlocks();
 }
 
 /**
@@ -307,19 +341,18 @@ f<unsigned long> HashTable.findFreeSlot(Hash keyHash) {
 
 /**
  * Grow the table if inserting one more entry would push it beyond its maximum load factor.
+ *
+ * @return True if the slot array was rebuilt, false otherwise
  */
-p HashTable.growIfRequired() {
-    if this.capacity == 0l {
-        this.rehash(MIN_CAPACITY);
-        return;
-    }
+f<bool> HashTable.growIfRequired() {
     // Tombstones keep occupying their slot for probing purposes, so they count towards the load
     const unsigned long load = this.size + this.tombstones + 1l;
-    if load * MAX_LOAD_DENOMINATOR <= this.capacity * MAX_LOAD_NUMERATOR { return; }
+    if load * MAX_LOAD_DENOMINATOR <= this.capacity * MAX_LOAD_NUMERATOR { return false; }
     // Only double when the live entries justify it. A table that is merely littered with tombstones
     // is rebuilt at the same capacity, which drops them.
     const bool entriesJustifyGrowth = (this.size + 1l) * MAX_LOAD_DENOMINATOR > this.capacity * MAX_LOAD_NUMERATOR;
     this.rehash(entriesJustifyGrowth ? this.capacity * 2l : this.capacity);
+    return true;
 }
 
 /**
@@ -375,18 +408,17 @@ p HashTable.copyEntriesFrom(const HashTable<K, V>& original) {
 }
 
 /**
- * Allocate an entry for the given key-value pair.
+ * Create an entry for the given key-value pair.
  *
  * @param key The key to store
  * @param value The value to store
- * @return Pointer to the newly allocated entry
+ * @return Pointer to the newly created entry
  */
 f<Entry<K, V>*> HashTable.createEntry(const K& key, const V& value) {
     Entry<K, V>* entry;
     unsafe {
-        Result<heap byte*> allocResult = sAlloc(sizeof<Entry<K, V>>());
-        entry = cast<Entry<K, V>*>(allocResult.unwrapAndMove());
-        // Copy-construct into the raw allocation, so non-trivial keys and values get their own owned
+        entry = this.allocEntry();
+        // Copy-construct into the raw memory, so non-trivial keys and values get their own owned
         // resources instead of aliasing the caller's
         __placement_new<K>(&entry.key, key);
         __placement_new<V>(&entry.value, value);
@@ -395,19 +427,56 @@ f<Entry<K, V>*> HashTable.createEntry(const K& key, const V& value) {
 }
 
 /**
- * Destruct the given entry and free its allocation.
+ * Get uninitialized memory for an entry: the one of a removed entry, or else the next one of the newest block.
  *
- * @param entry Entry to delete; set to nil afterwards
+ * @return Pointer to the memory
  */
-p HashTable.deleteEntry(Entry<K, V>*& entry) {
-    if entry == nil<Entry<K, V>*> { return; }
+f<Entry<K, V>*> HashTable.allocEntry() {
+    if !this.freeEntries.isEmpty() { return this.freeEntries.popBack(); }
+    const unsigned long entrySize = sizeof<Entry<K, V>>();
+    unsafe {
+        if this.blockSize == this.blockCapacity {
+            const unsigned long nextCapacity = this.blockCapacity * 2l;
+            this.blockCapacity = nextCapacity == 0l ? MIN_BLOCK_ENTRIES : (nextCapacity > MAX_BLOCK_ENTRIES ? MAX_BLOCK_ENTRIES : nextCapacity);
+            byte* block = cast<byte*>(sAllocUnsafe(BLOCK_HEADER_SIZE + entrySize * this.blockCapacity));
+            byte** link = cast<byte**>(block);
+            *link = this.blocks;
+            this.blocks = block;
+            this.blockSize = 0l;
+        }
+        byte* entry = this.blocks + (BLOCK_HEADER_SIZE + entrySize * this.blockSize);
+        this.blockSize++;
+        return cast<Entry<K, V>*>(entry);
+    }
+}
+
+/**
+ * Free all entry blocks. The entries have to be destructed already.
+ */
+p HashTable.freeBlocks() {
+    unsafe {
+        while this.blocks != nil<byte*> {
+            heap byte* block = cast<heap byte*>(this.blocks);
+            byte** link = cast<byte**>(this.blocks);
+            this.blocks = *link;
+            sDealloc(block);
+        }
+    }
+    this.freeEntries.clear();
+    this.blockCapacity = 0l;
+    this.blockSize = 0l;
+}
+
+/**
+ * Destruct the key and the value of the given entry. Its memory stays allocated.
+ *
+ * @param entry Entry to destruct
+ */
+p destructEntry<K, V>(Entry<K, V>* entry) {
     unsafe {
         sDestruct(entry.key);
         sDestruct(entry.value);
-        heap byte* rawEntry = cast<heap byte*>(entry);
-        sDealloc(rawEntry);
     }
-    entry = nil<Entry<K, V>*>;
 }
 
 /**
@@ -419,9 +488,8 @@ p HashTable.deleteEntry(Entry<K, V>*& entry) {
 f<Slot<K, V>*> allocSlots<K, V>(unsigned long slotCount) {
     Slot<K, V>* slots;
     unsafe {
-        Result<heap byte*> allocResult = sAlloc(sizeof<Slot<K, V>>() * slotCount);
-        slots = cast<Slot<K, V>*>(allocResult.unwrapAndMove());
-        // sAlloc hands out uninitialized memory, so the empty markers have to be written explicitly
+        slots = cast<Slot<K, V>*>(sAllocUnsafe(sizeof<Slot<K, V>>() * slotCount));
+        // sAllocUnsafe hands out uninitialized memory, so the empty markers have to be written explicitly
         for unsigned long i = 0l; i < slotCount; i++ {
             slots[i].entry = nil<Entry<K, V>*>;
             slots[i].hash = HASH_EMPTY;
