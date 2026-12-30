@@ -167,6 +167,35 @@ f<int> main() {
 
 If no copy constructor is defined, Spice generates a default one that copies each field.
 
+### Structs that cannot be copied
+
+A struct that owns memory through a [`heap` pointer](declaration-qualifiers.md#the-heap-qualifier) gets no default copy
+constructor, because the compiler does not know how to copy the memory. The same applies to a struct that contains a
+struct that cannot be copied. Such a struct can still be constructed, moved and destructed, but copying it without a
+user-defined copy constructor is an error:
+
+<!-- doc-test: expect-error cannot be copied -->
+```spice
+import "std/runtime/memory_rt";
+
+type Handle struct {
+    heap int* value
+}
+
+f<int> main() {
+    Handle a = Handle{__new<int>(42)};
+    Handle b = move(a); // Fine: 'b' takes the memory over
+    Handle c = b;       // Error: 'b' and 'c' would both own the memory
+}
+```
+
+A move transfers the memory, but it needs all other fields to be movable or copyable. A struct with a field that has the
+attribute `core.compiler.manualLifetime`, or with an array of structs that cannot be copied, needs a user-defined move
+constructor for `move(value)`.
+
+To make the struct copyable, define a copy constructor that allocates new memory for the copy. Containers like
+`Vector<T>` copy the values that are added to them, so they need a copyable type, too.
+
 ## Move constructors
 
 A *move constructor* takes an [RValue reference](references.md#rvalue-references) `T&&` to an instance of the same type.

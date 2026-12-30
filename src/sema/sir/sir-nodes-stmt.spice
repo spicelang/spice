@@ -342,12 +342,10 @@ public type HeapTransferNode struct {
     public SirHeader header
     public SirId dst // EXPR
     public SirId src // EXPR
-    public bool move
 }
 
 public p HeapTransferNode.ctor() {
     this.header = SirHeader(SirKind::HEAP_TRANSFER);
     this.dst = noSirId();
     this.src = noSirId();
-    this.move = false;
 }

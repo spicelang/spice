@@ -15,34 +15,6 @@ declare noundef ptr @malloc(i64 noundef) #0
 declare void @free(ptr noundef) #0
 
 ; Function Attrs: mustprogress noinline nounwind optnone uwtable
-define void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 8 dereferenceable(16) %0, ptr %1) #1 {
-  %this = alloca ptr, align 8
-  store ptr %0, ptr %this, align 8
-  %3 = load ptr, ptr %this, align 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %3, ptr %1, i64 8, i1 false)
-  %4 = getelementptr inbounds nuw %struct.Inner, ptr %1, i32 0, i32 1
-  %5 = getelementptr inbounds nuw %struct.Inner, ptr %3, i32 0, i32 1
-  %6 = load ptr, ptr %4, align 8
-  store ptr null, ptr %5, align 8
-  %7 = icmp ne ptr %6, null
-  br i1 %7, label %nullptrcheck.then, label %nullptrcheck.exit
-
-nullptrcheck.then:                                ; preds = %2
-  %8 = call ptr @_Z12sAllocUnsafem(i64 1)
-  store ptr %8, ptr %5, align 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %8, ptr %6, i64 1, i1 false)
-  br label %nullptrcheck.exit
-
-nullptrcheck.exit:                                ; preds = %nullptrcheck.then, %2
-  ret void
-}
-
-; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #2
-
-declare ptr @_Z12sAllocUnsafem(i64)
-
-; Function Attrs: mustprogress noinline nounwind optnone uwtable
 define void @_ZN5Inner4ctorEO5Inner(ptr noundef nonnull align 8 dereferenceable(16) %0, ptr %1) #1 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -55,6 +27,9 @@ define void @_ZN5Inner4ctorEO5Inner(ptr noundef nonnull align 8 dereferenceable(
   store ptr null, ptr %4, align 8
   ret void
 }
+
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #2
 
 ; Function Attrs: noinline nounwind optnone uwtable
 define internal void @_ZN5Inner4ctorEv(ptr noundef nonnull align 8 dereferenceable(16) %0) #3 {
@@ -92,15 +67,6 @@ define void @_ZN6Middle4ctorEv(ptr noundef nonnull align 8 dereferenceable(16) %
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
   call void @_ZN5Inner4ctorEv(ptr noundef nonnull align 8 dereferenceable(16) %2)
-  ret void
-}
-
-; Function Attrs: mustprogress noinline nounwind optnone uwtable
-define void @_ZN6Middle4ctorERK6Middle(ptr noundef nonnull align 8 dereferenceable(16) %0, ptr %1) #1 {
-  %this = alloca ptr, align 8
-  store ptr %0, ptr %this, align 8
-  %3 = load ptr, ptr %this, align 8
-  call void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 8 dereferenceable(16) %3, ptr %1)
   ret void
 }
 

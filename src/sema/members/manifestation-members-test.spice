@@ -231,17 +231,16 @@ f<bool> testManifestationAfterTheSweepIsDecidedWhenItIsMade() {
 }
 
 #[test]
-f<bool> testMoveConstructorOnlyForTheManifestationsOfTheSweep() {
-    // A heap pointer needs a move constructor. The manifestation that exists at the sweep gets one, a later one is decided without it: the move falls
-    // back to the copy there
+f<bool> testEveryManifestationGetsAMoveConstructor() {
+    // A heap pointer needs a move constructor and has no implicit copy constructor, whether the manifestation exists at the sweep or is made later
     ManifestRun run = ManifestRun("type T dyn;\ntype Box<T> struct {\n    heap byte* data\n    T value\n}\ntype Holder struct {\n    Box<int> box\n}\n");
     assert run.ok && run.count("Box") == 2ul;
-    assert run.hasImplicit(run.at("Box", 1ul), CtorQuery::MOVE) && run.hasImplicit(run.at("Box", 1ul), CtorQuery::COPY) && run.hasImplicitDtor(run.at("Box", 1ul));
+    assert run.hasImplicit(run.at("Box", 1ul), CtorQuery::MOVE) && !run.hasImplicit(run.at("Box", 1ul), CtorQuery::COPY) && run.hasImplicitDtor(run.at("Box", 1ul));
     // The preset is no complete type and gets none
     assert !run.hasImplicit(run.at("Box", 0ul), CtorQuery::MOVE);
     const StructInstanceId later = run.manifest("Box", TypeKind::DOUBLE);
     const StructInstance& laterInstance = run.sema.instances.structs.get(later);
-    assert !run.hasImplicit(laterInstance, CtorQuery::MOVE) && run.hasImplicit(laterInstance, CtorQuery::COPY) && run.hasImplicitDtor(laterInstance);
+    assert run.hasImplicit(laterInstance, CtorQuery::MOVE) && !run.hasImplicit(laterInstance, CtorQuery::COPY) && run.hasImplicitDtor(laterInstance);
     return true;
 }
 

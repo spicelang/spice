@@ -203,9 +203,6 @@ def known_failures() -> dict[str, str]:
     return {
         # An array literal rejects a value of a reference type next to a value
         **group("rejected", "arrayLiteral", references, everything),
-        # A struct, that cannot be copied, gets a copy of one pointee
-        **{case.name: "accepted" for case in cases if case.kind == "heap" and needs_copy(case)
-           and not (case.destination == "arrayLiteral" and case.source in references.split())},
     }
 
 

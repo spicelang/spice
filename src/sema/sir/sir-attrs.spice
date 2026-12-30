@@ -436,11 +436,6 @@ p writeDefaultValueInitAttrs(StringStream& out, ISirNames* _names, const SirStor
     }
 }
 
-p writeHeapTransferAttrs(StringStream& out, ISirNames* _names, const SirStore& store, SirId id, const String& skip, bool& any) {
-    const HeapTransferNode& node = store.getHeapTransfer(id);
-    if node.move && startSirAttr(out, any, skip, "move") {}
-}
-
 /**
  * Write the attributes of a node for the tree form of the dump: its fields that are no children and differ from their default, as ` @{name, name=value}`. A flag is
  * written by its name, an id into a table of the compilation by its name, a local by its name in the body and a position in the source is left out. Nothing is
@@ -498,7 +493,6 @@ public p printSirAttrsTo(StringStream& out, ISirNames* names, const SirStore& st
         case SirKind::STATIC_ASSERT: { writeStaticAssertAttrs(out, names, store, id, skip, any); }
         case SirKind::VTABLE_STORE: { writeVtableStoreAttrs(out, names, store, id, skip, any); }
         case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInitAttrs(out, names, store, id, skip, any); }
-        case SirKind::HEAP_TRANSFER: { writeHeapTransferAttrs(out, names, store, id, skip, any); }
         default: {}
     }
     if any {

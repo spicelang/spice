@@ -1,0 +1,11 @@
+public type Item struct {
+    public int x
+}
+
+public p Item.ctor(int x) {
+    this.x = x;
+}
+
+p Item.ctor(const Item& other) {
+    this.x = other.x;
+}

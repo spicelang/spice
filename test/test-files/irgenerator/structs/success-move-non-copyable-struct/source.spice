@@ -1,0 +1,82 @@
+// TEST: --sanitizer=address
+
+import "std/data/vector";
+import "std/runtime/memory_rt";
+
+// A struct that owns memory cannot be copied, but it can be constructed, moved, returned, overwritten and destructed
+
+public type Handle struct {
+    public heap int* value
+}
+
+type Holder struct {
+    Handle handle
+    Vector<int> numbers
+}
+
+type T dyn;
+type Box<T> struct {
+    heap int* memory
+    T value
+}
+
+// The struct of the array has neither a move nor a copy constructor
+type Numbers struct {
+    Vector<int>[2] lists
+}
+
+type NumbersHolder struct {
+    Handle handle
+    Numbers numbers
+}
+
+f<Handle> makeHandle(int value) {
+    return Handle{__new<int>(value)};
+}
+
+f<int> take(Handle handle) {
+    return *handle.value;
+}
+
+f<Handle> returnLocal(int value) {
+    Handle handle = makeHandle(value);
+    return handle;
+}
+
+f<Box<T>> makeBox<T>(int number, const T& value) {
+    return Box<T>{__new<int>(number), value};
+}
+
+f<int> main() {
+    Handle handle = makeHandle(1);
+    Handle moved = move(handle);
+    printf("moved: %d, source is nil: %d\n", *moved.value, handle.value == nil<heap int*>);
+    handle = returnLocal(2);
+    printf("arguments: %d %d\n", take(move(handle)), take(makeHandle(3)));
+
+    Holder holder = Holder{move(moved), Vector<int>([4, 5])};
+    Holder movedHolder = move(holder);
+    printf("holder: %d %d\n", *movedHolder.handle.value, movedHolder.numbers.get(1ul));
+
+    // The instantiation of a generic struct has a move constructor, too, which moves its fields
+    Box<String> box = makeBox<String>(6, String("a string, that is long enough for the heap"));
+    Box<String> movedBox = move(box);
+    printf("box: %d %s\n", *movedBox.memory, movedBox.value);
+    Box<Vector<int>> vectorBox = makeBox<Vector<int>>(7, Vector<int>([8, 9]));
+    dyn movedVectorBox = move(vectorBox);
+    printf("vector box: %d %d\n", *movedVectorBox.memory, movedVectorBox.value.get(1ul));
+
+    NumbersHolder numbersHolder = NumbersHolder{makeHandle(11), Numbers{[Vector<int>([12]), Vector<int>([13])]}};
+    NumbersHolder movedNumbers = move(numbersHolder);
+    printf("numbers: %d %d\n", *movedNumbers.handle.value, movedNumbers.numbers.lists[1].get(0ul));
+
+    // Unsafe code manages the lifetimes itself: the assignment of a subscript item stays a bit copy
+    Handle source = makeHandle(10);
+    Handle target = Handle{nil<heap int*>};
+    unsafe {
+        Handle* items = &source;
+        target = items[0];
+        items[0].value = nil<heap int*>;
+    }
+    printf("unsafe: %d\n", *target.value);
+}

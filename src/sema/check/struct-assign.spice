@@ -27,6 +27,7 @@ import "@/sema/overload/overload-types";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
+import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
@@ -110,6 +111,33 @@ public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
 }
 
 /**
+ * A struct value that no constructor copies or moves is copied bit by bit. That is an error for a struct that owns something, which would have two owners then
+ *
+ * @param structType The struct, which has no constructor for the copy or the move
+ * @param node The node of the error
+ * @param isMove Whether the value is moved
+ * @return Whether the struct can be copied bit by bit
+ */
+public f<bool> StructAssign.ensureCopyable(const QualType& structType, NodeId node, bool isMove) {
+    NonCopyableField field;
+    if !(isMove && findNonMovableField(this.queries, structType, field)) && !findNonCopyableField(this.queries, structType, field) {
+        return true;
+    }
+    QualType named = toNonConst(structType);
+    named.quals.set(QUAL_PUBLIC, false);
+    String message = String("Struct '") + this.printer.getName(named, false) + "' cannot be " + (isMove ? "moved" : "copied") + ", because its field '" +
+        this.interner.get(field.name) + "' ";
+    switch field.reason {
+        case NonCopyableReason::OWNS_MEMORY: { message += "owns heap memory"; }
+        case NonCopyableReason::MANUAL_LIFETIME: { message += "has a manual lifetime"; }
+        case NonCopyableReason::FIELD_NOT_COPYABLE: { message += isMove ? "has a type that cannot be moved" : "has a type that cannot be copied"; }
+    }
+    message += isMove ? ". Declare a move constructor" : ". Declare a copy constructor or transfer the value with 'move'";
+    this.ctx.softError(SemanticErrorType::COPY_CTOR_REQUIRED, node, message);
+    return false;
+}
+
+/**
  * A copy or move constructor with `#[testOnly]` may only be called implicitly from test code, like an explicit call
  *
  * @param callee The constructor, or none
@@ -138,12 +166,16 @@ f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Sy
 
 /**
  * @param structType The struct to copy
- * @param node The node of the error of the visibility
- * @return The copy constructor, none if the struct has no constructor that takes a `const T&` (a bit copy then)
+ * @param node The node of the errors
+ * @param allowsBitCopy Whether a struct that cannot be copied is copied bit by bit: `unsafe` code manages the lifetimes itself
+ * @return The copy constructor, none if the struct has no constructor that takes a `const T&` (a bit copy then, or an error if it cannot be copied)
  */
-public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& structType, NodeId node) {
+public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& structType, NodeId node, bool allowsBitCopy = false) {
     const QualType unwrapped = removeReferenceWrapper(this.sema.types, structType);
     const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped), node);
+    if !isFunctionInstanceId(ctor) && !allowsBitCopy {
+        this.ensureCopyable(unwrapped, node, false);
+    }
     this.ensureVisible(ctor, node);
     this.ensureNotTestOnly(ctor, node);
     return ctor;
@@ -161,6 +193,9 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
     Vector<RequestedArg> args;
     args.pushBack(RequestedArg(toRef(store, unwrapped, true, error), true));
     const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, args, node);
+    if !isFunctionInstanceId(ctor) {
+        this.ensureCopyable(unwrapped, node, true);
+    }
     this.ensureVisible(ctor, node);
     this.ensureNotTestOnly(ctor, node);
     return ctor;
@@ -319,6 +354,8 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         }
     }
     outcome.isStruct = true;
+    // The code generation takes the item of a subscript over bit by bit in an unsafe block, the constructor is only looked up. A declaration is left alone
+    const bool takesBitwise = !isDecl && !isReturn && value.isSubscriptItem && !isRef(store, value.valueType) && this.ctx.doesAllowUnsafeOperations();
     switch this.decide(value, isReturn) {
         case OwnershipAction::TAKE_OVER: {
             // The temporary stops being tracked, so its scope does not destruct it
@@ -331,11 +368,10 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
             return structType;
         }
         case OwnershipAction::MOVE: { outcome.ctor = this.implicitMoveCtor(value.valueType, node); }
-        case OwnershipAction::COPY: { outcome.ctor = this.implicitCopyCtor(structType, node); }
+        case OwnershipAction::COPY: { outcome.ctor = this.implicitCopyCtor(structType, node, takesBitwise); }
     }
     outcome.isMove = this.isMoveCtor(outcome.ctor);
-    // the type checker has looked up the constructor all the same). A declaration is left alone.
-    outcome.takesBitwise = !isDecl && !isReturn && value.isSubscriptItem && !isRef(store, value.valueType) && this.ctx.doesAllowUnsafeOperations();
+    outcome.takesBitwise = takesBitwise;
     return structType;
 }
 

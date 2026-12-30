@@ -45,8 +45,10 @@ p TestStruct.ctor() {
 ## Copy constructors
 
 A constructor is a copy constructor, if it has exactly one parameter of a const reference to the type of the struct.
-The default copy constructor is generated for a struct if it has no user-defined copy constructor. The default copy constructor
-is generated with the following signature:
+The default copy constructor is generated for a struct if it has no user-defined copy constructor and can be copied field by
+field. A struct with an owning heap pointer, a field with a manual lifetime or a field that cannot be copied gets none (see
+[value-ownership.md](value-ownership.md#3-non-copyable-structs)). The default copy constructor is generated with the following
+signature:
 
 ### Implicit copy ctor actions
 
