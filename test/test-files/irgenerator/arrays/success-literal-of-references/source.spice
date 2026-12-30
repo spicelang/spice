@@ -1,0 +1,164 @@
+// TEST: --sanitizer=address
+
+// The elements of an array literal are values: a reference is copied or moved into its element, so it mixes with values of its type
+
+import "std/data/span";
+import "std/data/vector";
+import "std/iterator/array-iterator";
+
+public type Item struct {
+    int id
+    String text // Memory, that AddressSanitizer watches
+}
+
+public p Item.ctor(int id) {
+    this.id = id;
+    this.text = String("a text that is long enough to live on the heap");
+    printf("ctor %d, ", id);
+}
+
+public p Item.ctor(const Item& other) {
+    this.id = other.id;
+    this.text = other.text;
+    printf("copy %d, ", this.id);
+}
+
+public p Item.ctor(Item&& other) {
+    this.id = other.id;
+    this.text = move(other.text);
+    other.id = -1;
+    printf("move %d, ", this.id);
+}
+
+public p Item.dtor() {
+    printf("dtor %d, ", this.id);
+}
+
+type Point struct {
+    int x
+    int y
+}
+
+f<const Item&> getConst(const Item& item) {
+    return item;
+}
+
+f<int> sum(Span<const int> numbers) {
+    return numbers.get(0ul) + numbers.get(1ul);
+}
+
+p testScalars() {
+    int number = 1;
+    int& reference = number;
+    const int& constant = number;
+    int[3] mixed = [reference, 2, constant];
+    dyn references = [reference, reference];
+    references[0] = 5; // The array has values of its own
+    number = 9;
+    printf("%d %d %d, %d %d, ", mixed[0], mixed[1], mixed[2], references[0], references[1]);
+    double fraction = 1.5;
+    double& fractionRef = fraction;
+    string text = "text";
+    string& textRef = text;
+    double[2] fractions = [fractionRef, 2.5];
+    string[2] texts = [textRef, "other"];
+    printf("%.1f %.1f, %s %s, ", fractions[0], fractions[1], texts[0], texts[1]);
+    printf("%d", sum([reference, 1]));
+}
+
+p testTrivialStructs() {
+    Point point = Point{1, 2};
+    Point& reference = point;
+    Point[3] points = [reference, Point{3, 4}, reference];
+    points[0].x = 5;
+    printf("%d, %d %d, %d %d, %d %d", point.x, points[0].x, points[0].y, points[1].x, points[1].y, points[2].x, points[2].y);
+}
+
+p testReferenceFirst() {
+    Item item = Item(1);
+    Item& reference = item;
+    Item[2] items = [reference, Item(2)];
+}
+
+p testReferenceLast() {
+    Item item = Item(1);
+    Item& reference = item;
+    Item[2] items = [Item(2), reference];
+}
+
+p testOnlyReferences() {
+    Item item = Item(1);
+    Item& reference = item;
+    Item[2] items = [reference, reference];
+    items[0].id = 3;
+    assert item.id == 1;
+}
+
+p testConstReference() {
+    const Item item = Item(1);
+    Item[2] items = [getConst(item), Item(2)];
+    items[0].id = 3;
+}
+
+p testMove() {
+    Item item = Item(1);
+    Item[2] items = [move(item), Item(2)];
+}
+
+p testNested() {
+    Item[2] row = [Item(1), Item(2)];
+    Item[2]& reference = row;
+    Item[2][2] rows = [reference, [Item(3), Item(4)]];
+}
+
+p testVector() {
+    Vector<Item> vector;
+    vector.pushBack(Item(1));
+    Item[2] items = [vector.get(0ul), Item(2)];
+}
+
+p testTemporaryLiteral() {
+    Item item = Item(1);
+    Item& reference = item;
+    foreach const Item& element : [reference, Item(2)] {
+        printf("item %d, ", element.id);
+    }
+}
+
+f<int> compute() {
+    int number = 3;
+    int& reference = number;
+    int[2] numbers = [reference, 4];
+    Point point = Point{5, 0};
+    Point& pointRef = point;
+    Point[2] points = [pointRef, Point{6, 0}];
+    number = 0;
+    point.x = 0;
+    return numbers[0] * 1000 + numbers[1] * 100 + points[0].x * 10 + points[1].x;
+}
+
+static_assert(compute() == 3456, "The compile-time evaluation copies the values, too");
+
+f<int> main() {
+    printf("scalars: ");
+    testScalars();
+    printf("\ntrivial structs: ");
+    testTrivialStructs();
+    printf("\nreference first: ");
+    testReferenceFirst();
+    printf("\nreference last: ");
+    testReferenceLast();
+    printf("\nonly references: ");
+    testOnlyReferences();
+    printf("\nconst reference: ");
+    testConstReference();
+    printf("\nmove: ");
+    testMove();
+    printf("\nnested: ");
+    testNested();
+    printf("\nvector: ");
+    testVector();
+    printf("\ntemporary literal: ");
+    testTemporaryLiteral();
+    printf("\ncompute: %d\n", compute());
+}

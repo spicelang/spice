@@ -12,7 +12,7 @@ string[3] myStringArray = [ "First item", "Second Item", "Third item" ];
 ```
 
 The `3` in the brackets is the size of the array. It must be at least `1`. The initial values can be provided in square brackets after the assign operator and
-must be of the same data type. <br>
+must be of the same data type. The items are values, so a [reference](references.md) is copied into its item. <br>
 You can only initialize an array with the number of items equal the arrays size or no items.
 
 | Type     | Default value                               |
