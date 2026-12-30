@@ -58,15 +58,14 @@ class GenAstTest(unittest.TestCase):
         self.assertEqual("TopLevelDefAttr", gen.camel("TOP_LEVEL_DEF_ATTR"))
         self.assertEqual("FctDef", gen.camel("FCT_DEF"))
 
-    def test_generates_struct_ctor_store_and_visitor(self):
+    def test_generates_struct_defaults_store_and_visitor(self):
         files = generate(GOOD)
         nodes = files["src/syntax/ast/nodes-misc.spice"]
         self.assertIn("public type FirstNode struct {", nodes)
-        self.assertIn("public NodeId inner // SECOND_KIND (optional)", nodes)
+        self.assertIn("public NodeId inner = noNodeId() // SECOND_KIND (optional)", nodes)
         self.assertIn("public ChildRange items // SECOND_KIND or FIRST", nodes)
-        self.assertIn("this.op = Op::OP_A;", nodes)
-        self.assertIn("this.count = 1;", gen.emit_nodes(gen.parse(GOOD), "misc"))
-        self.assertIn("this.inner = noNodeId();", nodes)
+        self.assertIn("public Op op = Op::OP_A", nodes)
+        self.assertIn("count = 1\n", gen.emit_nodes(gen.parse(GOOD), "misc"))
         self.assertIn("public f<NodeId> AstStore.addSecondKind(", files["src/syntax/ast/ast-store.spice"])
         self.assertIn("pushChildRange(store, out, node.items);", files["src/syntax/ast/ast-children.spice"])
         self.assertIn("public p IAstVisitor.visitSecondKind(NodeId id) {", files["src/syntax/ast/ast-visitor.spice"])

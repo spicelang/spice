@@ -10,300 +10,179 @@ import "@/syntax/ast/ast-node";
  * Node UNSAFE_BLOCK
  */
 public type UnsafeBlockNode struct {
-    public AstHeader header
-    public NodeId body // STMT_LST
-}
-
-public p UnsafeBlockNode.ctor() {
-    this.header = AstHeader(AstNodeKind::UNSAFE_BLOCK);
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::UNSAFE_BLOCK)
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node FOR_LOOP
  */
 public type ForLoopNode struct {
-    public AstHeader header
-    public NodeId initDecl // DECL_STMT
-    public NodeId condAssign // EXPR
-    public NodeId incAssign // EXPR
-    public NodeId body // STMT_LST
-}
-
-public p ForLoopNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FOR_LOOP);
-    this.initDecl = noNodeId();
-    this.condAssign = noNodeId();
-    this.incAssign = noNodeId();
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::FOR_LOOP)
+    public NodeId initDecl = noNodeId() // DECL_STMT
+    public NodeId condAssign = noNodeId() // EXPR
+    public NodeId incAssign = noNodeId() // EXPR
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node FOREACH_LOOP
  */
 public type ForeachLoopNode struct {
-    public AstHeader header
-    public NodeId idxVarDecl // DECL_STMT (optional)
-    public NodeId itemVarDecl // DECL_STMT
-    public NodeId iteratorAssign // EXPR
-    public NodeId body // STMT_LST
-}
-
-public p ForeachLoopNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FOREACH_LOOP);
-    this.idxVarDecl = noNodeId();
-    this.itemVarDecl = noNodeId();
-    this.iteratorAssign = noNodeId();
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::FOREACH_LOOP)
+    public NodeId idxVarDecl = noNodeId() // DECL_STMT (optional)
+    public NodeId itemVarDecl = noNodeId() // DECL_STMT
+    public NodeId iteratorAssign = noNodeId() // EXPR
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node WHILE_LOOP
  */
 public type WhileLoopNode struct {
-    public AstHeader header
-    public NodeId condition // EXPR
-    public NodeId body // STMT_LST
-}
-
-public p WhileLoopNode.ctor() {
-    this.header = AstHeader(AstNodeKind::WHILE_LOOP);
-    this.condition = noNodeId();
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::WHILE_LOOP)
+    public NodeId condition = noNodeId() // EXPR
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node DO_WHILE_LOOP
  */
 public type DoWhileLoopNode struct {
-    public AstHeader header
-    public NodeId body // STMT_LST
-    public NodeId condition // EXPR
-}
-
-public p DoWhileLoopNode.ctor() {
-    this.header = AstHeader(AstNodeKind::DO_WHILE_LOOP);
-    this.body = noNodeId();
-    this.condition = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::DO_WHILE_LOOP)
+    public NodeId body = noNodeId() // STMT_LST
+    public NodeId condition = noNodeId() // EXPR
 }
 
 /**
  * Node IF_STMT
  */
 public type IfStmtNode struct {
-    public AstHeader header
-    public NodeId condition // EXPR
-    public NodeId thenBody // STMT_LST
-    public NodeId elseStmt // ELSE_STMT (optional)
-}
-
-public p IfStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::IF_STMT);
-    this.condition = noNodeId();
-    this.thenBody = noNodeId();
-    this.elseStmt = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::IF_STMT)
+    public NodeId condition = noNodeId() // EXPR
+    public NodeId thenBody = noNodeId() // STMT_LST
+    public NodeId elseStmt = noNodeId() // ELSE_STMT (optional)
 }
 
 /**
  * Node ELSE_STMT
  */
 public type ElseStmtNode struct {
-    public AstHeader header
-    public NodeId ifStmt // IF_STMT (optional)
-    public NodeId body // STMT_LST (optional)
-}
-
-public p ElseStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ELSE_STMT);
-    this.ifStmt = noNodeId();
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::ELSE_STMT)
+    public NodeId ifStmt = noNodeId() // IF_STMT (optional)
+    public NodeId body = noNodeId() // STMT_LST (optional)
 }
 
 /**
  * Node SWITCH_STMT
  */
 public type SwitchStmtNode struct {
-    public AstHeader header
-    public NodeId assignExpr // EXPR
+    public AstHeader header = AstHeader(AstNodeKind::SWITCH_STMT)
+    public NodeId assignExpr = noNodeId() // EXPR
     public ChildRange caseBranches // CASE_BRANCH
-    public NodeId defaultBranch // DEFAULT_BRANCH (optional)
-}
-
-public p SwitchStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::SWITCH_STMT);
-    this.assignExpr = noNodeId();
-    this.caseBranches = ChildRange();
-    this.defaultBranch = noNodeId();
+    public NodeId defaultBranch = noNodeId() // DEFAULT_BRANCH (optional)
 }
 
 /**
  * Node CASE_BRANCH
  */
 public type CaseBranchNode struct {
-    public AstHeader header
+    public AstHeader header = AstHeader(AstNodeKind::CASE_BRANCH)
     public ChildRange caseConstants // CASE_CONSTANT
-    public NodeId body // STMT_LST
-}
-
-public p CaseBranchNode.ctor() {
-    this.header = AstHeader(AstNodeKind::CASE_BRANCH);
-    this.caseConstants = ChildRange();
-    this.body = noNodeId();
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node DEFAULT_BRANCH
  */
 public type DefaultBranchNode struct {
-    public AstHeader header
-    public NodeId body // STMT_LST
-}
-
-public p DefaultBranchNode.ctor() {
-    this.header = AstHeader(AstNodeKind::DEFAULT_BRANCH);
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::DEFAULT_BRANCH)
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node ANONYMOUS_BLOCK_STMT
  */
 public type AnonymousBlockStmtNode struct {
-    public AstHeader header
-    public NodeId body // STMT_LST
-}
-
-public p AnonymousBlockStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ANONYMOUS_BLOCK_STMT);
-    this.body = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::ANONYMOUS_BLOCK_STMT)
+    public NodeId body = noNodeId() // STMT_LST
 }
 
 /**
  * Node STMT_LST
  */
 public type StmtLstNode struct {
-    public AstHeader header
+    public AstHeader header = AstHeader(AstNodeKind::STMT_LST)
     public ChildRange statements // DECL_STMT or EXPR_STMT or RETURN_STMT or BREAK_STMT or CONTINUE_STMT or FALLTHROUGH_STMT or ASSERT_STMT or STATIC_ASSERT_STMT or UNSAFE_BLOCK or FOR_LOOP or FOREACH_LOOP or WHILE_LOOP or DO_WHILE_LOOP or IF_STMT or SWITCH_STMT or ANONYMOUS_BLOCK_STMT
     public Span closingBraceSpan
-    public bool hasSyntaxErrors
-}
-
-public p StmtLstNode.ctor() {
-    this.header = AstHeader(AstNodeKind::STMT_LST);
-    this.statements = ChildRange();
-    this.closingBraceSpan = Span();
-    this.hasSyntaxErrors = false;
+    public bool hasSyntaxErrors = false
 }
 
 /**
  * Node DECL_STMT
  */
 public type DeclStmtNode struct {
-    public AstHeader header
-    public NodeId dataType // DATA_TYPE
-    public NodeId assignExpr // EXPR (optional)
-    public Symbol varName
-    public bool isFctParam
-    public bool isForEachItem
+    public AstHeader header = AstHeader(AstNodeKind::DECL_STMT)
+    public NodeId dataType = noNodeId() // DATA_TYPE
+    public NodeId assignExpr = noNodeId() // EXPR (optional)
+    public Symbol varName = noSymbol()
+    public bool isFctParam = false
+    public bool isForEachItem = false
     public Span nameSpan
-}
-
-public p DeclStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::DECL_STMT);
-    this.dataType = noNodeId();
-    this.assignExpr = noNodeId();
-    this.varName = noSymbol();
-    this.isFctParam = false;
-    this.isForEachItem = false;
-    this.nameSpan = Span();
 }
 
 /**
  * Node EXPR_STMT
  */
 public type ExprStmtNode struct {
-    public AstHeader header
-    public NodeId expr // EXPR
-}
-
-public p ExprStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::EXPR_STMT);
-    this.expr = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::EXPR_STMT)
+    public NodeId expr = noNodeId() // EXPR
 }
 
 /**
  * Node RETURN_STMT
  */
 public type ReturnStmtNode struct {
-    public AstHeader header
-    public NodeId assignExpr // EXPR (optional)
-}
-
-public p ReturnStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::RETURN_STMT);
-    this.assignExpr = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::RETURN_STMT)
+    public NodeId assignExpr = noNodeId() // EXPR (optional)
 }
 
 /**
  * Node BREAK_STMT
  */
 public type BreakStmtNode struct {
-    public AstHeader header
-    public int breakTimes
-}
-
-public p BreakStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::BREAK_STMT);
-    this.breakTimes = 1;
+    public AstHeader header = AstHeader(AstNodeKind::BREAK_STMT)
+    public int breakTimes = 1
 }
 
 /**
  * Node CONTINUE_STMT
  */
 public type ContinueStmtNode struct {
-    public AstHeader header
-    public int continueTimes
-}
-
-public p ContinueStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::CONTINUE_STMT);
-    this.continueTimes = 1;
+    public AstHeader header = AstHeader(AstNodeKind::CONTINUE_STMT)
+    public int continueTimes = 1
 }
 
 /**
  * Node FALLTHROUGH_STMT
  */
 public type FallthroughStmtNode struct {
-    public AstHeader header
-}
-
-public p FallthroughStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FALLTHROUGH_STMT);
+    public AstHeader header = AstHeader(AstNodeKind::FALLTHROUGH_STMT)
 }
 
 /**
  * Node ASSERT_STMT
  */
 public type AssertStmtNode struct {
-    public AstHeader header
-    public NodeId assignExpr // EXPR
-}
-
-public p AssertStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ASSERT_STMT);
-    this.assignExpr = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::ASSERT_STMT)
+    public NodeId assignExpr = noNodeId() // EXPR
 }
 
 /**
  * Node STATIC_ASSERT_STMT
  */
 public type StaticAssertStmtNode struct {
-    public AstHeader header
-    public NodeId condition // EXPR
-    public NodeId message // CONSTANT
-}
-
-public p StaticAssertStmtNode.ctor() {
-    this.header = AstHeader(AstNodeKind::STATIC_ASSERT_STMT);
-    this.condition = noNodeId();
-    this.message = noNodeId();
+    public AstHeader header = AstHeader(AstNodeKind::STATIC_ASSERT_STMT)
+    public NodeId condition = noNodeId() // EXPR
+    public NodeId message = noNodeId() // CONSTANT
 }

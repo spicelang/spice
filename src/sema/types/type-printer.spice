@@ -35,10 +35,6 @@ public type NameDisambiguator struct {
     RecursiveMutex mutex // Guards the claims that can still change while several threads print names
 }
 
-public p NameDisambiguator.ctor() {
-    this.finalized = false;
-}
-
 /**
  * Claim the name for a struct, interface or union type id. A second claim of the same type id changes nothing
  *

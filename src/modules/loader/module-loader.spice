@@ -149,11 +149,11 @@ public type ModuleLoader struct {
     IFileSystem* fs
     IFrontEndHooks* hooks // May be nil
     LoaderOptions options
-    bool errorReported // An error of the current stage was reported already. Only the first one is kept
-    bool fatalError // An error that ends the compilation at once. The imports that follow are not visited
-    public bool aborted // A hook asked to end the front end (`afterParse` returned false)
-    public ModuleId root // The main file, set by `load`
-    public IFrontEndObserver* observer // May be nil. Set it before `load`
+    bool errorReported = false // An error of the current stage was reported already. Only the first one is kept
+    bool fatalError = false // An error that ends the compilation at once. The imports that follow are not visited
+    public bool aborted = false // A hook asked to end the front end (`afterParse` returned false)
+    public ModuleId root = noModuleId() // The main file, set by `load`
+    public IFrontEndObserver* observer = nil<IFrontEndObserver*> // May be nil. Set it before `load`
 }
 
 public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDiagnosticSink* sink, IFileSystem* fs, IFrontEndHooks* hooks, const LoaderOptions& options) {
@@ -163,11 +163,6 @@ public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDi
     this.fs = fs;
     this.hooks = hooks;
     this.options = options;
-    this.errorReported = false;
-    this.fatalError = false;
-    this.aborted = false;
-    this.root = noModuleId();
-    this.observer = nil<IFrontEndObserver*>;
 }
 
 /**

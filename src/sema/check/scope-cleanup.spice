@@ -25,18 +25,11 @@ import "@/syntax/ast/nodes-decl";
  * A local, field or temporary that goes out of scope, before the decision whether something is done to it
  */
 type CleanupCandidate struct {
-    bool isTemp
-    PlaceEntry place // A local, or a field of the struct whose destructor is checked
-    TempId temp
-    NodeId declNode
+    bool isTemp = false
+    PlaceEntry place = noEntry() // A local, or a field of the struct whose destructor is checked
+    TempId temp = noTempId()
+    NodeId declNode = noNodeId()
     QualType valueType // Of a local or a field
-}
-
-p CleanupCandidate.ctor() {
-    this.isTemp = false;
-    this.place = noEntry();
-    this.temp = noTempId();
-    this.declNode = noNodeId();
 }
 
 /**

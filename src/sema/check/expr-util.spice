@@ -52,23 +52,14 @@ public f<TypedExpr> makePlaceExpr(SirId node, const QualType& valueType) {
  * the one: `||` and `&&` stop at the operand that decides, and a division by zero has no value
  */
 public type ConstChain struct {
-    bool structural // All operands so far are constants
-    bool hasValue // And the fold has a value
-    bool decided
+    bool structural = false // All operands so far are constants
+    bool hasValue = false // And the fold has a value
+    bool decided = false
     FoldType valueType // The type of the value so far: the type of the first operand, and then the type of the result of each step
-    bool isPointer // The value so far is a pointer
-    public bool divisionByZero // The fold met a division by zero that no earlier operand had
-    public NodeId divZeroNode // The divisor node of the first division by zero in the fold, `noNodeId()` if none
+    bool isPointer = false // The value so far is a pointer
+    public bool divisionByZero = false // The fold met a division by zero that no earlier operand had
+    public NodeId divZeroNode = noNodeId() // The divisor node of the first division by zero in the fold, `noNodeId()` if none
     ConstValue value
-}
-
-public p ConstChain.ctor() {
-    this.structural = false;
-    this.hasValue = false;
-    this.decided = false;
-    this.isPointer = false;
-    this.divisionByZero = false;
-    this.divZeroNode = noNodeId();
 }
 
 /**

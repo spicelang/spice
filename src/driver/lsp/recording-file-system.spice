@@ -53,11 +53,7 @@ f<FileAnswer> askFileSystem(IFileSystem* fileSystem, FileQuestion question, cons
 public type FileTrace struct {
     Vector<AnsweredQuestion> questions
     UnorderedMap<String, unsigned long> asked // Kind of the question and path to its index
-    bool isContradictory // A question got two different answers, because the file changed in between. No state of the files gives both
-}
-
-public p FileTrace.ctor() {
-    this.isContradictory = false;
+    bool isContradictory = false // A question got two different answers, because the file changed in between. No state of the files gives both
 }
 
 p FileTrace.add(FileQuestion question, const FilePath& path, const FileAnswer& answer) {

@@ -38,7 +38,7 @@ public type SirTextWriter struct {
     const SirBody* body
     const SirStore* store
     Vector<SirBodyId>* lambdas // The lambdas that the nodes create, in the order of the nodes. The dumper writes their bodies after the one that creates them
-    unsigned int depth // The depth of the line that is written, for the closing brace of a block
+    unsigned int depth = 0u // The depth of the line that is written, for the closing brace of a block
 }
 
 /**
@@ -51,7 +51,6 @@ public p SirTextWriter.ctor(ISirNames* names, const SirBody* body, Vector<SirBod
     this.body = body;
     this.store = &body.store;
     this.lambdas = lambdas;
-    this.depth = 0u;
 }
 
 /**

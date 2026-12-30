@@ -16,16 +16,12 @@ import "@/sema/model/decl-id";
  * One top-level name of a module
  */
 public type ScopeEntry struct {
-    public Symbol name
-    public DeclId decl // `noDeclId()` for an import
-    public DeclKind kind
+    public Symbol name = noSymbol()
+    public DeclId decl = noDeclId() // `noDeclId()` for an import
+    public DeclKind kind = DeclKind::IMPORT
 }
 
-public p ScopeEntry.ctor() {
-    this.name = noSymbol();
-    this.decl = noDeclId();
-    this.kind = DeclKind::IMPORT;
-}
+public p ScopeEntry.ctor() {}
 
 public p ScopeEntry.ctor(Symbol name, DeclId decl, DeclKind kind) {
     this.name = name;
@@ -112,16 +108,12 @@ public const f<ScopeEntry&> ModuleScope.at(unsigned long index) {
  * One member of a struct, a union or an enum: a field or an enum item
  */
 public type MemberEntry struct {
-    public Symbol name
-    public unsigned long orderIndex // The position among the members, in the order of the declaration. Implicit fields come first
-    public bool isImplicit // The implicit field `this.<Interface>` of a struct that implements the interface
+    public Symbol name = noSymbol()
+    public unsigned long orderIndex = 0ul // The position among the members, in the order of the declaration. Implicit fields come first
+    public bool isImplicit = false // The implicit field `this.<Interface>` of a struct that implements the interface
 }
 
-public p MemberEntry.ctor() {
-    this.name = noSymbol();
-    this.orderIndex = 0ul;
-    this.isImplicit = false;
-}
+public p MemberEntry.ctor() {}
 
 public p MemberEntry.ctor(Symbol name, unsigned long orderIndex, bool isImplicit) {
     this.name = name;

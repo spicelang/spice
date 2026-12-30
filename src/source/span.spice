@@ -20,11 +20,7 @@ public type Span struct {
 
 static_assert(sizeof<Span>() == 12l, "Every token and node holds a span, so it has to stay small");
 
-public p Span.ctor() {
-    this.file = noFileId();
-    this.start = 0u;
-    this.stop = 0u;
-}
+public p Span.ctor() {}
 
 /**
  * @param file File that the span lies in

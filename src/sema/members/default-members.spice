@@ -52,21 +52,18 @@ import "@/syntax/ast/ast-node";
  * It must not be moved after it is built
  */
 public type DefaultMembers struct : IManifestationHooks {
-    SemaContext* sema
+    SemaContext* sema = nil<SemaContext*>
     MemberQueries queries
     ModelEnv env
     Vector<StructInstanceId> pending
-    Interner* interner
-    IDiagnosticSink* sink // Receives the errors of the callees that the decisions make. nil: the lookups only scan, no callee instance is made
+    Interner* interner = nil<Interner*>
+    IDiagnosticSink* sink = nil<IDiagnosticSink*> // Receives the errors of the callees that the decisions make. nil: the lookups only scan, no callee instance is made
     Vector<FileId> files // By the index of the module: the file that the errors of the decisions about its structs belong to
     Vector<bool> swept // By the index of the module: the module is prepared and its structs are swept, so a manifestation of one of them is decided when it is made
 }
 
-public p DefaultMembers.ctor() {
-    this.sema = nil<SemaContext*>;
-    this.interner = nil<Interner*>;
-    this.sink = nil<IDiagnosticSink*>;
-}
+// Without it, the struct has no constructor at all, because `ModelEnv` has none without arguments (issue #2319)
+public p DefaultMembers.ctor() {}
 
 /**
  * Let the decisions make the callee instances that they look up. Without a sink they only scan

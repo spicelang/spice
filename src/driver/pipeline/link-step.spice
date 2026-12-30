@@ -26,9 +26,7 @@ type LinkConsole struct : ILinkConsole {
     CompileProgress* progress
 }
 
-p LinkConsole.ctor() {}
-
-p LinkConsole.ctor(CompileProgress* progress) {
+p LinkConsole.ctor(CompileProgress* progress = nil<CompileProgress*>) {
     this.progress = progress;
 }
 

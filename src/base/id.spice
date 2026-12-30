@@ -10,11 +10,7 @@ public type Id<T> struct {
     public unsigned int index
 }
 
-public p Id.ctor() {
-    this.index = 0u;
-}
-
-public p Id.ctor(unsigned int index) {
+public p Id.ctor(unsigned int index = 0u) {
     this.index = index;
 }
 

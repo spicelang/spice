@@ -82,12 +82,11 @@ public type AttrType enum {
  */
 public type AttrConfig struct {
     public unsigned int targets // The set of the targets that accept the attribute, the OR of their masks
-    public AttrType attrType
+    public AttrType attrType = AttrType::INVALID
 }
 
 public p AttrConfig.ctor() {
     this.targets = getTargetMask(AttrTarget::INVALID);
-    this.attrType = AttrType::INVALID;
 }
 
 public p AttrConfig.ctor(unsigned int targets, AttrType attrType) {

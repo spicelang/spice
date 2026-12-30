@@ -106,12 +106,11 @@ public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceI
  */
 public type TestMainEmitter struct {
     CodegenUnit* unit
-    public unsigned int rootLine // The line that the debug info of the fixed messages refers to: the one of the code location of the root scope, which is the first token of the main source file (a leading comment is skipped). Set by the caller
+    public unsigned int rootLine = 1u // The line that the debug info of the fixed messages refers to: the one of the code location of the root scope, which is the first token of the main source file (a leading comment is skipped). Set by the caller
 }
 
 public p TestMainEmitter.ctor(CodegenUnit* unit) {
     this.unit = unit;
-    this.rootLine = 1u;
 }
 
 /**

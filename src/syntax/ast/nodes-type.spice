@@ -12,120 +12,72 @@ import "@/syntax/ast/ast-node";
  * Node CUSTOM_DATA_TYPE
  */
 public type CustomDataTypeNode struct {
-    public AstHeader header
-    public NodeId templateTypeLst // TYPE_LST (optional)
-    public Symbol fqTypeName
+    public AstHeader header = AstHeader(AstNodeKind::CUSTOM_DATA_TYPE)
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
+    public Symbol fqTypeName = noSymbol()
     public SmallVec<Symbol> nameFragments
     public Span nameSpan
-}
-
-public p CustomDataTypeNode.ctor() {
-    this.header = AstHeader(AstNodeKind::CUSTOM_DATA_TYPE);
-    this.templateTypeLst = noNodeId();
-    this.fqTypeName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node BASE_DATA_TYPE
  */
 public type BaseDataTypeNode struct {
-    public AstHeader header
-    public NodeId customDataType // CUSTOM_DATA_TYPE (optional)
-    public NodeId functionDataType // FUNCTION_DATA_TYPE (optional)
-    public BaseDataTypeType baseType
-}
-
-public p BaseDataTypeNode.ctor() {
-    this.header = AstHeader(AstNodeKind::BASE_DATA_TYPE);
-    this.customDataType = noNodeId();
-    this.functionDataType = noNodeId();
-    this.baseType = BaseDataTypeType::TYPE_NONE;
+    public AstHeader header = AstHeader(AstNodeKind::BASE_DATA_TYPE)
+    public NodeId customDataType = noNodeId() // CUSTOM_DATA_TYPE (optional)
+    public NodeId functionDataType = noNodeId() // FUNCTION_DATA_TYPE (optional)
+    public BaseDataTypeType baseType = BaseDataTypeType::TYPE_NONE
 }
 
 /**
  * Node DATA_TYPE
  */
 public type DataTypeNode struct {
-    public AstHeader header
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId baseDataType // BASE_DATA_TYPE
+    public AstHeader header = AstHeader(AstNodeKind::DATA_TYPE)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId baseDataType = noNodeId() // BASE_DATA_TYPE
     public ChildRange sizeExprs // EXPR
     public SmallVec<TypeModifier> tmQueue
-    public bool isParamType
-    public bool isGlobalType
-    public bool isFieldType
-    public bool isReturnType
-}
-
-public p DataTypeNode.ctor() {
-    this.header = AstHeader(AstNodeKind::DATA_TYPE);
-    this.qualifierLst = noNodeId();
-    this.baseDataType = noNodeId();
-    this.sizeExprs = ChildRange();
-    this.isParamType = false;
-    this.isGlobalType = false;
-    this.isFieldType = false;
-    this.isReturnType = false;
+    public bool isParamType = false
+    public bool isGlobalType = false
+    public bool isFieldType = false
+    public bool isReturnType = false
 }
 
 /**
  * Node TYPE_LST
  */
 public type TypeLstNode struct {
-    public AstHeader header
+    public AstHeader header = AstHeader(AstNodeKind::TYPE_LST)
     public ChildRange dataTypes // DATA_TYPE
     public SmallVec<Symbol> paramNames
     public Vector<Span> paramSpans
     public SmallVec<NodeId> paramDefaults
 }
 
-public p TypeLstNode.ctor() {
-    this.header = AstHeader(AstNodeKind::TYPE_LST);
-    this.dataTypes = ChildRange();
-}
-
 /**
  * Node TYPE_LST_WITH_ELLIPSIS
  */
 public type TypeLstWithEllipsisNode struct {
-    public AstHeader header
-    public NodeId typeLst // TYPE_LST
-    public bool hasEllipsis
-}
-
-public p TypeLstWithEllipsisNode.ctor() {
-    this.header = AstHeader(AstNodeKind::TYPE_LST_WITH_ELLIPSIS);
-    this.typeLst = noNodeId();
-    this.hasEllipsis = false;
+    public AstHeader header = AstHeader(AstNodeKind::TYPE_LST_WITH_ELLIPSIS)
+    public NodeId typeLst = noNodeId() // TYPE_LST
+    public bool hasEllipsis = false
 }
 
 /**
  * Node TYPE_ALTS_LST
  */
 public type TypeAltsLstNode struct {
-    public AstHeader header
+    public AstHeader header = AstHeader(AstNodeKind::TYPE_ALTS_LST)
     public ChildRange dataTypes // DATA_TYPE
-}
-
-public p TypeAltsLstNode.ctor() {
-    this.header = AstHeader(AstNodeKind::TYPE_ALTS_LST);
-    this.dataTypes = ChildRange();
 }
 
 /**
  * Node FUNCTION_DATA_TYPE
  */
 public type FunctionDataTypeNode struct {
-    public AstHeader header
-    public NodeId returnType // DATA_TYPE (optional)
-    public NodeId paramTypeLst // TYPE_LST (optional)
-    public bool isFunction
-}
-
-public p FunctionDataTypeNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FUNCTION_DATA_TYPE);
-    this.returnType = noNodeId();
-    this.paramTypeLst = noNodeId();
-    this.isFunction = false;
+    public AstHeader header = AstHeader(AstNodeKind::FUNCTION_DATA_TYPE)
+    public NodeId returnType = noNodeId() // DATA_TYPE (optional)
+    public NodeId paramTypeLst = noNodeId() // TYPE_LST (optional)
+    public bool isFunction = false
 }

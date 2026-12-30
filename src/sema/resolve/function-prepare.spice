@@ -50,17 +50,10 @@ import "@/syntax/ast/nodes-decl";
  * The options of the compilation that the checks of the attributes need
  */
 public type FunctionPrepareOptions struct {
-    public bool freestanding
-    public bool tpdeBackend
-    public bool targetIsX86_64
-    public bool generateTestMain
-}
-
-public p FunctionPrepareOptions.ctor() {
-    this.freestanding = false;
-    this.tpdeBackend = false;
-    this.targetIsX86_64 = false;
-    this.generateTestMain = false;
+    public bool freestanding = false
+    public bool tpdeBackend = false
+    public bool targetIsX86_64 = false
+    public bool generateTestMain = false
 }
 
 // The signature of a function that was prepared, to find the second declaration of it

@@ -4,24 +4,17 @@
  * Node {{ n.kind }}
  */
 public type {{ n.struct }} struct {
-    public SirHeader header
+    public SirHeader header = SirHeader(SirKind::{{ n.kind }})
 {% for m in n.members %}
 {% if m.form == "child" %}
-    public SirId {{ m.name }} // {{ m.kinds }}{{ " (optional)" if m.optional else "" }}
+    public SirId {{ m.name }} = {{ m.init }} // {{ m.kinds }}{{ " (optional)" if m.optional else "" }}
 {% elif m.form == "list" %}
     public SirRange {{ m.name }} // {{ m.kinds }}
 {% elif m.form == "ids" %}
     public IdRange {{ m.name }} // {{ m.type }}
 {% else %}
-    public {{ m.type }} {{ m.name }}
+    public {{ m.type }} {{ m.name }}{{ " = " ~ m.init if m.init and m.init != m.type ~ "()" else "" }}
 {% endif %}
-{% endfor %}
-}
-
-public p {{ n.struct }}.ctor() {
-    this.header = SirHeader(SirKind::{{ n.kind }});
-{% for m in n.members %}
-    this.{{ m.name }} = {{ m.init }};
 {% endfor %}
 }
 

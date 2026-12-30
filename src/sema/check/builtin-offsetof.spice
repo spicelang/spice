@@ -26,16 +26,12 @@ import "@/syntax/ast/ast-store";
 // `__offsetof(s, s.a.b)`: the offset of a field of a struct in bytes, a `long` constant.
 
 /**
- * One member access of the chain `s.a.b`: the name of the field, and the struct that the field is looked up in
+ * One member access of the chain `s.a.b`: the name of the field, and the struct that the field is looked up in.
+ * The type is public because `Vector` of another module instantiates it
  */
 public type OffsetOfStep struct {
-    public Symbol field
+    public Symbol field = noSymbol()
     public QualType structType // Without the references and pointers on the way
-}
-
-// The members are public because `Vector` of another module instantiates the type
-public p OffsetOfStep.ctor() {
-    this.field = noSymbol();
 }
 
 /**

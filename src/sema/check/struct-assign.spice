@@ -64,8 +64,8 @@ public type StructAssign struct {
     ModuleId module
     IRelationsEnv* env
     public MemberQueries queries
-    public OpOverloads* overloads // The lookup of the functions that overload `=`, set by the owner after both are built
-    public bool testBuild // The build runs the tests: the test files may call the test-only copy and move constructors implicitly
+    public OpOverloads* overloads = nil<OpOverloads*> // The lookup of the functions that overload `=`, set by the owner after both are built
+    public bool testBuild = false // The build runs the tests: the test files may call the test-only copy and move constructors implicitly
 }
 
 public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, IRelationsEnv* env) {
@@ -76,8 +76,6 @@ public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* 
     this.module = module;
     this.env = env;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
-    this.overloads = nil<OpOverloads*>;
-    this.testBuild = false;
 }
 
 /**

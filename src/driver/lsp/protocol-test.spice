@@ -14,13 +14,12 @@ import "@/driver/lsp/uri";
 // A channel, that reads a given input and keeps what is written
 type FakeChannel struct : ILspChannel {
     String input
-    unsigned long position
+    unsigned long position = 0ul
     String output
 }
 
 p FakeChannel.ctor(const string input) {
     this.input = String(input);
-    this.position = 0ul;
 }
 
 public f<long> FakeChannel.readSome(byte* buffer, unsigned long capacity) {

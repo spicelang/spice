@@ -176,14 +176,9 @@ public type CastVerdict enum {
  * target type without reference wrapper, and invalid if the cast is rejected
  */
 public type CastCheck struct {
-    public CastVerdict verdict
-    public bool heapMismatch
+    public CastVerdict verdict = CastVerdict::REJECTED
+    public bool heapMismatch = false
     public QualType result
-}
-
-public p CastCheck.ctor() {
-    this.verdict = CastVerdict::REJECTED;
-    this.heapMismatch = false;
 }
 
 f<bool> isPtrOrString(TypeKind kind) {

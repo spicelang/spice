@@ -43,12 +43,11 @@ type EnvRun struct {
     DeclTable decls
     InstanceTable instances
     ModelEnv env
-    unsigned long nextCustomId
+    unsigned long nextCustomId = 1ul
 }
 
 p EnvRun.ctor() {
     this.env = ModelEnv(&this.store, &this.decls, &this.instances);
-    this.nextCustomId = 1ul;
 }
 
 f<QualType> EnvRun.simple(TypeKind kind) {

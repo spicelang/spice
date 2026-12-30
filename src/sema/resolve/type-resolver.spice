@@ -82,16 +82,16 @@ public type TypeResolver struct {
     Interner* interner
     IDiagnosticSink* sink
     const SourceManager* sourceManager
-    ITypeRuntimeHooks* runtimeHooks // May be nil
-    IAliasHooks* aliasHooks // May be nil: an alias of another module that is not prepared has no type then
-    IAggregateInstantiator* instantiator // May be nil: the types of structs, interfaces and unions get no instance then
-    const TemplateBinding* binding // May be nil: the generic type names that the body of an instance stands for
+    ITypeRuntimeHooks* runtimeHooks = nil<ITypeRuntimeHooks*> // May be nil
+    IAliasHooks* aliasHooks = nil<IAliasHooks*> // May be nil: an alias of another module that is not prepared has no type then
+    IAggregateInstantiator* instantiator = nil<IAggregateInstantiator*> // May be nil: the types of structs, interfaces and unions get no instance then
+    const TemplateBinding* binding = nil<TemplateBinding*> // May be nil: the generic type names that the body of an instance stands for
     ModuleId module
     FileId file
     public TypePrinter printer
-    public bool errorReported
-    public bool preparing // The declarations of the module are prepared right now. A generic type that is declared behind its use has no type yet then
-    public bool fatal // An error that ends the compilation at once
+    public bool errorReported = false
+    public bool preparing = false // The declarations of the module are prepared right now. A generic type that is declared behind its use has no type yet then
+    public bool fatal = false // An error that ends the compilation at once
     Vector<DeclId> aliasesInProgress // The aliases that are resolved right now, so a cycle of aliases ends
 }
 
@@ -111,16 +111,9 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.interner = interner;
     this.sink = sink;
     this.sourceManager = sourceManager;
-    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
-    this.aliasHooks = nil<IAliasHooks*>;
-    this.instantiator = nil<IAggregateInstantiator*>;
-    this.binding = nil<TemplateBinding*>;
     this.module = module;
     this.file = file;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
-    this.errorReported = false;
-    this.preparing = false;
-    this.fatal = false;
 }
 
 public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {

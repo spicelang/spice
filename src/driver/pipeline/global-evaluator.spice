@@ -57,7 +57,7 @@ public type GlobalEvaluator struct : IGlobalEvaluation {
     bool zeroFields
     ModuleGraph* graph
     IModuleReadiness* modules // Which modules are prepared, for the evaluations in the middle of the preparation
-    bool imageHoldsLambdas // Whether the value of the last evaluation refers to a lambda
+    bool imageHoldsLambdas = false // Whether the value of the last evaluation refers to a lambda
 }
 
 public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner* interner, SirBodyTable* bodies, ConstPool* consts,
@@ -75,7 +75,6 @@ public p GlobalEvaluator.ctor(BodyVisitor* visitor, SemaContext* sema, Interner*
     this.zeroFields = zeroFields;
     this.graph = graph;
     this.modules = modules;
-    this.imageHoldsLambdas = false;
 }
 
 /**

@@ -27,27 +27,16 @@ public type Module struct {
     public String path // As spelled, for diagnostics and dumps
     public String canonicalKey // The key to find the module again (see ResolvedImport)
     public Id<Module> parent // Valid only if hasParent
-    public bool hasParent // False for the root only
-    public bool isStd // Spelling of the first import starts with 'std/', or a runtime module. A std file reached by a relative import counts as a user file
-    public bool isPackageFile // Reached through a spice_packages directory. Only ever set to true
-    public bool isMainFile // True for the root, until it has a parent. Everything else is demoted by its first addDependency
-    public bool alwaysKeepSymbolsOnNameCollision // core.compiler.alwaysKeepOnNameCollision
-    public bool ignoreWarnings // core.compiler.warnings.ignore
-    public bool requiresOs // core.compiler.requiresOs
-    public unsigned int importedRuntimeModules // Bit mask of the runtime modules that this module requested (RuntimeModule values)
+    public bool hasParent = false // False for the root only
+    public bool isStd = false // Spelling of the first import starts with 'std/', or a runtime module. A std file reached by a relative import counts as a user file
+    public bool isPackageFile = false // Reached through a spice_packages directory. Only ever set to true
+    public bool isMainFile = true // True for the root, until it has a parent. Everything else is demoted by its first addDependency
+    public bool alwaysKeepSymbolsOnNameCollision = false // core.compiler.alwaysKeepOnNameCollision
+    public bool ignoreWarnings = false // core.compiler.warnings.ignore
+    public bool requiresOs = false // core.compiler.requiresOs
+    public unsigned int importedRuntimeModules = 0u // Bit mask of the runtime modules that this module requested (RuntimeModule values)
     public Map<String, ModuleId> dependencies // Change it only through ModuleGraph.addDependency, which keeps the dependants and the cached components right. By import name, in byte order of the name (not in import order, like the std Map)
     public Vector<ModuleId> dependants // One entry per addDependency call, in call order. Duplicates stay
-}
-
-public p Module.ctor() {
-    this.hasParent = false;
-    this.isStd = false;
-    this.isPackageFile = false;
-    this.isMainFile = true;
-    this.alwaysKeepSymbolsOnNameCollision = false;
-    this.ignoreWarnings = false;
-    this.requiresOs = false;
-    this.importedRuntimeModules = 0u;
 }
 
 public type ModuleId alias Id<Module>;
@@ -107,13 +96,8 @@ public f<bool> Module.setAttribute(const String& attrName, bool value) {
 public type ModuleGraph struct {
     IdVec<Module> modules
     Vector<unsigned int> componentOfModule // Tarjan component per module, valid if !componentsStale
-    unsigned int componentCount
-    bool componentsStale // An edge or a module was added since the components were computed
-}
-
-public p ModuleGraph.ctor() {
-    this.componentCount = 0u;
-    this.componentsStale = true;
+    unsigned int componentCount = 0u
+    bool componentsStale = true // An edge or a module was added since the components were computed
 }
 
 public const f<unsigned long> ModuleGraph.size() {

@@ -11,161 +11,93 @@ import "@/sema/sir/sir-node";
  * Node PRIM_BINARY
  */
 public type PrimBinaryNode struct {
-    public SirHeader header
-    public SirId lhs // EXPR
-    public SirId rhs // EXPR
-    public OpRuleId opRule
-    public bool rhsFirst
-}
-
-public p PrimBinaryNode.ctor() {
-    this.header = SirHeader(SirKind::PRIM_BINARY);
-    this.lhs = noSirId();
-    this.rhs = noSirId();
-    this.opRule = noOpRuleId();
-    this.rhsFirst = false;
+    public SirHeader header = SirHeader(SirKind::PRIM_BINARY)
+    public SirId lhs = noSirId() // EXPR
+    public SirId rhs = noSirId() // EXPR
+    public OpRuleId opRule = noOpRuleId()
+    public bool rhsFirst = false
 }
 
 /**
  * Node PRIM_UNARY
  */
 public type PrimUnaryNode struct {
-    public SirHeader header
-    public SirId operand // EXPR
-    public OpRuleId opRule
-}
-
-public p PrimUnaryNode.ctor() {
-    this.header = SirHeader(SirKind::PRIM_UNARY);
-    this.operand = noSirId();
-    this.opRule = noOpRuleId();
+    public SirHeader header = SirHeader(SirKind::PRIM_UNARY)
+    public SirId operand = noSirId() // EXPR
+    public OpRuleId opRule = noOpRuleId()
 }
 
 /**
  * Node INC_DEC
  */
 public type IncDecNode struct {
-    public SirHeader header
-    public SirId place // EXPR
-    public OpRuleId opRule
-    public bool prefix
-}
-
-public p IncDecNode.ctor() {
-    this.header = SirHeader(SirKind::INC_DEC);
-    this.place = noSirId();
-    this.opRule = noOpRuleId();
-    this.prefix = false;
+    public SirHeader header = SirHeader(SirKind::INC_DEC)
+    public SirId place = noSirId() // EXPR
+    public OpRuleId opRule = noOpRuleId()
+    public bool prefix = false
 }
 
 /**
  * Node LOGICAL_AND
  */
 public type LogicalAndNode struct {
-    public SirHeader header
-    public SirId lhs // EXPR
-    public SirId rhs // EXPR
-}
-
-public p LogicalAndNode.ctor() {
-    this.header = SirHeader(SirKind::LOGICAL_AND);
-    this.lhs = noSirId();
-    this.rhs = noSirId();
+    public SirHeader header = SirHeader(SirKind::LOGICAL_AND)
+    public SirId lhs = noSirId() // EXPR
+    public SirId rhs = noSirId() // EXPR
 }
 
 /**
  * Node LOGICAL_OR
  */
 public type LogicalOrNode struct {
-    public SirHeader header
-    public SirId lhs // EXPR
-    public SirId rhs // EXPR
-}
-
-public p LogicalOrNode.ctor() {
-    this.header = SirHeader(SirKind::LOGICAL_OR);
-    this.lhs = noSirId();
-    this.rhs = noSirId();
+    public SirHeader header = SirHeader(SirKind::LOGICAL_OR)
+    public SirId lhs = noSirId() // EXPR
+    public SirId rhs = noSirId() // EXPR
 }
 
 /**
  * Node TERNARY
  */
 public type TernaryNode struct {
-    public SirHeader header
-    public SirId cond // EXPR
-    public SirId thenExpr // EXPR
-    public SirId elseExpr // EXPR
-    public TernaryMode mode
-    public bool trueCopies
-    public bool falseCopies
-    public FunctionInstanceId copyCtor
-}
-
-public p TernaryNode.ctor() {
-    this.header = SirHeader(SirKind::TERNARY);
-    this.cond = noSirId();
-    this.thenExpr = noSirId();
-    this.elseExpr = noSirId();
-    this.mode = TernaryMode::SELECT;
-    this.trueCopies = false;
-    this.falseCopies = false;
-    this.copyCtor = noFunctionInstanceId();
+    public SirHeader header = SirHeader(SirKind::TERNARY)
+    public SirId cond = noSirId() // EXPR
+    public SirId thenExpr = noSirId() // EXPR
+    public SirId elseExpr = noSirId() // EXPR
+    public TernaryMode mode = TernaryMode::SELECT
+    public bool trueCopies = false
+    public bool falseCopies = false
+    public FunctionInstanceId copyCtor = noFunctionInstanceId()
 }
 
 /**
  * Node CAST
  */
 public type CastNode struct {
-    public SirHeader header
-    public SirId expr // EXPR
-    public ConvKind kind
-}
-
-public p CastNode.ctor() {
-    this.header = SirHeader(SirKind::CAST);
-    this.expr = noSirId();
-    this.kind = ConvKind::INT_RESIZE;
+    public SirHeader header = SirHeader(SirKind::CAST)
+    public SirId expr = noSirId() // EXPR
+    public ConvKind kind = ConvKind::INT_RESIZE
 }
 
 /**
  * Node ASSIGN
  */
 public type AssignNode struct {
-    public SirHeader header
-    public SirId lhs // EXPR
-    public SirId rhs // EXPR
-    public AssignKind kind
-    public FunctionInstanceId fnInstance
-    public FunctionInstanceId dtorFn
-}
-
-public p AssignNode.ctor() {
-    this.header = SirHeader(SirKind::ASSIGN);
-    this.lhs = noSirId();
-    this.rhs = noSirId();
-    this.kind = AssignKind::STORE;
-    this.fnInstance = noFunctionInstanceId();
-    this.dtorFn = noFunctionInstanceId();
+    public SirHeader header = SirHeader(SirKind::ASSIGN)
+    public SirId lhs = noSirId() // EXPR
+    public SirId rhs = noSirId() // EXPR
+    public AssignKind kind = AssignKind::STORE
+    public FunctionInstanceId fnInstance = noFunctionInstanceId()
+    public FunctionInstanceId dtorFn = noFunctionInstanceId()
 }
 
 /**
  * Node DECL
  */
 public type DeclNode struct {
-    public SirHeader header
-    public SirId init // EXPR (optional)
+    public SirHeader header = SirHeader(SirKind::DECL)
+    public SirId init = noSirId() // EXPR (optional)
     public SirRange args // ARG
-    public LocalId local
-    public InitKind kind
-    public FunctionInstanceId ctorFn
-}
-
-public p DeclNode.ctor() {
-    this.header = SirHeader(SirKind::DECL);
-    this.init = noSirId();
-    this.args = SirRange();
-    this.local = noLocalId();
-    this.kind = InitKind::DEFAULT;
-    this.ctorFn = noFunctionInstanceId();
+    public LocalId local = noLocalId()
+    public InitKind kind = InitKind::DEFAULT
+    public FunctionInstanceId ctorFn = noFunctionInstanceId()
 }

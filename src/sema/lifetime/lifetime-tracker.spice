@@ -33,11 +33,7 @@ import "@/syntax/ast/ast-node";
 public type LifetimeTracker struct {
     Vector<Lifecycle> locals // By the index of the local, in the order of the declarations
     Vector<TempInfo> temps // By the index of the temporary, in the order in which the checkers made them
-    AnalysisTables* analysis // Holds the state of the fields, see above
-}
-
-public p LifetimeTracker.ctor() {
-    this.analysis = nil<AnalysisTables*>;
+    AnalysisTables* analysis = nil<AnalysisTables*> // Holds the state of the fields, see above
 }
 
 /**

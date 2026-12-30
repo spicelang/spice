@@ -102,20 +102,15 @@ public type LspServer struct {
     Vector<RootSymbols> indexes
     LastAnalysis lastAnalysis // For the requests that need an analysis of the current texts
     Vector<String> folders // Canonical paths of the folders of the workspace
-    bool initialized
-    bool shutdownRequested
-    bool exitRequested
-    bool utf8
-    long analysisDue // When the changed documents are analyzed, in microseconds. 0 if there are none
+    bool initialized = false
+    bool shutdownRequested = false
+    bool exitRequested = false
+    bool utf8 = false
+    long analysisDue = 0l // When the changed documents are analyzed, in microseconds. 0 if there are none
 }
 
 public p LspServer.ctor(ILspChannel* channel) {
     this.transport = LspTransport(channel);
-    this.initialized = false;
-    this.shutdownRequested = false;
-    this.exitRequested = false;
-    this.utf8 = false;
-    this.analysisDue = 0l;
 }
 
 /**

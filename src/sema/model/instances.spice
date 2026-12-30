@@ -36,18 +36,18 @@ public inline f<bool> isSirBodyId(SirBodyId id) {
  * An instance of a function, a procedure or a method. The optional parameters of a declaration make instances of their own, one per arity
  */
 public type FunctionInstance struct {
-    public DeclId decl
+    public DeclId decl = noDeclId()
     public Vector<QualType> templateTypes // One per template parameter of the declaration (and of the owner for a method), in this order
-    public unsigned long arity // The number of declared parameters that this instance has. All of them are mandatory in it
+    public unsigned long arity = 0ul // The number of declared parameters that this instance has. All of them are mandatory in it
     public QualType thisType // The struct or interface of a method, resolved by `sema/resolve`. `noTypeId()` for a function
     public QualType returnType // `noTypeId()` for a procedure
     public Vector<QualType> paramTypes
-    public bool isVirtual
-    public unsigned long vtableIndex // The slot of a virtual method in the vtable segment of its interface
-    public bool isSubstantiation // Made for a call (`FunctionInstantiator`, 5d.3b): from a generic preset, a vararg call with extra arguments, or a lambda with captures as argument. It is no candidate of the next call
-    public bool implicitDefault // A default constructor, copy constructor, move constructor or destructor that the compiler adds
-    public Id<FunctionInstance> defaultMethod // The default method that this method inherits from an interface, `noFunctionInstanceId()` otherwise
-    public SirBodyId body
+    public bool isVirtual = false
+    public unsigned long vtableIndex = 0ul // The slot of a virtual method in the vtable segment of its interface
+    public bool isSubstantiation = false // Made for a call (`FunctionInstantiator`, 5d.3b): from a generic preset, a vararg call with extra arguments, or a lambda with captures as argument. It is no candidate of the next call
+    public bool implicitDefault = false // A default constructor, copy constructor, move constructor or destructor that the compiler adds
+    public Id<FunctionInstance> defaultMethod = noFunctionInstanceId() // The default method that this method inherits from an interface, `noFunctionInstanceId()` otherwise
+    public SirBodyId body = noSirBodyId()
 }
 
 public type FunctionInstanceId alias Id<FunctionInstance>;
@@ -60,33 +60,22 @@ public inline f<bool> isFunctionInstanceId(FunctionInstanceId id) {
     return id.index != UINT_MAX_VALUE;
 }
 
-public p FunctionInstance.ctor() {
-    this.decl = noDeclId();
-    this.arity = 0ul;
-    this.isVirtual = false;
-    this.vtableIndex = 0ul;
-    this.isSubstantiation = false;
-    this.implicitDefault = false;
-    this.defaultMethod = noFunctionInstanceId();
-    this.body = noSirBodyId();
-}
-
 /**
  * An instance of a struct: the type store holds the type, the instance the resolved members
  */
 public type StructInstance struct {
-    public DeclId decl
-    public TypeId typeId // The nominal type of the instance
+    public DeclId decl = noDeclId()
+    public TypeId typeId = noTypeId() // The nominal type of the instance
     public Vector<QualType> templateTypes
     public Vector<QualType> fieldTypes // The explicit fields, in the order of declaration
     public Vector<QualType> interfaceTypes // In the order of declaration
     public Vector<Vector<FunctionInstanceId>> interfaceMethods // One list per interface, in the order of its methods. The vtable has a segment per interface
     public Vector<FunctionInstanceId> methods // In creation order
-    public bool isPreset // The instance of the generic parameters themselves (`Box<T>`), that the manifestations are made from. Always the case for a non-generic struct
-    public bool hasOwnDefaults // Whether the default values of the fields were checked with the template types of this manifestation, which the two lists below hold
+    public bool isPreset = false // The instance of the generic parameters themselves (`Box<T>`), that the manifestations are made from. Always the case for a non-generic struct
+    public bool hasOwnDefaults = false // Whether the default values of the fields were checked with the template types of this manifestation, which the two lists below hold
     public Vector<ConstId> defaultConsts // By field: the folded default value of the manifestation, `noConstId()` for a field that has none or whose value is no constant
     public Vector<DeclId> defaultGlobals // By field: the global that the default value names, `noDeclId()` if it names none
-    public unsigned int defaultGeneration // 0 for a manifestation that a body asks for, one more than the manifestation whose default value check made this one
+    public unsigned int defaultGeneration = 0u // 0 for a manifestation that a body asks for, one more than the manifestation whose default value check made this one
 }
 
 public type StructInstanceId alias Id<StructInstance>;
@@ -118,40 +107,26 @@ public const f<DeclId> StructInstance.getDefaultGlobal(const FieldDecl& declared
     return this.hasOwnDefaults && index < this.defaultGlobals.getSize() ? this.defaultGlobals.get(index) : noDeclId();
 }
 
-public p StructInstance.ctor() {
-    this.decl = noDeclId();
-    this.typeId = noTypeId();
-    this.isPreset = false;
-    this.hasOwnDefaults = false;
-    this.defaultGeneration = 0u;
-}
-
 public type InterfaceInstance struct {
-    public DeclId decl
-    public TypeId typeId
+    public DeclId decl = noDeclId()
+    public TypeId typeId = noTypeId()
     public Vector<QualType> templateTypes
     public Vector<FunctionInstanceId> methods // The substituted signatures, one per signature and arity. The vtable slot is `FunctionInstance.vtableIndex`, all arities of a signature have the same
-    public bool isPreset
+    public bool isPreset = false
 }
 
 public type InterfaceInstanceId alias Id<InterfaceInstance>;
 
-public p InterfaceInstance.ctor() {
-    this.decl = noDeclId();
-    this.typeId = noTypeId();
-    this.isPreset = false;
-}
-
 public type UnionInstance struct {
-    public DeclId decl
-    public TypeId typeId
+    public DeclId decl = noDeclId()
+    public TypeId typeId = noTypeId()
     public Vector<QualType> templateTypes
     public Vector<QualType> fieldTypes
-    public unsigned long defaultFieldIndex // The first field with a default value, `ULONG_MAX_VALUE` if there is none
-    public bool isPreset
-    public bool hasOwnDefaults // Whether the default values of the fields were checked with the template types of this manifestation, see `StructInstance`
+    public unsigned long defaultFieldIndex = ULONG_MAX_VALUE // The first field with a default value, `ULONG_MAX_VALUE` if there is none
+    public bool isPreset = false
+    public bool hasOwnDefaults = false // Whether the default values of the fields were checked with the template types of this manifestation, see `StructInstance`
     public Vector<ConstId> defaultConsts // By field: the folded default value of the manifestation
-    public unsigned int defaultGeneration // See `StructInstance`
+    public unsigned int defaultGeneration = 0u // See `StructInstance`
 }
 
 public type UnionInstanceId alias Id<UnionInstance>;
@@ -164,15 +139,6 @@ public const f<ConstId> UnionInstance.getDefaultConst(const FieldDecl& declared,
         return declared.defaultConst;
     }
     return this.hasOwnDefaults && index < this.defaultConsts.getSize() ? this.defaultConsts.get(index) : noConstId();
-}
-
-public p UnionInstance.ctor() {
-    this.decl = noDeclId();
-    this.typeId = noTypeId();
-    this.defaultFieldIndex = ULONG_MAX_VALUE;
-    this.isPreset = false;
-    this.hasOwnDefaults = false;
-    this.defaultGeneration = 0u;
 }
 
 /**
@@ -229,11 +195,7 @@ public type InstanceTable struct {
     IdMap<TypeTag, unsigned int> structAliases // The struct instance of a type that is no instance type itself, see `addStructAlias`
     IdMap<TypeTag, unsigned int> interfaceAliases
     IdMap<TypeTag, unsigned int> unionAliases
-    public unsigned int creatingGeneration // The `defaultGeneration` of the manifestations that are made now: 0, except while the default values of a manifestation are checked
-}
-
-public p InstanceTable.ctor() {
-    this.creatingGeneration = 0u;
+    public unsigned int creatingGeneration = 0u // The `defaultGeneration` of the manifestations that are made now: 0, except while the default values of a manifestation are checked
 }
 
 // The instance list of a declaration, for adding an instance. The lists are created when they are first needed

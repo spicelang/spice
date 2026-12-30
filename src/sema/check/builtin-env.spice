@@ -36,28 +36,16 @@ import "@/syntax/ast/ast-node";
  */
 // `cliOptions` of the type checker (freestanding, targetHasOs, backend, buildVars, printsStackTraceOnAbort, targetTriple)
 public type BuiltinOptions struct {
-    public bool freestanding // No hosted libc: `printf` and `__stderr` are errors
-    public bool targetHasOs // False for a target without an OS kernel: `syscall` is an error
-    public bool tpdeBackend // The TPDE backend cannot compile inline assembly, which `syscall` uses
-    public bool printsStackTraceOnAbort // `panic` prints the stack trace, so it needs the stack trace runtime module
-    public bool releaseBuild // Assertions are not generated: they need no runtime module
-    public bool errorReturnTracing // Not a release build and not freestanding: the calls of `err<T>` start a fresh error trace (`SourceFile.errorReturnTracing`)
-    public bool testBuild // The build runs the tests (`spice test`, `--build-mode test`): the code of the test files calls the test-only functions
+    public bool freestanding = false // No hosted libc: `printf` and `__stderr` are errors
+    public bool targetHasOs = true // False for a target without an OS kernel: `syscall` is an error
+    public bool tpdeBackend = false // The TPDE backend cannot compile inline assembly, which `syscall` uses
+    public bool printsStackTraceOnAbort = false // `panic` prints the stack trace, so it needs the stack trace runtime module
+    public bool releaseBuild = false // Assertions are not generated: they need no runtime module
+    public bool errorReturnTracing = false // Not a release build and not freestanding: the calls of `err<T>` start a fresh error trace (`SourceFile.errorReturnTracing`)
+    public bool testBuild = false // The build runs the tests (`spice test`, `--build-mode test`): the code of the test files calls the test-only functions
     public String targetTriple
-    public const Map<String, String>* buildVars // The `--build-var` values, nil for none
-    public ITargetLayout* layout // The layout of the scalars of the target, nil until the code generation provides it (phase 6): `sizeof` and `alignof` are left out then
-}
-
-public p BuiltinOptions.ctor() {
-    this.freestanding = false;
-    this.targetHasOs = true;
-    this.tpdeBackend = false;
-    this.printsStackTraceOnAbort = false;
-    this.releaseBuild = false;
-    this.errorReturnTracing = false;
-    this.testBuild = false;
-    this.buildVars = nil<const Map<String, String>*>;
-    this.layout = nil<ITargetLayout*>;
+    public const Map<String, String>* buildVars = nil<const Map<String, String>*> // The `--build-var` values, nil for none
+    public ITargetLayout* layout = nil<ITargetLayout*> // The layout of the scalars of the target, nil until the code generation provides it (phase 6): `sizeof` and `alignof` are left out then
 }
 
 /**

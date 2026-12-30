@@ -19,21 +19,12 @@ public type CaptureSourceKind enum {
  * decides the position, which the `CaptureRef` nodes of the body hold.
  */
 public type LambdaCapture struct {
-    public Symbol name
-    public CaptureSourceKind sourceKind
-    public LocalId local // For a local
-    public unsigned int outerIndex // For a capture of the body around the lambda
+    public Symbol name = noSymbol()
+    public CaptureSourceKind sourceKind = CaptureSourceKind::LOCAL
+    public LocalId local = noLocalId() // For a local
+    public unsigned int outerIndex = 0u // For a capture of the body around the lambda
     public QualType valueType // The type of the variable
-    public bool isThis // The variable is the `this` of a method, which is no candidate for the checks of an always constructed value
+    public bool isThis = false // The variable is the `this` of a method, which is no candidate for the checks of an always constructed value
     // BY_REFERENCE for a struct, interface or union and for every capture that is written by an assignment, `++` or `--`, BY_VALUE for the rest
-    public CaptureMode mode
-}
-
-public p LambdaCapture.ctor() {
-    this.name = noSymbol();
-    this.sourceKind = CaptureSourceKind::LOCAL;
-    this.local = noLocalId();
-    this.outerIndex = 0u;
-    this.isThis = false;
-    this.mode = CaptureMode::BY_VALUE;
+    public CaptureMode mode = CaptureMode::BY_VALUE
 }

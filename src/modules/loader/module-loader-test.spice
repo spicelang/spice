@@ -48,15 +48,9 @@ p RecordingObserver.onStageStop(ModuleId module, FrontEndStage stage) {
 type RecordingHooks struct : IFrontEndHooks {
     Vector<ModuleId> order
     Vector<ModuleId> parsed // The modules in the order of afterParse
-    bool abortAfterParse
-    unsigned long failAfterParse // The number of the parse after which the hook fails, 0 for never
-    unsigned long failAfterFrontEnd // The number of the front end after which the stage reports an error, 0 for never
-}
-
-p RecordingHooks.ctor() {
-    this.abortAfterParse = false;
-    this.failAfterParse = 0ul;
-    this.failAfterFrontEnd = 0ul;
+    bool abortAfterParse = false
+    unsigned long failAfterParse = 0ul // The number of the parse after which the hook fails, 0 for never
+    unsigned long failAfterFrontEnd = 0ul // The number of the front end after which the stage reports an error, 0 for never
 }
 
 f<ParseHookResult> RecordingHooks.afterParse(ModuleId module) {
@@ -83,15 +77,13 @@ type LoadRun struct {
     RecordingHooks hooks
     RecordingObserver observer
     ModuleLoader loader
-    bool noStdDir // Start without a std dir
+    bool noStdDir = false // Start without a std dir
     Vector<FilePath> extraFiles // Files, that are loaded without an import
     bool ok
 }
 
 // The loader keeps pointers to the other fields, so the run is built in place and never moved
-p LoadRun.ctor() {
-    this.noStdDir = false;
-}
+p LoadRun.ctor() {}
 
 p LoadRun.start(bool freestanding) {
     LoaderOptions options;

@@ -31,14 +31,11 @@ public type ConstKind enum {
 }
 
 public type ConstValue struct {
-    public ConstKind kind
-    public long bits
+    public ConstKind kind = ConstKind::LONG
+    public long bits = 0l
 }
 
-public p ConstValue.ctor() {
-    this.kind = ConstKind::LONG;
-    this.bits = 0l;
-}
+public p ConstValue.ctor() {}
 
 public p ConstValue.ctor(ConstKind kind, long bits) {
     this.kind = kind;

@@ -14,11 +14,7 @@ import "@/sema/types/type-store";
 public type TemplateBinding struct {
     Vector<Symbol> names
     Vector<QualType> types
-    public bool incomplete // The names could not be found for the instance: its body must not be checked as if all generic types were bound
-}
-
-public p TemplateBinding.ctor() {
-    this.incomplete = false;
+    public bool incomplete = false // The names could not be found for the instance: its body must not be checked as if all generic types were bound
 }
 
 /**

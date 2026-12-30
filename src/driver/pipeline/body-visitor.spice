@@ -43,7 +43,7 @@ public type BodyVisitor struct : IModuleVisitor, IBodyHost, IAggregatePreparatio
     ConstPool* consts
     CallServices* calls
     ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, which load them while the bodies are checked
-    const DiagnosticEngine* engine // May be nil: asked whether soft errors were reported
+    const DiagnosticEngine* engine = nil<const DiagnosticEngine*> // May be nil: asked whether soft errors were reported
     public CompileProgress* progress = nil<CompileProgress*> // May be nil: told when a module is checked for the first time
     bool hardError = false // A check reported a hard error, in a visit or on demand
 }
@@ -59,8 +59,6 @@ public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* int
     this.consts = consts;
     this.calls = calls;
     this.runtimeHooks = runtimeHooks;
-    this.engine = nil<const DiagnosticEngine*>;
-    this.progress = nil<CompileProgress*>;
 }
 
 public p BodyVisitor.setEngine(const DiagnosticEngine* engine) {

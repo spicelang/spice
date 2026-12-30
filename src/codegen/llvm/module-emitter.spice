@@ -42,13 +42,13 @@ public type ModuleEmitter struct {
     const ModelView* model
     const SirBodyTable* bodies
     bool generateTestMain
-    public bool isRttiRuntime // The module is the runtime of the type information, which has no vtable of `TypeInfo` to point to
-    public bool isLibcRuntime // The module is the freestanding libc runtime, whose public functions are weak, so that the program can bring its own
+    public bool isRttiRuntime = false // The module is the runtime of the type information, which has no vtable of `TypeInfo` to point to
+    public bool isLibcRuntime = false // The module is the freestanding libc runtime, whose public functions are weak, so that the program can bring its own
     VTableEmitter vtables
-    public const ShardPlan* shardPlan // How the module is split, `nil` if it is not
-    public unsigned int shard // The shard that this unit holds. The shard 0 holds everything that no family claims
-    public TestMainEmitter* testMain // Set for the main module of a test build: emits the test main
-    public const Vector<TestSuiteSpec>* testSuites // The tests that the test main calls
+    public const ShardPlan* shardPlan = nil<const ShardPlan*> // How the module is split, `nil` if it is not
+    public unsigned int shard = 0u // The shard that this unit holds. The shard 0 holds everything that no family claims
+    public TestMainEmitter* testMain = nil<TestMainEmitter*> // Set for the main module of a test build: emits the test main
+    public const Vector<TestSuiteSpec>* testSuites = nil<const Vector<TestSuiteSpec>*> // The tests that the test main calls
     public Vector<String> incompleteBodies // The signatures of the functions whose body the checker could not finish (a construct of a later work package)
 }
 
@@ -64,13 +64,7 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
     this.model = model;
     this.bodies = bodies;
     this.generateTestMain = generateTestMain;
-    this.isRttiRuntime = false;
-    this.isLibcRuntime = false;
     this.vtables = VTableEmitter(functions, unit, instances, model);
-    this.shardPlan = nil<const ShardPlan*>;
-    this.shard = 0u;
-    this.testMain = nil<TestMainEmitter*>;
-    this.testSuites = nil<const Vector<TestSuiteSpec>*>;
 }
 
 /**

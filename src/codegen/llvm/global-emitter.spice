@@ -38,14 +38,14 @@ public type GlobalEmitter struct {
     const DeclTable* decls
     ResolvedTables* resolved
     const Interner* interner
-    public const ModelView* model // For the debug info of the globals, `nil` without
-    public unsigned int shard // The shard of the unit. Only the shard 0 defines the globals of the module, the others declare them
-    public FnEmitContext* functions // For the functions that a computed value refers to, `nil` without
-    public FunctionEmitter* lambdas // For the lambdas that a computed value refers to, `nil` without
+    public const ModelView* model = nil<const ModelView*> // For the debug info of the globals, `nil` without
+    public unsigned int shard = 0u // The shard of the unit. Only the shard 0 defines the globals of the module, the others declare them
+    public FnEmitContext* functions = nil<FnEmitContext*> // For the functions that a computed value refers to, `nil` without
+    public FunctionEmitter* lambdas = nil<FunctionEmitter*> // For the lambdas that a computed value refers to, `nil` without
     Vector<DeclId> lambdaGlobals // The globals that wait for `emitLambdaGlobals`
     String lambdaPrefix // The name of the global whose lambdas are emitted
     UnorderedMap<unsigned int, llvm::Function> lambdaFunctions // The functions of the lambdas of that global, by the index of the body
-    bool typesOnly // Only the type of a constant is needed: no function is emitted for it
+    bool typesOnly = false // Only the type of a constant is needed: no function is emitted for it
 }
 
 public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, ResolvedTables* resolved, const Interner* interner) {
@@ -54,11 +54,6 @@ public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const Dec
     this.decls = decls;
     this.resolved = resolved;
     this.interner = interner;
-    this.model = nil<const ModelView*>;
-    this.shard = 0u;
-    this.functions = nil<FnEmitContext*>;
-    this.lambdas = nil<FunctionEmitter*>;
-    this.typesOnly = false;
 }
 
 /**

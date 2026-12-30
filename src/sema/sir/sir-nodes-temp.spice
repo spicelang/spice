@@ -11,54 +11,32 @@ import "@/sema/sir/sir-node";
  * Node DROP
  */
 public type DropNode struct {
-    public SirHeader header
-    public SirId place // EXPR
-    public FunctionInstanceId dtorFn
-}
-
-public p DropNode.ctor() {
-    this.header = SirHeader(SirKind::DROP);
-    this.place = noSirId();
-    this.dtorFn = noFunctionInstanceId();
+    public SirHeader header = SirHeader(SirKind::DROP)
+    public SirId place = noSirId() // EXPR
+    public FunctionInstanceId dtorFn = noFunctionInstanceId()
 }
 
 /**
  * Node FREE
  */
 public type FreeNode struct {
-    public SirHeader header
-    public SirId heapPlace // EXPR
-}
-
-public p FreeNode.ctor() {
-    this.header = SirHeader(SirKind::FREE);
-    this.heapPlace = noSirId();
+    public SirHeader header = SirHeader(SirKind::FREE)
+    public SirId heapPlace = noSirId() // EXPR
 }
 
 /**
  * Node LIFETIME_END
  */
 public type LifetimeEndNode struct {
-    public SirHeader header
-    public LocalId local
-}
-
-public p LifetimeEndNode.ctor() {
-    this.header = SirHeader(SirKind::LIFETIME_END);
-    this.local = noLocalId();
+    public SirHeader header = SirHeader(SirKind::LIFETIME_END)
+    public LocalId local = noLocalId()
 }
 
 /**
  * Node EXPR_SCOPE
  */
 public type ExprScopeNode struct {
-    public SirHeader header
-    public SirId expr // EXPR
+    public SirHeader header = SirHeader(SirKind::EXPR_SCOPE)
+    public SirId expr = noSirId() // EXPR
     public SirRange cleanups // DROP or FREE or LIFETIME_END
-}
-
-public p ExprScopeNode.ctor() {
-    this.header = SirHeader(SirKind::EXPR_SCOPE);
-    this.expr = noSirId();
-    this.cleanups = SirRange();
 }

@@ -120,13 +120,8 @@ f<DeclId> FnRun.declOf(const string name) {
     return entry.decl;
 }
 
-// The first declaration of a function or procedure of the module
-f<DeclId> FnRun.functionOf(const string name) {
-    return this.functionOf(name, 0ul);
-}
-
-// The declaration of a name at a position, in the order of the candidates
-f<DeclId> FnRun.functionOf(const string name, unsigned long position) {
+// The declaration of a function or procedure of the module at a position, in the order of the candidates
+f<DeclId> FnRun.functionOf(const string name, unsigned long position = 0ul) {
     const CandidateList* list = this.index.findInModule(this.module, this.sym(name));
     assert list != nil<const CandidateList*>;
     return list.decls.get(position);

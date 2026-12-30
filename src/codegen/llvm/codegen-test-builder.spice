@@ -55,42 +55,27 @@ public type TestBodyBuilder struct {
     ConstPool consts
     SourceManager sources
     SirBody body
-    FileId file
-    public bool releaseBuild
-    public bool errorReturnTracing // A panic dumps the recorded error return trace
-    public bool useTBAAMetadata // The allocas carry `!type` and the typed loads and stores `!tbaa`
-    public bool noRedZone // Every function gets `noredzone`
-    public int debugInfo // 0: none, 1: line tables, 2: full debug info
-    public bool optimize // Run the pass pipeline on the module before it is printed
-    public TargetOptLevel optLevel // The opt level of the pipeline, if the module is optimized
-    public TargetSanitizer sanitizer // The sanitizer: the functions carry its attribute and the pipeline its pass
-    public bool useLifetimeMarkers // `llvm.lifetime.start/end` around the stack slots
+    FileId file = noFileId()
+    public bool releaseBuild = false
+    public bool errorReturnTracing = false // A panic dumps the recorded error return trace
+    public bool useTBAAMetadata = false // The allocas carry `!type` and the typed loads and stores `!tbaa`
+    public bool noRedZone = false // Every function gets `noredzone`
+    public int debugInfo = 0 // 0: none, 1: line tables, 2: full debug info
+    public bool optimize = false // Run the pass pipeline on the module before it is printed
+    public TargetOptLevel optLevel = TargetOptLevel::O0 // The opt level of the pipeline, if the module is optimized
+    public TargetSanitizer sanitizer = TargetSanitizer::NONE // The sanitizer: the functions carry its attribute and the pipeline its pass
+    public bool useLifetimeMarkers = false // `llvm.lifetime.start/end` around the stack slots
     public String objectPath // If set, the module is emitted as an object file to this path, after the pipeline
     public String assemblyText // Receives the assembly of the module, if an object path is set
     public String emitError // Receives the error of the object emitter, empty if the emit worked
-    public bool requestsLibMath // Receives whether the module needs libm for a double `%`
+    public bool requestsLibMath = false // Receives whether the module needs libm for a double `%`
     public DeclTable ownDecls // The declarations of the model that a test does not bring itself
     public InstanceTable instances
     public NameDisambiguator names
     public TestShapes shapes // The element lists of the structs of the test
     public String triple // The target triple of the test, empty for x86-64 Linux
     public SirBodyTable lambdaBodies // The bodies of the lambdas of the test
-    unsigned int nextNode // The node id of the next declaration of the test
-}
-
-public p TestBodyBuilder.ctor() {
-    this.file = noFileId();
-    this.releaseBuild = false;
-    this.errorReturnTracing = false;
-    this.useTBAAMetadata = false;
-    this.noRedZone = false;
-    this.debugInfo = 0;
-    this.optimize = false;
-    this.optLevel = TargetOptLevel::O0;
-    this.sanitizer = TargetSanitizer::NONE;
-    this.useLifetimeMarkers = false;
-    this.requestsLibMath = false;
-    this.nextNode = 1000u;
+    unsigned int nextNode = 1000u // The node id of the next declaration of the test
 }
 
 public f<QualType> TestBodyBuilder.simple(TypeKind kind) {
@@ -125,12 +110,8 @@ public f<SirId> TestBodyBuilder.localRef(LocalId local) {
     return this.body.store.addLocalRef(node, this.body.locals.get(local.index).valueType, Span());
 }
 
-public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init) {
-    return this.decl(local, kind, init, noFunctionInstanceId());
-}
-
-// A declaration that is built by a constructor: the default constructor, the copy constructor or the move constructor
-public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init, FunctionInstanceId ctorFn) {
+// A declaration, optionally built by a constructor: the default constructor, the copy constructor or the move constructor
+public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init, FunctionInstanceId ctorFn = noFunctionInstanceId()) {
     return this.declAt(local, kind, init, ctorFn, Span());
 }
 
@@ -198,12 +179,8 @@ public f<SirId> TestBodyBuilder.lifetimeEnd(LocalId local) {
     return this.body.store.addLifetimeEnd(node, QualType(), Span());
 }
 
-public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
-    this.setRoot(statements, Vector<SirId>());
-}
-
 // The statements of the body and the cleanups at its end
-public p TestBodyBuilder.setRoot(const Vector<SirId>& statements, const Vector<SirId>& exitCleanups) {
+public p TestBodyBuilder.setRoot(const Vector<SirId>& statements, const Vector<SirId>& exitCleanups = Vector<SirId>()) {
     BlockNode node;
     node.statements = this.body.store.addChildren(statements);
     node.exitCleanups = this.body.store.addChildren(exitCleanups);
@@ -211,16 +188,10 @@ public p TestBodyBuilder.setRoot(const Vector<SirId>& statements, const Vector<S
 }
 
 /**
- * Emit the body as a function into a fresh unit and return the printed IR. The module is verified
+ * Emit the body as a function into a fresh unit and return the printed IR. The module is verified. With a table of declarations, the global variables of the
+ * module 0 are emitted first
  */
-public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec) {
-    return emitIR(builder, spec, nil<DeclTable*>, nil<ResolvedTables*>);
-}
-
-/**
- * Emit the global variables of the module first (the declarations of the table of the module 0), then the body as a function
- */
-public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, DeclTable* decls, ResolvedTables* resolved) {
+public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, DeclTable* decls = nil<DeclTable*>, ResolvedTables* resolved = nil<ResolvedTables*>) {
     initializeLLVMTargets(false);
     TargetSettings settings = linuxSettings(true);
     if !builder.triple.isEmpty() {

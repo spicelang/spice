@@ -61,9 +61,9 @@ public type StructChecker struct {
     Span hookSpan // Where the errors of the instantiation of a callee are reported: the struct definition
     MemberQueries queries
     ModelEnv env
-    ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
+    ITypeRuntimeHooks* runtimeHooks = nil<ITypeRuntimeHooks*> // May be nil: the requests for runtime modules
     public Vector<unsigned long> unconstructedFields // The fields (by index) that the preamble of a constructor leaves unconstructed, and that have the type of a template parameter with a destructor or a copy that is not trivial
-    public bool hardErrorReported // A callee of an implicit member is not visible
+    public bool hardErrorReported = false // A callee of an implicit member is not visible
 }
 
 public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, ModuleId module, FileId file) {
@@ -75,8 +75,6 @@ public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* in
     this.file = file;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
     this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
-    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
-    this.hardErrorReported = false;
 }
 
 public p StructChecker.setRuntimeHooks(ITypeRuntimeHooks* hooks) {

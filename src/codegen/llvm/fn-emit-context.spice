@@ -80,22 +80,22 @@ public type FnEmitContext struct {
     public llvm::BasicBlock allocaInsertBlock // The entry block of the function: the allocas of all variables go there
     public llvm::Value allocaInsertInst // The last alloca of the entry block, `Value()` if there is none yet
     public Vector<llvm::Value> localAddrs // The address of each variable, indexed by `LocalId`. `Value()` as long as the variable has none
-    public LocalId resultLocal // The `result` variable of the body, `noLocalId()` for a procedure and for a body that has none
-    public bool blockTerminated // The current block ends in a terminator: the statements after it are unreachable and emit nothing
+    public LocalId resultLocal = noLocalId() // The `result` variable of the body, `noLocalId()` for a procedure and for a body that has none
+    public bool blockTerminated = false // The current block ends in a terminator: the statements after it are unreachable and emit nothing
     public llvm::Value preambleThis // The loaded this pointer that the statements of a preamble share, `Value()` outside of one or before the first use
     public CaptureLayout captureLayout // The captures of the lambda that the body belongs to
     public Vector<llvm::Value> captureAddrs // The address of each capture of the body of a lambda, by the index of the capture
-    public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
+    public unsigned long manifestationIndex = 0ul // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
     public String lambdaOwner // The function that a computed global has for its lambda and that this body belongs to: the lambdas in it are named after it. Else empty
     public String enclosingSignature // The signature of the function that the body belongs to, for the error return trace. Only set if the trace is on
-    public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
-    public bool unnamedFieldGeps // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field
-    public bool inCtorBody // The body of a constructor of the source: it binds the reference fields of `this`
-    public bool inPreamble // The statement is one of a preamble, which share the this pointer
-    public bool privateThis // The place that is emitted loads the this pointer on its own, the preamble does not share it: the calls on the fields in a generated copy constructor or destructor
+    public bool elideFieldGeps = false // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
+    public bool unnamedFieldGeps = false // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field
+    public bool inCtorBody = false // The body of a constructor of the source: it binds the reference fields of `this`
+    public bool inPreamble = false // The statement is one of a preamble, which share the this pointer
+    public bool privateThis = false // The place that is emitted loads the this pointer on its own, the preamble does not share it: the calls on the fields in a generated copy constructor or destructor
     public QualType returnType // The return type of a function, `QualType()` for a procedure
-    public bool returnsReference // The function returns a reference: `return x` returns the address of `x`
-    public bool returnsPointer // The function returns a pointer: a sized array that is returned decays to the address of its first item
+    public bool returnsReference = false // The function returns a reference: `return x` returns the address of `x`
+    public bool returnsPointer = false // The function returns a pointer: a sized array that is returned decays to the address of its first item
     public Vector<llvm::Value> tempAddrs // The address of each temporary of the body, indexed by `TempId`. `Value()` until the node that makes the temporary is emitted
     public UnorderedMap<unsigned int, unsigned int> valueTemps // The temporary that the value of a node is, by the index of the node (the producer): its `TempId`
     public UnorderedMap<unsigned int, unsigned int> argCopyTemps // The temporary that the copy of an argument is, by the index of the argument expression
@@ -113,16 +113,6 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.interner = interner;
     this.sources = sources;
     this.model = model;
-    this.resultLocal = noLocalId();
-    this.blockTerminated = false;
-    this.manifestationIndex = 0ul;
-    this.elideFieldGeps = false;
-    this.unnamedFieldGeps = false;
-    this.inCtorBody = false;
-    this.inPreamble = false;
-    this.privateThis = false;
-    this.returnsReference = false;
-    this.returnsPointer = false;
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         this.localAddrs.pushBack(llvm::Value());
     }

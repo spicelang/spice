@@ -23,11 +23,10 @@ public type ProbedMember struct {
  */
 public type MemberProbe struct {
     public Symbol placeholder // The member name that is asked about
-    public bool isAnswered
+    public bool isAnswered = false
     public Vector<ProbedMember> members
 }
 
 public p MemberProbe.ctor(Symbol placeholder) {
     this.placeholder = placeholder;
-    this.isAnswered = false;
 }

@@ -20,15 +20,10 @@ type TestEnv struct : IRelationsEnv {
     Vector<QualType> interfaces
     Vector<TypeId> fieldOwners
     Vector<QualType> firstFields
-    Symbol paramName
+    Symbol paramName = noSymbol()
     GenericParam param
-    bool sameScope
+    bool sameScope = true
     Vector<TypeId> spans // The structs that are marked with `core.compiler.arraySpan`
-}
-
-p TestEnv.ctor() {
-    this.paramName = noSymbol();
-    this.sameScope = true;
 }
 
 f<Vector<QualType>> TestEnv.getInterfaceTypes(TypeId structType) {

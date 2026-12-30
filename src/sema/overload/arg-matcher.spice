@@ -20,16 +20,10 @@ import "@/source/span";
  * The outcome of matching the arguments of a request against one candidate
  */
 public type ArgMatch struct {
-    public bool matched
-    public BindingRejection rejection // Set only if the candidate failed on the binding of an argument and on nothing else
-    public bool forceSubstantiation // Extra arguments of a vararg function, or a lambda with captures as argument
+    public bool matched = false
+    public BindingRejection rejection = BindingRejection::NONE // Set only if the candidate failed on the binding of an argument and on nothing else
+    public bool forceSubstantiation = false // Extra arguments of a vararg function, or a lambda with captures as argument
     public Vector<QualType> paramTypes // The parameters of the candidate as matched: substituted, with the extra arguments of a vararg call and the lambda captures
-}
-
-public p ArgMatch.ctor() {
-    this.matched = false;
-    this.rejection = BindingRejection::NONE;
-    this.forceSubstantiation = false;
 }
 
 /**

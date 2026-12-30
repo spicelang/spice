@@ -23,12 +23,8 @@ import "@/sema/types/type-store";
  * A vtable whose initializer is set when the module is complete: the methods that the segments point to are emitted after the vtable is declared
  */
 type PendingVTable struct {
-    public TypeId typeId // The struct or the interface
+    public TypeId typeId = noTypeId() // The struct or the interface
     public llvm::Value typeInfo
-}
-
-public p PendingVTable.ctor() {
-    this.typeId = noTypeId();
 }
 
 /**
@@ -40,7 +36,7 @@ public type VTableEmitter struct {
     CodegenUnit* unit
     const InstanceTable* instances
     const ModelView* model
-    public bool isRttiRuntime // The module is the runtime of the type information itself, which has no vtable of `TypeInfo` to point to
+    public bool isRttiRuntime = false // The module is the runtime of the type information itself, which has no vtable of `TypeInfo` to point to
     Vector<PendingVTable> pending
 }
 
@@ -49,7 +45,6 @@ public p VTableEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
     this.unit = unit;
     this.instances = instances;
     this.model = model;
-    this.isRttiRuntime = false;
 }
 
 /**

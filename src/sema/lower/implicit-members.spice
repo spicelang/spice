@@ -73,15 +73,15 @@ public type ImplicitMemberLowering struct {
     Symbol thisName
     Symbol otherName
     // The body that is built
-    SirBody* body
-    const StructInstance* instance
+    SirBody* body = nil<SirBody*>
+    const StructInstance* instance = nil<const StructInstance*>
     StructInstanceId instanceId
-    LocalId thisLocal
-    LocalId otherLocal
+    LocalId thisLocal = noLocalId()
+    LocalId otherLocal = noLocalId()
     // The substantiations of the function instances, in the order of the instances, by the key of their declaration and `this` type. Searching all instances for
     // every member of a struct would take quadratic time
     UnorderedMap<unsigned long, Vector<unsigned int>> substantiations
-    unsigned long indexedInstances // Number of function instances that are in `substantiations`
+    unsigned long indexedInstances = 0ul // Number of function instances that are in `substantiations`
 }
 
 public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, Interner* interner, bool zeroFields, IFieldDefaultChecker* defaults = nil<IFieldDefaultChecker*>) {
@@ -92,11 +92,6 @@ public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, In
     this.zeroFields = zeroFields;
     this.thisName = interner.intern("this");
     this.otherName = interner.intern("other");
-    this.body = nil<SirBody*>;
-    this.instance = nil<const StructInstance*>;
-    this.thisLocal = noLocalId();
-    this.otherLocal = noLocalId();
-    this.indexedInstances = 0ul;
 }
 
 f<unsigned long> getSubstantiationKey(DeclId decl, TypeId thisType) {

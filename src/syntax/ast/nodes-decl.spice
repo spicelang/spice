@@ -11,354 +11,202 @@ import "@/syntax/ast/ast-node";
  * Node MAIN_FCT_DEF
  */
 public type MainFctDefNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId paramLst // PARAM_LST (optional)
-    public NodeId body // STMT_LST
+    public AstHeader header = AstHeader(AstNodeKind::MAIN_FCT_DEF)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId paramLst = noNodeId() // PARAM_LST (optional)
+    public NodeId body = noNodeId() // STMT_LST
     public Span nameSpan
-}
-
-public p MainFctDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::MAIN_FCT_DEF);
-    this.attrs = noNodeId();
-    this.paramLst = noNodeId();
-    this.body = noNodeId();
-    this.nameSpan = Span();
 }
 
 /**
  * Node FCT_NAME
  */
 public type FctNameNode struct {
-    public AstHeader header
-    public Symbol name
-    public Symbol structName
-    public Symbol fqName
+    public AstHeader header = AstHeader(AstNodeKind::FCT_NAME)
+    public Symbol name = noSymbol()
+    public Symbol structName = noSymbol()
+    public Symbol fqName = noSymbol()
     public SmallVec<Symbol> nameFragments
     public Span structNameSpan
     public Span nameSpan
-}
-
-public p FctNameNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FCT_NAME);
-    this.name = noSymbol();
-    this.structName = noSymbol();
-    this.fqName = noSymbol();
-    this.structNameSpan = Span();
-    this.nameSpan = Span();
 }
 
 /**
  * Node FCT_DEF
  */
 public type FctDefNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId returnType // DATA_TYPE
-    public NodeId name // FCT_NAME
-    public NodeId templateTypeLst // TYPE_LST (optional)
-    public NodeId paramLst // PARAM_LST (optional)
-    public NodeId body // STMT_LST
-    public bool isMethod
-}
-
-public p FctDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FCT_DEF);
-    this.attrs = noNodeId();
-    this.qualifierLst = noNodeId();
-    this.returnType = noNodeId();
-    this.name = noNodeId();
-    this.templateTypeLst = noNodeId();
-    this.paramLst = noNodeId();
-    this.body = noNodeId();
-    this.isMethod = false;
+    public AstHeader header = AstHeader(AstNodeKind::FCT_DEF)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId returnType = noNodeId() // DATA_TYPE
+    public NodeId name = noNodeId() // FCT_NAME
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
+    public NodeId paramLst = noNodeId() // PARAM_LST (optional)
+    public NodeId body = noNodeId() // STMT_LST
+    public bool isMethod = false
 }
 
 /**
  * Node PROC_DEF
  */
 public type ProcDefNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId name // FCT_NAME
-    public NodeId templateTypeLst // TYPE_LST (optional)
-    public NodeId paramLst // PARAM_LST (optional)
-    public NodeId body // STMT_LST
-    public bool isMethod
-}
-
-public p ProcDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::PROC_DEF);
-    this.attrs = noNodeId();
-    this.qualifierLst = noNodeId();
-    this.name = noNodeId();
-    this.templateTypeLst = noNodeId();
-    this.paramLst = noNodeId();
-    this.body = noNodeId();
-    this.isMethod = false;
+    public AstHeader header = AstHeader(AstNodeKind::PROC_DEF)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId name = noNodeId() // FCT_NAME
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
+    public NodeId paramLst = noNodeId() // PARAM_LST (optional)
+    public NodeId body = noNodeId() // STMT_LST
+    public bool isMethod = false
 }
 
 /**
  * Node STRUCT_DEF
  */
 public type StructDefNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId templateTypeLst // TYPE_LST (optional)
-    public NodeId interfaceTypeLst // TYPE_LST (optional)
+    public AstHeader header = AstHeader(AstNodeKind::STRUCT_DEF)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
+    public NodeId interfaceTypeLst = noNodeId() // TYPE_LST (optional)
     public ChildRange fields // FIELD
-    public Symbol structName
+    public Symbol structName = noSymbol()
     public Span nameSpan
-}
-
-public p StructDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::STRUCT_DEF);
-    this.attrs = noNodeId();
-    this.qualifierLst = noNodeId();
-    this.templateTypeLst = noNodeId();
-    this.interfaceTypeLst = noNodeId();
-    this.fields = ChildRange();
-    this.structName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node INTERFACE_DEF
  */
 public type InterfaceDefNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId templateTypeLst // TYPE_LST (optional)
+    public AstHeader header = AstHeader(AstNodeKind::INTERFACE_DEF)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
     public ChildRange signatures // SIGNATURE
-    public Symbol interfaceName
+    public Symbol interfaceName = noSymbol()
     public Span nameSpan
-}
-
-public p InterfaceDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::INTERFACE_DEF);
-    this.attrs = noNodeId();
-    this.qualifierLst = noNodeId();
-    this.templateTypeLst = noNodeId();
-    this.signatures = ChildRange();
-    this.interfaceName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node UNION_DEF
  */
 public type UnionDefNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId templateTypeLst // TYPE_LST (optional)
+    public AstHeader header = AstHeader(AstNodeKind::UNION_DEF)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
     public ChildRange fields // FIELD
-    public Symbol unionName
+    public Symbol unionName = noSymbol()
     public Span nameSpan
-}
-
-public p UnionDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::UNION_DEF);
-    this.attrs = noNodeId();
-    this.qualifierLst = noNodeId();
-    this.templateTypeLst = noNodeId();
-    this.fields = ChildRange();
-    this.unionName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node ENUM_DEF
  */
 public type EnumDefNode struct {
-    public AstHeader header
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId itemLst // ENUM_ITEM_LST
-    public Symbol enumName
+    public AstHeader header = AstHeader(AstNodeKind::ENUM_DEF)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId itemLst = noNodeId() // ENUM_ITEM_LST
+    public Symbol enumName = noSymbol()
     public Span nameSpan
-}
-
-public p EnumDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ENUM_DEF);
-    this.qualifierLst = noNodeId();
-    this.itemLst = noNodeId();
-    this.enumName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node GENERIC_TYPE_DEF
  */
 public type GenericTypeDefNode struct {
-    public AstHeader header
-    public NodeId typeAltsLst // TYPE_ALTS_LST
-    public Symbol typeName
+    public AstHeader header = AstHeader(AstNodeKind::GENERIC_TYPE_DEF)
+    public NodeId typeAltsLst = noNodeId() // TYPE_ALTS_LST
+    public Symbol typeName = noSymbol()
     public Span nameSpan
-}
-
-public p GenericTypeDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::GENERIC_TYPE_DEF);
-    this.typeAltsLst = noNodeId();
-    this.typeName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node ALIAS_DEF
  */
 public type AliasDefNode struct {
-    public AstHeader header
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId dataType // DATA_TYPE
-    public Symbol aliasName
+    public AstHeader header = AstHeader(AstNodeKind::ALIAS_DEF)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId dataType = noNodeId() // DATA_TYPE
+    public Symbol aliasName = noSymbol()
     public Span nameSpan
-}
-
-public p AliasDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ALIAS_DEF);
-    this.qualifierLst = noNodeId();
-    this.dataType = noNodeId();
-    this.aliasName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node GLOBAL_VAR_DEF
  */
 public type GlobalVarDefNode struct {
-    public AstHeader header
-    public NodeId dataType // DATA_TYPE
-    public NodeId constant // CONSTANT (optional)
-    public NodeId value // EXPR (optional)
-    public Symbol varName
+    public AstHeader header = AstHeader(AstNodeKind::GLOBAL_VAR_DEF)
+    public NodeId dataType = noNodeId() // DATA_TYPE
+    public NodeId constant = noNodeId() // CONSTANT (optional)
+    public NodeId value = noNodeId() // EXPR (optional)
+    public Symbol varName = noSymbol()
     public Span nameSpan
-}
-
-public p GlobalVarDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::GLOBAL_VAR_DEF);
-    this.dataType = noNodeId();
-    this.constant = noNodeId();
-    this.value = noNodeId();
-    this.varName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node EXT_DECL
  */
 public type ExtDeclNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId returnType // DATA_TYPE (optional)
-    public NodeId argTypeLst // TYPE_LST_WITH_ELLIPSIS (optional)
-    public Symbol extFunctionName
+    public AstHeader header = AstHeader(AstNodeKind::EXT_DECL)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId returnType = noNodeId() // DATA_TYPE (optional)
+    public NodeId argTypeLst = noNodeId() // TYPE_LST_WITH_ELLIPSIS (optional)
+    public Symbol extFunctionName = noSymbol()
     public Span nameSpan
-}
-
-public p ExtDeclNode.ctor() {
-    this.header = AstHeader(AstNodeKind::EXT_DECL);
-    this.attrs = noNodeId();
-    this.returnType = noNodeId();
-    this.argTypeLst = noNodeId();
-    this.extFunctionName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node IMPORT_DEF
  */
 public type ImportDefNode struct {
-    public AstHeader header
-    public Symbol importPath
-    public Symbol importName
+    public AstHeader header = AstHeader(AstNodeKind::IMPORT_DEF)
+    public Symbol importPath = noSymbol()
+    public Symbol importName = noSymbol()
     public Span nameSpan
-}
-
-public p ImportDefNode.ctor() {
-    this.header = AstHeader(AstNodeKind::IMPORT_DEF);
-    this.importPath = noSymbol();
-    this.importName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node ENUM_ITEM
  */
 public type EnumItemNode struct {
-    public AstHeader header
-    public NodeId value // EXPR (optional)
-    public Symbol itemName
+    public AstHeader header = AstHeader(AstNodeKind::ENUM_ITEM)
+    public NodeId value = noNodeId() // EXPR (optional)
+    public Symbol itemName = noSymbol()
     public Span valueSpan
     public Span nameSpan
-}
-
-public p EnumItemNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ENUM_ITEM);
-    this.value = noNodeId();
-    this.itemName = noSymbol();
-    this.valueSpan = Span();
-    this.nameSpan = Span();
 }
 
 /**
  * Node ENUM_ITEM_LST
  */
 public type EnumItemLstNode struct {
-    public AstHeader header
+    public AstHeader header = AstHeader(AstNodeKind::ENUM_ITEM_LST)
     public ChildRange items // ENUM_ITEM
-}
-
-public p EnumItemLstNode.ctor() {
-    this.header = AstHeader(AstNodeKind::ENUM_ITEM_LST);
-    this.items = ChildRange();
 }
 
 /**
  * Node FIELD
  */
 public type FieldNode struct {
-    public AstHeader header
-    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
-    public NodeId dataType // DATA_TYPE
-    public NodeId defaultValue // EXPR (optional)
-    public Symbol fieldName
+    public AstHeader header = AstHeader(AstNodeKind::FIELD)
+    public NodeId attrs = noNodeId() // TOP_LEVEL_DEF_ATTR (optional)
+    public NodeId dataType = noNodeId() // DATA_TYPE
+    public NodeId defaultValue = noNodeId() // EXPR (optional)
+    public Symbol fieldName = noSymbol()
     public Span nameSpan
-}
-
-public p FieldNode.ctor() {
-    this.header = AstHeader(AstNodeKind::FIELD);
-    this.attrs = noNodeId();
-    this.dataType = noNodeId();
-    this.defaultValue = noNodeId();
-    this.fieldName = noSymbol();
-    this.nameSpan = Span();
 }
 
 /**
  * Node SIGNATURE
  */
 public type SignatureNode struct {
-    public AstHeader header
-    public NodeId qualifierLst // QUALIFIER_LST (optional)
-    public NodeId returnType // DATA_TYPE (optional)
-    public NodeId templateTypeLst // TYPE_LST (optional)
-    public NodeId paramTypeLst // TYPE_LST (optional)
-    public Symbol methodName
-    public SignatureType signatureType
+    public AstHeader header = AstHeader(AstNodeKind::SIGNATURE)
+    public NodeId qualifierLst = noNodeId() // QUALIFIER_LST (optional)
+    public NodeId returnType = noNodeId() // DATA_TYPE (optional)
+    public NodeId templateTypeLst = noNodeId() // TYPE_LST (optional)
+    public NodeId paramTypeLst = noNodeId() // TYPE_LST (optional)
+    public Symbol methodName = noSymbol()
+    public SignatureType signatureType = SignatureType::TYPE_NONE
     public Span nameSpan
-}
-
-public p SignatureNode.ctor() {
-    this.header = AstHeader(AstNodeKind::SIGNATURE);
-    this.qualifierLst = noNodeId();
-    this.returnType = noNodeId();
-    this.templateTypeLst = noNodeId();
-    this.paramTypeLst = noNodeId();
-    this.methodName = noSymbol();
-    this.signatureType = SignatureType::TYPE_NONE;
-    this.nameSpan = Span();
 }

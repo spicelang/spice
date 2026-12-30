@@ -52,13 +52,12 @@ import "@/source/span";
  */
 public type ExprEmitter struct {
     public FnEmitContext* fnCtx
-    public ILambdaEmitter* lambdas // Emits the function of a lambda, `nil` where no lambda occurs
+    public ILambdaEmitter* lambdas = nil<ILambdaEmitter*> // Emits the function of a lambda, `nil` where no lambda occurs
     OpEmitter opEmitter
 }
 
 public p ExprEmitter.ctor(FnEmitContext* ctx) {
     this.fnCtx = ctx;
-    this.lambdas = nil<ILambdaEmitter*>;
     this.opEmitter = OpEmitter(ctx);
 }
 

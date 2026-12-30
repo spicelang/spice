@@ -22,11 +22,7 @@ public type Qualifiers struct {
     public unsigned int bits
 }
 
-public p Qualifiers.ctor() {
-    this.bits = 0u;
-}
-
-public p Qualifiers.ctor(unsigned int bits) {
+public p Qualifiers.ctor(unsigned int bits = 0u) {
     this.bits = bits;
 }
 
