@@ -1,0 +1,88 @@
+// A ternary is a value if one of its sides is a temporary, so it never refers to the temporary, and never to the variable on the other side
+
+type Point struct {
+    int x
+    int y
+}
+
+type Counted struct {
+    int id
+}
+
+p Counted.ctor(int id) {
+    this.id = id;
+}
+
+p Counted.ctor(const Counted& other) {
+    this.id = other.id + 1;
+    printf("copy ");
+}
+
+f<Point> makePoint() {
+    return Point{10, 20};
+}
+
+f<Counted> makeCounted() {
+    return Counted(100);
+}
+
+f<int> changesOnlyTheCopy(bool flag) {
+    Point point = Point{1, 2};
+    Point& ref = point;
+    dyn selected = flag ? ref : makePoint();
+    selected.x = 5;
+    int number = 3;
+    int& numberRef = number;
+    dyn selectedNumber = flag ? numberRef : 4;
+    selectedNumber++;
+    dyn negated = flag ? number : -number;
+    negated++;
+    return point.x * 1000 + selected.y * 10 + number;
+}
+
+static_assert(changesOnlyTheCopy(true) == 1023, "copies the variable");
+static_assert(changesOnlyTheCopy(false) == 1203, "takes the temporary");
+
+p testPoint(Point& ref, bool flag) {
+    dyn selected = flag ? ref : makePoint();
+    selected.x += 5;
+    const Point& bound = flag ? ref : makePoint();
+    printf("selected: %d, bound: %d, variable: %d\n", selected.x, bound.x, ref.x);
+}
+
+p testCounted(Counted& ref, bool flag) {
+    dyn selected = flag ? ref : makeCounted();
+    selected.id += 5;
+    printf("selected: %d, variable: %d\n", selected.id, ref.id);
+}
+
+p testNumber(int& ref, bool flag) {
+    dyn selected = flag ? ref : 7;
+    selected += 5;
+    dyn negated = flag ? -ref : ref;
+    negated += 5;
+    printf("selected: %d, negated: %d, variable: %d\n", selected, negated, ref);
+}
+
+p testTwoReferences(int& ref, bool flag) {
+    int other = 9;
+    int& selected = flag ? ref : other;
+    selected++;
+    printf("variable: %d, other: %d\n", ref, other);
+}
+
+f<int> main() {
+    Point point = Point{1, 2};
+    testPoint(point, true);
+    testPoint(point, false);
+    Counted counted = Counted(1);
+    testCounted(counted, true);
+    testCounted(counted, false);
+    int number = 3;
+    testNumber(number, true);
+    testNumber(number, false);
+    testTwoReferences(number, true);
+    testTwoReferences(number, false);
+    assert changesOnlyTheCopy(true) == 1023;
+    assert changesOnlyTheCopy(false) == 1203;
+}

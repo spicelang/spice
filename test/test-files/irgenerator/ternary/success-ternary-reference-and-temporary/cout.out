@@ -1,0 +1,8 @@
+selected: 6, bound: 1, variable: 1
+selected: 15, bound: 10, variable: 1
+copy selected: 7, variable: 1
+selected: 105, variable: 1
+selected: 8, negated: 2, variable: 3
+selected: 12, negated: 8, variable: 3
+variable: 4, other: 9
+variable: 4, other: 10

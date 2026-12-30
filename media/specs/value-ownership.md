@@ -203,15 +203,16 @@ correct.
 | 5     | SIR verifier                                                        | New gaps fail at compile time       |
 | 6     | Destructors for array elements, with a release note                 | The array leak is gone              |
 
-Phase 3 is done for declarations, assignments, returns, the fields of struct literals, the elements of array literals, the
-sides of a ternary, by-value arguments, also the ones of `__new` and `__placement_new`, the operands of overloaded operators
-and the items of `foreach`. An assignment to a reference writes its referent. A reference field is always bound, except in
-the constructor that initializes it, so its referent is destructed like any other value that is overwritten. An external
-function does not destruct its parameters, so it always gets a copy, that the caller destructs. The item of a `foreach` is a
-reference to a value of the iterator or a copy of it, and the loop destructs the value of an initializer before. An iterator
-that is not made by the loop belongs to somebody else, so the loop does not destruct it. What is left is the type of a
-ternary with a reference and a temporary, that needs no destructor: it is a reference, that may refer to the temporary. The
-action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor is copied bit by bit.
+Phase 3 is done: declarations, assignments, returns, the fields of struct literals, the elements of array literals, the
+sides of a ternary, by-value arguments, also the ones of `__new` and `__placement_new`, the operands of overloaded
+operators and the items of `foreach`. An assignment to a reference writes its referent. A reference field is always
+bound, except in the constructor that initializes it, so its referent is destructed like any other value that is
+overwritten. An external function does not destruct its parameters, so it always gets a copy, that the caller destructs.
+The item of a `foreach` is a reference to a value of the iterator or a copy of it, and the loop destructs the value of
+an initializer before. An iterator that is not made by the loop belongs to somebody else, so the loop does not destruct
+it. A ternary is a reference only if both sides refer to a place. Next to a temporary, it is a value, also for a struct
+that needs no destructor. The action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor
+is copied bit by bit.
 
 The pointee of a `heap T*` is a `T` without the `heap` qualifier, which belongs to the pointer. So `*ptr` is copied like any
 other place, and the pointer still owns its pointee.

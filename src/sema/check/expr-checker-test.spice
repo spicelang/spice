@@ -370,11 +370,18 @@ f<bool> testMissingReturnIsNotReportedForAnIncompleteBody() {
     return true;
 }
 
-// A literal has no entry, so the reference comes from the variable on either side
+// A temporary on either side makes the result a value, because a reference to it would dangle
 #[test]
-f<bool> testTernaryWithALiteralKeepsTheReferenceOfTheVariable() {
-    ExprRun run = ExprRun("p test(int& r, bool b) {\n    int& first = b ? r : 0;\n    int& second = b ? 0 : r;\n}\n");
-    assert run.isClean();
+f<bool> testTernaryWithATemporaryIsNoReference() {
+    const string message = "Temporary values can only be bound to const reference variables/fields";
+    ExprRun literal = ExprRun("p test(int& r, bool b) {\n    int& first = b ? r : 0;\n}\n");
+    assert literal.reported(message);
+    ExprRun swapped = ExprRun("p test(int& r, bool b) {\n    int& first = b ? 0 : r;\n}\n");
+    assert swapped.reported(message);
+    ExprRun operatorResult = ExprRun("f<int&> test(int& r, bool b) {\n    return b ? -r : r;\n}\n");
+    assert operatorResult.reported(message);
+    ExprRun constReference = ExprRun("p test(int& r, bool b) {\n    const int& first = b ? r : 0;\n    int second = b ? 0 : r;\n}\n");
+    assert constReference.isClean();
     return true;
 }
 

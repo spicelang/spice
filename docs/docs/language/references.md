@@ -122,8 +122,8 @@ f<int> main() {
 
 ## Usage - ternary expressions
 
-If both operands of a ternary expression are lvalues (variables, fields, ...), the result is a reference to the selected
-operand. It can be bound to a non-const reference and modified through it, without copying anything:
+If both operands of a ternary expression are lvalues (variables, fields, references, ...), the result is a reference to
+the selected operand. It can be bound to a non-const reference and modified through it, without copying anything:
 
 ```spice
 int a = 1;
@@ -134,6 +134,7 @@ selected = 42;
 printf("%d %d", a, b); // Prints 1 42
 ```
 
-If at least one operand is a temporary value (e.g. a literal or the result of a function call), the ternary expression
-yields a copy of the selected operand instead. Such a value can only be bound to a const reference. If only one of two
-lvalues is const, the result is a const reference, so it can not be bound to a non-const reference either.
+If at least one operand is a temporary value (e.g. a literal or a value that a function call or an operator returns),
+the ternary expression yields a value instead, also if the other operand is a reference: an lvalue is copied if it is
+selected. Such a value can only be bound to a const reference. If only one of two lvalues is const, the result is a
+const reference, so it can not be bound to a non-const reference either.

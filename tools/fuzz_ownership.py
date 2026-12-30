@@ -63,6 +63,7 @@ SOURCES = {
     "deref": Source("*ptr", PLACE),
     "ternaryPlace": Source("(flag ? a : b)", PLACE, True),
     "ternaryMixed": Source("(flag ? a : make())", PLACE),
+    "ternaryMixedCall": Source("(flag ? getRef(a) : make())", PLACE),
     "ctorCall": Source("{T}()", OWNED),
     "valueCall": Source("make()", OWNED),
     "assignment": Source("(a = b)", PLACE, copies=1),
@@ -202,9 +203,6 @@ def known_failures() -> dict[str, str]:
     return {
         # An array literal rejects a value of a reference type next to a value
         **group("rejected", "arrayLiteral", references, everything),
-        # A ternary with a reference and a temporary, that needs no destructor, is a reference
-        **group("rejected", "arrayLiteral", "ternaryMixed", "trivial copyOnly"),
-        **group("operations", "declDyn", "ternaryMixed", "copyOnly"),
         # A struct, that cannot be copied, gets a copy of one pointee
         **{case.name: "accepted" for case in cases if case.kind == "heap" and needs_copy(case)
            and not (case.destination == "arrayLiteral" and case.source in references.split())},
