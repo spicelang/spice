@@ -113,6 +113,7 @@ DESTINATIONS = {
     "returnValue": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    return {e};\n}}", elides_local=True),
     "resultVar": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    result = {e};\n}}"),
     "pushBack": Destination("Vector<{T}> x;\n    BEGIN x.pushBack({e});", counts=False, copies_always=True),
+    "lambdaValue": Destination("dyn l = () -> {e};\n    BEGIN {T} x = l();"),
     "inLambda": Destination("p() l = p() {{ {T} x = {e}; }};\n    BEGIN l();"),
 }
 

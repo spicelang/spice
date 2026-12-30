@@ -96,7 +96,6 @@ type OwnershipAction enum {
     TAKE_OVER, // OWNED: the destination is the new owner, the temporary is no longer tracked
     MOVE,      // EXPIRING: move ctor, else copy ctor
     COPY,      // PLACE: copy ctor
-    TRIVIAL,   // The type needs no ctor: a bit copy is correct
     ELIDE      // A local that a return passes on
 }
 
@@ -154,9 +153,24 @@ copy constructor; their containers have to be checked for copies.
 
 ### 4. A check on the SIR
 
-A verifier pass runs behind the body checker in debug and test builds. For every node that stores a struct value into an
-owning slot, it requires a recorded action. `TRIVIAL` on a type that is not trivially copyable is an internal compiler
-error. This catches a destination that nobody taught about ownership, even if no test runs the program.
+A verifier pass (`src/sema/sir/ownership-verifier.spice`) runs behind the lowering, in compilers that are built in debug
+mode. The tests and the matrix run with such a compiler. For every node that stores a struct value into an owning slot,
+it compares what the node records with the value:
+
+- A copy or a move names its constructor.
+- A value that is taken over is a temporary, and its scope does not destruct it any more.
+- A local variable that a return passes on is the `handedLocal` of the return.
+- A bit copy without any of these needs a struct that is trivially copyable.
+- An assignment in an `unsafe` block, that copies the bits on purpose, has a kind of its own (`AssignKind::BIT_COPY`).
+
+Everything else is an internal compiler error at the place of the node. This catches a destination that nobody taught
+about ownership, even if no test runs the program. The nodes have no field for the action: it would repeat what they
+record already, and could be wrong itself. Instead of an action `TRIVIAL`, the verifier asks whether the type is
+trivially copyable.
+
+Until arrays destruct their elements, a struct that needs a copy constructor only for the elements of an array has none
+and is copied bit by bit, and a temporary in an array literal stays with its scope. The verifier accepts both. It does
+not look at the arguments of external functions either, which do not destruct them.
 
 ### 5. Array elements
 
@@ -211,8 +225,7 @@ overwritten. An external function does not destruct its parameters, so it always
 The item of a `foreach` is a reference to a value of the iterator or a copy of it, and the loop destructs the value of
 an initializer before. An iterator that is not made by the loop belongs to somebody else, so the loop does not destruct
 it. A ternary is a reference only if both sides refer to a place. Next to a temporary, it is a value, also for a struct
-that needs no destructor. The action `TRIVIAL` comes with phase 5: until then, a struct without a matching constructor
-is copied bit by bit.
+that needs no destructor.
 
 Phase 4 is done: a copy of a struct that cannot be copied is the error `COPY_CTOR_REQUIRED`, also for a struct with a
 field of a manual lifetime. A move of a struct is an error, too, if a field can neither be moved nor copied. The
@@ -220,6 +233,11 @@ explicit copies `T(value)` and `__new<T>(value)` report that the value does not 
 assignment of a subscript item in an `unsafe` block stays a bit copy. Every instantiation of a generic struct gets an
 implicit move constructor now: one that was made late had none, and its moves fell back to the implicit copy
 constructor.
+
+Phase 5 is done. The verifier found the value of an expression lambda (`() -> captured`), which was returned without a
+decision: a captured struct or a field was destructed twice, and the parameters and temporaries of the expression
+leaked. It is returned like the value of a return statement now. The default value of a field that names a global shared
+the memory of the global. The field gets a copy now, and so does a global that is initialized with another one.
 
 The pointee of a `heap T*` is a `T` without the `heap` qualifier, which belongs to the pointer. So `*ptr` is copied like any
 other place, and the pointer still owns its pointee.

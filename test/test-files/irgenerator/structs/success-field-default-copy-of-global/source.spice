@@ -1,0 +1,29 @@
+// TEST: --sanitizer=address
+// A field default that names a global copies it: the global keeps its memory
+f<String> makeGreeting() {
+    return String("a greeting, which is too long for the stack");
+}
+
+const String GREETING = makeGreeting();
+const String SAME = GREETING;
+
+type Message struct {
+    String text = GREETING
+    int count = 1
+}
+
+type T dyn;
+
+type Box<T> struct {
+    T value
+    String label = GREETING
+}
+
+f<int> main() {
+    Message first;
+    Message second;
+    first.text.append("!");
+    Box<int> box;
+    box.label.append("?");
+    printf("%s\n%s\n%s\n%s\n%s\n", first.text, second.text, box.label, GREETING, SAME);
+}

@@ -13,6 +13,7 @@ import "@/sema/lower/implicit-members";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
+import "@/sema/sir/ownership-verifier";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -262,7 +263,8 @@ f<bool> testVerifierAcceptsImplicitBodies() {
     BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
     elaborateDrops(run.sema, run.bodies);
     lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
-    const Vector<String> problems = verifySirBodies(run.bodies);
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    const Vector<SirProblem> problems = verifySirBodies(run.bodies, queries);
     assert problems.getSize() == 0ul;
     return true;
 }

@@ -1211,7 +1211,7 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
     const QualType lhsType = this.valueTypeOf(this.typeOf(frame, node.lhs));
     if this.isAggregateType(lhsType) {
         out = ConstValue();
-        const bool isPlainCopy = node.kind == AssignKind::STORE || (node.kind == AssignKind::MEMCPY && !isFunctionInstanceId(node.dtorFn));
+        const bool isPlainCopy = node.kind == AssignKind::STORE || node.kind == AssignKind::BIT_COPY || (node.kind == AssignKind::MEMCPY && !isFunctionInstanceId(node.dtorFn));
         if !isPlainCopy && node.kind != AssignKind::STEAL_TEMPORARY {
             return this.assignStruct(frame, node);
         }

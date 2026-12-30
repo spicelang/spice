@@ -10,6 +10,8 @@ import "@/sema/lower/drop-elaboration";
 import "@/base/id";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/sir/ownership-verifier";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -176,7 +178,8 @@ f<bool> testVerifierAcceptsTheLoweredBody() {
     BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test() {\n    for int i = 0; i < 3; i++ {\n        D b = D{2};\n        if check(make()) { break; }\n        if i == 1 { continue; }\n    }\n}\n").getRaw(), options);
     elaborateDrops(run.sema, run.bodies);
     assert run.isClean();
-    const Vector<String> problems = verifySirBodies(run.bodies);
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    const Vector<SirProblem> problems = verifySirBodies(run.bodies, queries);
     assert problems.getSize() == 0ul;
     return true;
 }

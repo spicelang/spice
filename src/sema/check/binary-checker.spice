@@ -397,8 +397,10 @@ f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
  * of the value that it overwrites. The lowering guards the destructor against the assignment of a variable to itself
  */
 p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const StructAssignment& outcome, bool isFieldDecl, bool isFieldInit, AssignNode& assign) {
-    if outcome.stealsTemporary || outcome.takesBitwise {
+    if outcome.stealsTemporary {
         assign.kind = AssignKind::STEAL_TEMPORARY;
+    } else if outcome.takesBitwise {
+        assign.kind = AssignKind::BIT_COPY;
     } else if isFunctionInstanceId(outcome.ctor) {
         assign.kind = outcome.isMove ? AssignKind::MOVE_ASSIGN : AssignKind::COPY_ASSIGN;
         assign.fnInstance = outcome.ctor;

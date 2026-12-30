@@ -200,7 +200,7 @@ public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node
     const llvm::Type llvmType = ctx.lower(structType);
     ExprResult res;
     res.ptr = lhsAddress;
-    if node.kind == AssignKind::STEAL_TEMPORARY {
+    if node.kind == AssignKind::STEAL_TEMPORARY || node.kind == AssignKind::BIT_COPY {
         // The rhs is evaluated and a temporary never aliases the target
         if isFunctionInstanceId(node.dtorFn) {
             emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());

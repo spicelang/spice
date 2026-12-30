@@ -1,0 +1,35 @@
+// TEST: --sanitizer=address
+// The value of an expression lambda is returned like the one of a return statement: a copy of what belongs to somebody else, and the temporary itself
+type Wrapper struct {
+    String text
+}
+
+f<String> make() {
+    return String("a new string, which is too long for the stack");
+}
+
+f<int> main() {
+    String captured = String("a captured string, which is too long for the stack");
+    Wrapper wrapper = Wrapper{String("a field, which is too long for the stack")};
+    dyn returnCaptured = () -> captured;
+    dyn returnField = (Wrapper& w) -> w.text;
+    dyn returnTemporary = () -> make();
+    dyn returnParam = (String s) -> s;
+    dyn returnEither = (bool flag) -> (flag ? captured : make());
+    dyn returnMoved = (String& s) -> move(s);
+    dyn returnReference = (String& s) -> s;
+    String a = returnCaptured();
+    String b = returnField(wrapper);
+    String c = returnTemporary();
+    String d = returnParam(captured);
+    String e = returnEither(true);
+    String g = returnEither(false);
+    String h = returnMoved(a);
+    returnReference(b).append("!");
+    printf("%s\n%s\n%s\n%s\n%s\n%s\n%s\n", captured, b, c, d, e, g, h);
+    printf("%s\n", wrapper.text);
+    // The parameters and the temporaries of the expression are destructed
+    dyn getParamLength = (String s) -> s.getLength();
+    dyn getTemporaryLength = () -> make().getLength();
+    printf("%d %d\n", getParamLength(captured), getTemporaryLength());
+}

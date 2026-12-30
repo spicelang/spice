@@ -9,6 +9,8 @@ import "std/type/types";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/sir/ownership-verifier";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
@@ -16,6 +18,7 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-store";
+import "@/source/span";
 
 /**
  * The checker of the SIR of a body after the lowering. It replaces `PostTypeCheckingVerifier`. A body that failed its check is not
@@ -26,12 +29,14 @@ import "@/sema/types/type-store";
  * - every call has a callee,
  * - every drop has a destructor, and every jump has a target,
  * - every local and temporary that a node names is one of the body.
+ *
+ * `verifySirBodies` also checks the owners of the struct values (`OwnershipVerifier`).
  */
 public type SirVerifier struct {
     const SirStore* store
     unsigned long localCount
     unsigned long tempCount
-    public Vector<String> problems
+    public Vector<SirProblem> problems
 }
 
 /**
@@ -44,7 +49,8 @@ public p SirVerifier.ctor(const SirBody& body) {
 }
 
 p SirVerifier.report(SirId id, const string problem) {
-    this.problems.pushBack(String(getSirKindName(this.store.getKind(id))) + "#" + toString(id.index) + ": " + problem);
+    const String message = String(getSirKindName(this.store.getKind(id))) + "#" + toString(id.index) + ": " + problem;
+    this.problems.pushBack(SirProblem{message, getSirHeader(*this.store, id).span});
 }
 
 // Whether the node is the kind of node that makes a value, and so has a type
@@ -74,7 +80,7 @@ public f<bool> SirVerifier.verify(SirId root) {
     while !work.isEmpty() {
         const SirId id = work.popBack();
         if id.index >= this.store.getNodeCount() {
-            this.problems.pushBack(String("A child refers to the node ") + toString(id.index) + ", which is not in the store");
+            this.problems.pushBack(SirProblem{String("A child refers to the node ") + toString(id.index) + ", which is not in the store", Span()});
             continue;
         }
         this.verifyNode(id);
@@ -186,19 +192,28 @@ p SirVerifier.verifyNode(SirId id) {
  * Verify every body of the table that was checked without an error
  *
  * @param bodies The bodies of the compilation
+ * @param queries The questions about the constructors of the structs, for the check of the ownership
  * @return The problems of all bodies, empty if the SIR is clean
  */
-public f<Vector<String>> verifySirBodies(const SirBodyTable& bodies) {
-    Vector<String> problems;
+public f<Vector<SirProblem>> verifySirBodies(const SirBodyTable& bodies, MemberQueries& queries) {
+    Vector<SirProblem> problems;
     for unsigned long i = 0ul; i < bodies.getCount(); i++ {
         const SirBody& body = bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
         if body.hasErrors || !isSirId(body.root) {
             continue;
         }
         SirVerifier verifier = SirVerifier(body);
-        verifier.verify(body.root);
+        const bool isComplete = verifier.verify(body.root);
         for unsigned long j = 0ul; j < verifier.problems.getSize(); j++ {
-            problems.pushBack(String("body ") + toString(i) + ": " + verifier.problems.get(j));
+            problems.pushBack(verifier.problems.get(j));
+        }
+        if !isComplete {
+            continue;
+        }
+        OwnershipVerifier ownership = OwnershipVerifier(body, queries);
+        ownership.verify(body.root);
+        for unsigned long j = 0ul; j < ownership.problems.getSize(); j++ {
+            problems.pushBack(ownership.problems.get(j));
         }
     }
     return problems;

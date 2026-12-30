@@ -241,6 +241,35 @@ public f<OwnershipAction> StructAssign.decideArg(NodeId node, const TypedExpr& v
 }
 
 /**
+ * The value of a place that has no node to name a constructor: a global variable or the default value of a field. A value that belongs to someone else is
+ * copied or moved by a constructor call around it
+ *
+ * @param node The node of the errors
+ * @param value The value
+ * @return The value, or the call that makes the copy
+ */
+public f<SirId> StructAssign.makeOwnValue(NodeId node, const TypedExpr& value) {
+    TypeStore& store = this.sema.types;
+    const QualType structType = toNonConst(removeReferenceWrapper(store, value.valueType));
+    const OwnershipAction action = is(store, structType, TypeKind::STRUCT) ? this.decide(value, false) : OwnershipAction::TAKE_OVER;
+    if action == OwnershipAction::TAKE_OVER {
+        return value.node;
+    }
+    CtorCallNode call;
+    call.ctorFn = action == OwnershipAction::MOVE ? this.implicitMoveCtor(structType, node) : this.implicitCopyCtor(structType, node);
+    if !isFunctionInstanceId(call.ctorFn) {
+        return value.node;
+    }
+    ArgNode arg;
+    arg.expr = value.node;
+    arg.passing = ArgPassing::BY_REF;
+    Vector<SirId> args;
+    args.pushBack(this.ctx.sir.addArg(arg, value.valueType, this.ctx.getSpan(node)));
+    call.args = this.ctx.sir.addChildren(args);
+    return this.ctx.sir.addCtorCall(call, structType, this.ctx.getSpan(node));
+}
+
+/**
  * A value that a literal or a call takes over, or the copy that is made for it, belongs to nobody until the literal is complete or the call is made. If a later
  * value can return an error out of it, the value has to be destructed on that path. Call it when all values are checked
  *
