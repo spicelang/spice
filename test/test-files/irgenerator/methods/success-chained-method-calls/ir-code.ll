@@ -75,11 +75,13 @@ define internal void @_ZN7Counter4ctorEv(ptr noundef nonnull align 8 dereference
   store ptr %0, ptr %this, align 8
   %3 = load ptr, ptr %this, align 8
   store i32 0, ptr %3, align 4
-  %4 = load ptr, ptr %this, align 8
-  %count.addr = getelementptr inbounds %struct.Counter, ptr %4, i64 0, i32 0
-  store i32 0, ptr %count.addr, align 4
+  %4 = getelementptr inbounds nuw %struct.Counter, ptr %3, i32 0, i32 1
+  store %struct.Square zeroinitializer, ptr %4, align 8
   %5 = load ptr, ptr %this, align 8
-  %square.addr = getelementptr inbounds %struct.Counter, ptr %5, i64 0, i32 1
+  %count.addr = getelementptr inbounds %struct.Counter, ptr %5, i64 0, i32 0
+  store i32 0, ptr %count.addr, align 4
+  %6 = load ptr, ptr %this, align 8
+  %square.addr = getelementptr inbounds %struct.Counter, ptr %6, i64 0, i32 1
   call void @_ZN6Square4ctorEi(ptr noundef nonnull align 8 dereferenceable(16) %2, i32 noundef 3)
   call void @llvm.memcpy.p0.p0.i64(ptr %square.addr, ptr %2, i64 16, i1 false)
   ret void

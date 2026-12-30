@@ -1,0 +1,123 @@
+type Id struct {
+    int value
+}
+
+p Id.ctor(int value = 0) {
+    this.value = value;
+}
+
+f<Id> makeId() {
+    return Id(7);
+}
+
+type Env struct {
+    int depth = 4
+    string name = "env"
+}
+
+p Env.ctor(int depth) {
+    this.depth = depth;
+}
+
+// It has no constructor without arguments, because `Env` has none. So nothing constructs a field of this type before its first assignment
+type Services struct {
+    int count = 5
+    Env env
+    int plain
+    String text
+    Id id = makeId() // No constant: zero until the struct is constructed
+}
+
+type Plain struct {
+    int a
+    int b
+}
+
+type Outer struct {
+    Services services
+    Plain plain
+    Env[2] envs
+    Services[2] many
+    int other
+}
+
+p Outer.ctor() {
+    this.other = 1;
+}
+
+type Assigning struct {
+    Env env
+}
+
+p Assigning.ctor() {
+    printf("before: %d %s\n", this.env.depth, this.env.name);
+    this.env = Env(9);
+}
+
+type T dyn;
+
+type Box<T> struct {
+    T value
+    int tag
+}
+
+p Box.ctor(int tag) {
+    this.tag = tag;
+}
+
+type Small struct {
+    int size = 3
+}
+
+p Small.ctor(int size) {
+    this.size = size;
+}
+
+// Fill the stack, so that a field that is not set does not happen to be zero
+p dirtyStack() {
+    int[256] values;
+    for int i = 0; i < 256; i++ {
+        values[i] = 1234567;
+    }
+    assert values[255] == 1234567;
+}
+
+p check() {
+    Outer outer;
+    printf("%d %d %s %d '%s' %d\n", outer.services.count, outer.services.env.depth, outer.services.env.name, outer.services.plain,
+        outer.services.text.getRaw(), outer.services.id.value);
+    printf("%d %d\n", outer.plain.a, outer.plain.b);
+    printf("%d %s\n", outer.envs[1].depth, outer.envs[1].name);
+    printf("%d %d %d\n", outer.many[1].count, outer.many[1].env.depth, outer.many[1].id.value);
+    outer.services.text = String("a text that is too long to be stored in place");
+    printf("%s\n", outer.services.text.getRaw());
+}
+
+p checkAssigning() {
+    Assigning assigning;
+    printf("after: %d %s\n", assigning.env.depth, assigning.env.name);
+}
+
+p checkGeneric() {
+    Box<Small> box = Box<Small>(2);
+    printf("%d %d\n", box.value.size, box.tag);
+}
+
+// The compile-time evaluation agrees with the runtime
+f<int> sumDefaults() {
+    Outer outer;
+    return outer.services.count * 100 + outer.many[1].env.depth * 10 + outer.other;
+}
+
+const int SUM = sumDefaults();
+
+f<int> main() {
+    dirtyStack();
+    check();
+    dirtyStack();
+    checkAssigning();
+    dirtyStack();
+    checkGeneric();
+    assert SUM == sumDefaults();
+    printf("%d\n", SUM);
+}

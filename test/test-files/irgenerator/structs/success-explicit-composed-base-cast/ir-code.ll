@@ -49,8 +49,10 @@ define void @_ZN7Derived4ctorEv(ptr noundef nonnull align 8 dereferenceable(16) 
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
   store ptr getelementptr inbounds ({ [3 x ptr] }, ptr @_ZTV7Derived, i64 0, i32 0, i32 2), ptr %2, align 8
-  %3 = getelementptr inbounds nuw %struct.Derived, ptr %2, i32 0, i32 2
-  store i32 0, ptr %3, align 4
+  %3 = getelementptr inbounds nuw %struct.Derived, ptr %2, i32 0, i32 1
+  store %struct.Base zeroinitializer, ptr %3, align 4
+  %4 = getelementptr inbounds nuw %struct.Derived, ptr %2, i32 0, i32 2
+  store i32 0, ptr %4, align 4
   ret void
 }
 

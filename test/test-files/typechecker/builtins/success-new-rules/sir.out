@@ -119,6 +119,7 @@ fn p Foo_13.ctor(%other: const Foo_13&) {
 }
 
 fn p Box_13<Foo_13>.ctor<Foo_13>() {
+  ZeroInit(%this.#0)
 }
 
 fn p H_13.ctor(%b: Box_13<Foo_13>) {

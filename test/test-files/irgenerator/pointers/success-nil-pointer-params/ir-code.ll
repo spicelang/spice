@@ -46,30 +46,32 @@ define internal void @_ZN5Outer4ctorEP5Outer(ptr noundef nonnull align 8 derefer
   store ptr null, ptr %4, align 8
   %5 = getelementptr inbounds nuw %struct.Outer, ptr %4, i32 0, i32 1
   store i64 0, ptr %5, align 8
-  %6 = load ptr, ptr %this, align 8
-  %parent.addr = getelementptr inbounds %struct.Outer, ptr %6, i64 0, i32 0
-  %7 = load ptr, ptr %parent, align 8
-  store ptr %7, ptr %parent.addr, align 8
-  %8 = load ptr, ptr %this, align 8
-  %inner.addr = getelementptr inbounds %struct.Outer, ptr %8, i64 0, i32 2
-  %9 = load ptr, ptr %parent, align 8
-  %10 = icmp eq ptr %9, null
-  br i1 %10, label %cond.true.L20C24, label %cond.false.L20C24
+  %6 = getelementptr inbounds nuw %struct.Outer, ptr %4, i32 0, i32 2
+  store %struct.Inner zeroinitializer, ptr %6, align 8
+  %7 = load ptr, ptr %this, align 8
+  %parent.addr = getelementptr inbounds %struct.Outer, ptr %7, i64 0, i32 0
+  %8 = load ptr, ptr %parent, align 8
+  store ptr %8, ptr %parent.addr, align 8
+  %9 = load ptr, ptr %this, align 8
+  %inner.addr = getelementptr inbounds %struct.Outer, ptr %9, i64 0, i32 2
+  %10 = load ptr, ptr %parent, align 8
+  %11 = icmp eq ptr %10, null
+  br i1 %11, label %cond.true.L20C24, label %cond.false.L20C24
 
 cond.true.L20C24:                                 ; preds = %2
   br label %cond.exit.L20C24
 
 cond.false.L20C24:                                ; preds = %2
-  %11 = load ptr, ptr %parent, align 8
-  %inner.addr1 = getelementptr inbounds %struct.Outer, ptr %11, i64 0, i32 2
+  %12 = load ptr, ptr %parent, align 8
+  %inner.addr1 = getelementptr inbounds %struct.Outer, ptr %12, i64 0, i32 2
   br label %cond.exit.L20C24
 
 cond.exit.L20C24:                                 ; preds = %cond.false.L20C24, %cond.true.L20C24
   %cond.result = phi ptr [ null, %cond.true.L20C24 ], [ %inner.addr1, %cond.false.L20C24 ]
-  %12 = load ptr, ptr %parent, align 8
-  %13 = icmp eq ptr %12, null
-  %14 = select i1 %13, i32 1, i32 2
-  call void @_ZN5Inner4ctorEP5Inneri(ptr noundef nonnull align 8 dereferenceable(16) %3, ptr noundef align 8 %cond.result, i32 noundef %14)
+  %13 = load ptr, ptr %parent, align 8
+  %14 = icmp eq ptr %13, null
+  %15 = select i1 %14, i32 1, i32 2
+  call void @_ZN5Inner4ctorEP5Inneri(ptr noundef nonnull align 8 dereferenceable(16) %3, ptr noundef align 8 %cond.result, i32 noundef %15)
   call void @llvm.memcpy.p0.p0.i64(ptr %inner.addr, ptr %3, i64 16, i1 false)
   ret void
 }

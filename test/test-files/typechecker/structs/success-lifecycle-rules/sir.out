@@ -399,6 +399,7 @@ fn p D_32.dtor() {
 }
 
 fn p P_32.ctor() {
+  ZeroInit(%this.#0)
   ZeroInit(%this.#1)
 }
 
@@ -467,6 +468,7 @@ fn p D_38.dtor() {
 }
 
 fn p L_38.ctor(%v: int) {
+  ZeroInit(%this.#0)
 }
 
 fn p L_38.dtor() {

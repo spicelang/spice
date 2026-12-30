@@ -1,0 +1,9 @@
+5 4 env 0 '' 0
+0 0
+4 env
+5 4 0
+a text that is too long to be stored in place
+before: 4 env
+after: 9 env
+3 2
+541
