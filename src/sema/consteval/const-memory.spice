@@ -79,16 +79,14 @@ public type ConstAllocation struct {
     public AllocKind kind
     public Vector<byte> bytes
     public Vector<byte> written // One entry per byte of `bytes`: 1 if the byte was written
-    public bool live
-    public bool holdsPointers // A word other than 0 was stored into it, directly or by a copy
+    public bool live = true
+    public bool holdsPointers = false // A word other than 0 was stored into it, directly or by a copy
 }
 
 public p ConstAllocation.ctor(AllocKind kind, unsigned long size) {
     this.kind = kind;
     this.bytes = Vector<byte>(size, cast<byte>(0));
     this.written = Vector<byte>(size, cast<byte>(0));
-    this.live = true;
-    this.holdsPointers = false;
 }
 
 // The entry of a dead allocation stays, so a later access is reported as such, but its content is given back to the host
@@ -100,8 +98,8 @@ p ConstAllocation.discard() {
 
 public type ConstMemory struct {
     Vector<ConstAllocation> allocations // The entry 0 is a placeholder for the null pointer
-    unsigned long liveBytes
-    unsigned long work // Bytes that were allocated and accessed so far, which the step limit of the evaluation counts
+    unsigned long liveBytes = 0ul
+    unsigned long work = 0ul // Bytes that were allocated and accessed so far, which the step limit of the evaluation counts
     unsigned long limit
     unsigned long wordSize
     Vector<long> words // By handle, only for words of less than 8 bytes. The entry 0 is the word 0
@@ -114,10 +112,7 @@ public type ConstMemory struct {
  */
 public p ConstMemory.ctor(unsigned long limit = 268435456ul, unsigned long wordSize = 8ul) {
     assert wordSize == 4ul || wordSize == 8ul;
-    this.allocations = Vector<ConstAllocation>();
     this.allocations.pushBack(ConstAllocation(AllocKind::STATIC, 0ul));
-    this.liveBytes = 0ul;
-    this.work = 0ul;
     this.limit = limit;
     this.wordSize = wordSize;
     this.words.pushBack(0l);

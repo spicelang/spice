@@ -45,28 +45,16 @@ const string IMPLICIT_FIELD_PREFIX = "this.";
  * What the collector needs to know about the module that it collects
  */
 public type CollectInput struct {
-    public ModuleId module
-    public NodeId entry // The `ENTRY` node of the module
-    public FileId file // For the diagnostics
-    public bool requireMain // The module is the main file of an executable
-    public const SourceManager* sourceManager // Reads the values of the attributes
-    public IFileSystem* fs // Looks for the additional source files of the module attributes
+    public ModuleId module = noModuleId()
+    public NodeId entry = noNodeId() // The `ENTRY` node of the module
+    public FileId file = noFileId() // For the diagnostics
+    public bool requireMain = false // The module is the main file of an executable
+    public const SourceManager* sourceManager = nil<const SourceManager*> // Reads the values of the attributes
+    public IFileSystem* fs = nil<IFileSystem*> // Looks for the additional source files of the module attributes
     public String filePath // The path of the file of the module: the additional sources are relative to its directory
-    public bool isLinux // The target platform decides which `core.<os>.linker.flag` counts. All Apple systems are Darwin
-    public bool isDarwin
-    public bool isWindows
-}
-
-public p CollectInput.ctor() {
-    this.module = noModuleId();
-    this.entry = noNodeId();
-    this.file = noFileId();
-    this.requireMain = false;
-    this.sourceManager = nil<const SourceManager*>;
-    this.fs = nil<IFileSystem*>;
-    this.isLinux = false;
-    this.isDarwin = false;
-    this.isWindows = false;
+    public bool isLinux = false // The target platform decides which `core.<os>.linker.flag` counts. All Apple systems are Darwin
+    public bool isDarwin = false
+    public bool isWindows = false
 }
 
 public type DeclCollector struct {
@@ -75,9 +63,9 @@ public type DeclCollector struct {
     Interner* interner
     IDiagnosticSink* sink
     CollectInput input
-    bool errorReported
-    bool fatal // An error that ends the compilation at once
-    bool hasMainFunction
+    bool errorReported = false
+    bool fatal = false // An error that ends the compilation at once
+    bool hasMainFunction = false
     Vector<DeclId> manualStructs // The structs that have a field with a manual lifetime: each needs a destructor, which is checked after all definitions
     BodyWalker walker // Walks the body of a function behind its declaration
 }
@@ -95,9 +83,6 @@ public p DeclCollector.ctor(const AstStore* store, SemaContext* sema, Interner* 
     this.interner = interner;
     this.sink = sink;
     this.input = input;
-    this.errorReported = false;
-    this.fatal = false;
-    this.hasMainFunction = false;
     this.walker = BodyWalker(store, sema, interner, sink, input.module, input.file);
 }
 

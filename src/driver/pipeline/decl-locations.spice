@@ -14,16 +14,12 @@ import "@/syntax/ast/ast-node";
  * The locations of the declarations, read from the syntax of the modules: the overload candidates of a name are tried in the order of the text of their locations
  */
 public type LoaderDeclLocations struct : IDeclLocations {
-    const ModuleLoader* loader
-    const DeclTable* decls
-    const SourceManager* sourceManager
+    const ModuleLoader* loader = nil<const ModuleLoader*>
+    const DeclTable* decls = nil<const DeclTable*>
+    const SourceManager* sourceManager = nil<const SourceManager*>
 }
 
-public p LoaderDeclLocations.ctor() {
-    this.loader = nil<const ModuleLoader*>;
-    this.decls = nil<const DeclTable*>;
-    this.sourceManager = nil<const SourceManager*>;
-}
+public p LoaderDeclLocations.ctor() {}
 
 public p LoaderDeclLocations.ctor(const ModuleLoader* loader, const DeclTable* decls, const SourceManager* sourceManager) {
     this.loader = loader;

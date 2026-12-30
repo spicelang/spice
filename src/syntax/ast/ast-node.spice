@@ -17,10 +17,7 @@ public type AstNode struct {
     public unsigned int index = 0u
 }
 
-public p AstNode.ctor() {
-    this.kind = AstNodeKind::INVALID;
-    this.index = 0u;
-}
+public p AstNode.ctor() {}
 
 public p AstNode.ctor(AstNodeKind kind, unsigned int index) {
     this.kind = kind;
@@ -66,10 +63,7 @@ public type ChildRange struct {
     public unsigned int count = 0u
 }
 
-public p ChildRange.ctor() {
-    this.start = 0u;
-    this.count = 0u;
-}
+public p ChildRange.ctor() {}
 
 public p ChildRange.ctor(unsigned int start, unsigned int count) {
     this.start = start;
@@ -86,14 +80,6 @@ public type AstHeader struct {
     public NodeId parent = noNodeId()
 }
 
-public p AstHeader.ctor() {
-    this.kind = AstNodeKind::INVALID;
-    this.id = noNodeId();
-    this.parent = noNodeId();
-}
-
-public p AstHeader.ctor(AstNodeKind kind) {
+public p AstHeader.ctor(AstNodeKind kind = AstNodeKind::INVALID) {
     this.kind = kind;
-    this.id = noNodeId();
-    this.parent = noNodeId();
 }

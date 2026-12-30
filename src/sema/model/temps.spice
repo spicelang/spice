@@ -22,22 +22,13 @@ import "@/syntax/ast/ast-node";
  * checker do not know the SIR ids), and the node of an argument copy is the expression of the argument (the copy is made right after it).
  */
 public type TempInfo struct {
-    public NodeId declNode // The node that makes the temporary: a call, an instantiation or the argument of an argument copy
-    public unsigned int suffix // Tells apart the temporaries of one node: 0 for the value of the node, `argCopySuffix()` for the copy of an argument
+    public NodeId declNode = noNodeId() // The node that makes the temporary: a call, an instantiation or the argument of an argument copy
+    public unsigned int suffix = 0u // Tells apart the temporaries of one node: 0 for the value of the node, `argCopySuffix()` for the copy of an argument
     public QualType valueType
-    public unsigned int scope
-    public unsigned int producer
-    public bool taken // Somebody took the temporary over, so its scope does not destruct it
-    public FunctionInstanceId pendingDtor // Of a value that a literal or a call takes over: an error propagation before the owner is complete destructs it, with this
-}
-
-public p TempInfo.ctor() {
-    this.declNode = noNodeId();
-    this.suffix = 0u;
-    this.scope = 0u;
-    this.producer = UINT_MAX_VALUE;
-    this.taken = false;
-    this.pendingDtor = noFunctionInstanceId();
+    public unsigned int scope = 0u
+    public unsigned int producer = UINT_MAX_VALUE
+    public bool taken = false // Somebody took the temporary over, so its scope does not destruct it
+    public FunctionInstanceId pendingDtor = noFunctionInstanceId() // Of a value that a literal or a call takes over: an error propagation before the owner is complete destructs it, with this
 }
 
 // The suffix of a copy of the value of an expression: the one that the caller makes of the argument of an external function, which does not destruct its by-value
@@ -50,17 +41,10 @@ public inline f<unsigned int> argCopySuffix() {
  * What the end of a scope destructs: a local or a temporary of the scope, with the destructor that the checker looked up
  */
 public type CleanupEntry struct {
-    public bool isTemp // A temporary (`temp`), or a local or field (`place`)
-    public PlaceEntry place // A local, or a field of the struct whose destructor it is
-    public TempId temp
-    public FunctionInstanceId dtor
-}
-
-public p CleanupEntry.ctor() {
-    this.isTemp = false;
-    this.place = noEntry();
-    this.temp = noTempId();
-    this.dtor = noFunctionInstanceId();
+    public bool isTemp = false // A temporary (`temp`), or a local or field (`place`)
+    public PlaceEntry place = noEntry() // A local, or a field of the struct whose destructor it is
+    public TempId temp = noTempId()
+    public FunctionInstanceId dtor = noFunctionInstanceId()
 }
 
 /**
@@ -71,13 +55,8 @@ public p CleanupEntry.ctor() {
  * of a statement list, the loop of a head scope or the expression of an expression scope.
  */
 public type ScopeCleanup struct {
-    public unsigned int scope
-    public unsigned int node
+    public unsigned int scope = 0u
+    public unsigned int node = UINT_MAX_VALUE
     public Vector<CleanupEntry> dtors // The locals and temporaries that are destructed
     public Vector<PlaceEntry> frees // The heap pointers, strings and functions, locals and fields, that are freed
-}
-
-public p ScopeCleanup.ctor() {
-    this.scope = 0u;
-    this.node = UINT_MAX_VALUE;
 }

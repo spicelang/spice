@@ -27,19 +27,17 @@ public type IModulePreparer interface {
  * of the module are merged, and its declarations are prepared before the request goes on.
  */
 public type RuntimeRequests struct : ITypeRuntimeHooks, IRuntimeModuleHooks {
-    public RuntimeModuleManager* manager // Set after the manager exists, which needs these hooks first
+    public RuntimeModuleManager* manager = nil<RuntimeModuleManager*> // Set after the manager exists, which needs these hooks first
     const RuntimeCatalog* catalog
     NameMergeHooks names
     IModulePreparer* preparer
-    public bool fatal // The preparation of a loaded module ended in a fatal error
+    public bool fatal = false // The preparation of a loaded module ended in a fatal error
 }
 
 public p RuntimeRequests.ctor(const RuntimeCatalog* catalog, NameTables* tables, Interner* interner, ModuleGraph* graph, IModulePreparer* preparer) {
-    this.manager = nil<RuntimeModuleManager*>;
     this.catalog = catalog;
     this.names = NameMergeHooks(tables, interner, graph);
     this.preparer = preparer;
-    this.fatal = false;
 }
 
 public p RuntimeRequests.ensureLoadedForTypeName(ModuleId parent, Symbol typeName) {

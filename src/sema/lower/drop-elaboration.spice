@@ -38,17 +38,17 @@ type FrameKind enum {
 }
 
 type LowerFrame struct {
-    FrameKind kind
+    FrameKind kind = FrameKind::BLOCK
     SirId node // The block, the loop, the switch or the expression scope
     SirId target // For the body of a case: where a `fallthrough` goes to
-    unsigned int cleanupNode // For an expression scope: the index of the expression whose temporaries it destructs
+    unsigned int cleanupNode = UINT_MAX_VALUE // For an expression scope: the index of the expression whose temporaries it destructs
 }
 
+// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
+// defaults are no constants (issue #2318)
 p LowerFrame.ctor() {
-    this.kind = FrameKind::BLOCK;
     this.node = noSirId();
     this.target = noSirId();
-    this.cleanupNode = UINT_MAX_VALUE;
 }
 
 /**
@@ -80,18 +80,15 @@ public type DropElaborator struct {
     UnorderedMap<unsigned int, bool> finished // The nodes whose visit is complete: the ones that the code generation has emitted before the node that is visited now
     UnorderedMap<unsigned int, unsigned int> pendingTemps // The temporary that a literal or a call takes over or copies from a value, by the index of the value
     Vector<TempId> pendingValues // The ones of the literals and calls around the node that is visited, which are not complete yet
-    bool inJump // A jump collects its cleanups: only what is constructed at the jump is cleaned up
+    bool inJump = false // A jump collects its cleanups: only what is constructed at the jump is cleaned up
     Vector<LowerFrame> frames
-    SirId nextCaseBody // The block that is the body of the case that is visited next
-    SirId nextCaseTarget
+    SirId nextCaseBody = noSirId() // The block that is the body of the case that is visited next
+    SirId nextCaseTarget = noSirId()
 }
 
 public p DropElaborator.ctor(SemaContext* sema, SirBody* body) {
     this.sema = sema;
     this.body = body;
-    this.nextCaseBody = noSirId();
-    this.nextCaseTarget = noSirId();
-    this.inJump = false;
     for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
         const SirId id = makeSirId(i);
         if body.store.getKind(id) == SirKind::DECL {

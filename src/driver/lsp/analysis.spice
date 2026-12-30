@@ -49,11 +49,7 @@ public type AnalysisResult struct {
     public Vector<LspDiagnostic> diagnostics
     public Vector<String> files // Canonical paths of all loaded files
     public SymbolIndex symbols // The names of the program. It is incomplete, if the analysis stopped early
-    public bool hasErrors
-}
-
-public p AnalysisResult.ctor() {
-    this.hasErrors = false;
+    public bool hasErrors = false
 }
 
 /**

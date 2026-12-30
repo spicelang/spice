@@ -154,11 +154,7 @@ type Completion enum {
 type ImageBuilder struct {
     Vector<ImageBlob> blobs
     Vector<unsigned int> allocations // Of each blob
-    unsigned long bytes // The size of the blobs
-}
-
-p ImageBuilder.ctor() {
-    this.bytes = 0ul;
+    unsigned long bytes = 0ul // The size of the blobs
 }
 
 // The largest array or struct that a global can be computed as
@@ -169,27 +165,18 @@ const unsigned long MAX_IMAGE_SIZE = 16ul * 1024ul * 1024ul;
  * The state of one call: the memory of the locals of the body, by `LocalId`, and the value of a `return`
  */
 type Frame struct {
-    SirBody* body
+    SirBody* body = nil<SirBody*>
     Vector<ConstPointer> locals
     ConstValue value
-    bool hasValue
+    bool hasValue = false
     ConstPointer returnDest // Where a function that returns an aggregate builds its result: the memory of the caller
-    bool returnsAggregate
-    bool returnsReference
-    bool freesFields // Whether the body is one that the compiler made, whose cleanups free heap fields
+    bool returnsAggregate = false
+    bool returnsReference = false
+    bool freesFields = false // Whether the body is one that the compiler made, whose cleanups free heap fields
     Vector<ConstPointer> temps // Temporaries that live as long as the frame: the value that a reference parameter or variable is bound to
-    SirId jumpTarget // The loop that a `break` or `continue` goes to
+    SirId jumpTarget = noSirId() // The loop that a `break` or `continue` goes to
     UnorderedMap<unsigned int, ConstPointer> tempPlaces // By `TempId`: where the temporaries of the body are that exist right now
     ConstPointer captures // The captures of the lambda that the body belongs to: one slot per capture, which holds the address of the captured variable
-}
-
-p Frame.ctor() {
-    this.body = nil<SirBody*>;
-    this.hasValue = false;
-    this.returnsAggregate = false;
-    this.returnsReference = false;
-    this.freesFields = false;
-    this.jumpTarget = noSirId();
 }
 
 public type Evaluator struct {
@@ -198,13 +185,13 @@ public type Evaluator struct {
     EvalEnv env
     EvalLimits limits
     ConstMemory memory
-    public EvalStatus status
+    public EvalStatus status = EvalStatus::OK
     public String detail // What went wrong, for the first problem
     public Span errorSpan // Where, in the body that was evaluated at the time
     public Vector<FailedCall> failedCalls // The call chain of the first problem, innermost first
-    bool constantContext // The expression of a constant context: it cannot see the variables around it or mutable globals
-    unsigned long steps
-    unsigned int depth
+    bool constantContext = false // The expression of a constant context: it cannot see the variables around it or mutable globals
+    unsigned long steps = 0ul
+    unsigned int depth = 0u
     Vector<unsigned int> stringAllocations // By string id: the allocation of the text of a string literal, 0 if there is none yet
     Vector<ConstPointer> evaluationStorage // The captures of the lambdas that were created (a lambda value can be copied) and the global variables: they live until the evaluation ends
     UnorderedMap<unsigned int, ConstPointer> globals // The memory of the global variables that the evaluation touched, by the index of their declaration
@@ -214,10 +201,6 @@ public p Evaluator.ctor(const EvalEnv& env, const EvalLimits& limits) {
     this.env = env;
     this.limits = limits;
     this.memory = ConstMemory(limits.memory, env.layout.getScalarLayout(TypeKind::PTR).size);
-    this.status = EvalStatus::OK;
-    this.steps = 0ul;
-    this.depth = 0u;
-    this.constantContext = false;
 }
 
 /**

@@ -16,14 +16,11 @@ import "@/sema/types/type-store";
  * Size and alignment in bytes, of a scalar, an array or an aggregate. The size is the alloc size: it includes the padding up to the alignment
  */
 public type ScalarLayout struct {
-    public unsigned long size
-    public unsigned long align
+    public unsigned long size = 0ul
+    public unsigned long align = 1ul
 }
 
-public p ScalarLayout.ctor() {
-    this.size = 0ul;
-    this.align = 1ul;
-}
+public p ScalarLayout.ctor() {}
 
 public p ScalarLayout.ctor(unsigned long size, unsigned long align) {
     this.size = size;
@@ -81,14 +78,9 @@ public type IAggregateShapes interface {
  * The layout of a struct or union: its size and alignment and the offset of each element
  */
 public type AggregateLayout struct {
-    public unsigned long size
-    public unsigned long align
+    public unsigned long size = 0ul
+    public unsigned long align = 1ul
     public Vector<unsigned long> offsets
-}
-
-public p AggregateLayout.ctor() {
-    this.size = 0ul;
-    this.align = 1ul;
 }
 
 /**

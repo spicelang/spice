@@ -51,9 +51,9 @@ public type AggregateInstantiator struct : IAggregateInstantiator {
     ModelEnv env
     TypePrinter printer
     Vector<TypeId> inProgress // The manifestations that are made right now, outermost first
-    unsigned int fieldDepth // The nesting of the manifestations that the structs of fields make
-    public bool hardErrorReported
-    public bool silent // The nested manifestations that cannot be made stay as they are without the hard error (the substitution of an omitted optional parameter, 5d.4)
+    unsigned int fieldDepth = 0u // The nesting of the manifestations that the structs of fields make
+    public bool hardErrorReported = false
+    public bool silent = false // The nested manifestations that cannot be made stay as they are without the hard error (the substitution of an omitted optional parameter, 5d.4)
 }
 
 /**
@@ -69,9 +69,6 @@ public p AggregateInstantiator.ctor(SemaContext* sema, Interner* interner, IDiag
     this.file = file;
     this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
-    this.fieldDepth = 0u;
-    this.hardErrorReported = false;
-    this.silent = false;
 }
 
 /**

@@ -16,14 +16,12 @@ const unsigned long MAX_HEADER_LINE_LENGTH = 1024ul;
 public type LspTransport struct {
     ILspChannel* channel
     byte[4096] buffer
-    unsigned long position
-    unsigned long filled
+    unsigned long position = 0ul
+    unsigned long filled = 0ul
 }
 
 public p LspTransport.ctor(ILspChannel* channel) {
     this.channel = channel;
-    this.position = 0ul;
-    this.filled = 0ul;
 }
 
 f<bool> LspTransport.readChar(char& c) {

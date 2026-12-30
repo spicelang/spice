@@ -82,13 +82,12 @@ f<String> CallLocations.getLocation(DeclId decl) {
 type ScriptedRuntimeHooks struct : ITypeRuntimeHooks {
     bool currentIsResultRt
     bool calleeIsResultRt
-    unsigned int queries
+    unsigned int queries = 0u
 }
 
 p ScriptedRuntimeHooks.ctor(bool currentIsResultRt, bool calleeIsResultRt) {
     this.currentIsResultRt = currentIsResultRt;
     this.calleeIsResultRt = calleeIsResultRt;
-    this.queries = 0u;
 }
 
 public p ScriptedRuntimeHooks.ensureLoadedForTypeName(ModuleId parent, Symbol typeName) {}
@@ -124,41 +123,24 @@ public type CallRun struct {
     ModuleId module
 }
 
-public p CallRun.ctor(const string text) {
-    this.init(text, false, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
-}
-
-public p CallRun.ctor(const String& text) {
-    this.init(text.getRaw(), false, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
-}
-
-// A text that is a file of the std: the escape checks of the capturing lambdas do not apply to it
-public p CallRun.ctor(const string text, bool isStdFile) {
+// The escape checks of the capturing lambdas do not apply to a text that is a file of the std
+public p CallRun.ctor(const string text, bool isStdFile = false) {
     this.init(text, isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
 }
 
-public p CallRun.ctor(const String& text, bool isStdFile) {
-    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
+// Without `checkBodies`, the bodies are not checked yet: a test asks for them with `BodyQuery`, through `checkInstanceNow`
+public p CallRun.ctor(const String& text, bool isStdFile = false, bool checkBodies = true) {
+    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>, checkBodies);
 }
 
-// A file of the std that is checked with the error return tracing on and these hooks, which answer the questions about runtime modules
-public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks) {
-    this.init(text.getRaw(), true, hooks, true, nil<const BuiltinOptions*>);
-}
-
-// The same, with the error return tracing switched on or off independently of the hooks
-public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, bool errorReturnTracing) {
+// A file of the std that is checked with these hooks, which answer the questions about runtime modules
+public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, bool errorReturnTracing = true) {
     this.init(text.getRaw(), true, hooks, errorReturnTracing, nil<const BuiltinOptions*>);
 }
 
 // The same, with the options that the builtins, the runtime requests and the test-only check ask about (`printsStackTraceOnAbort`, `releaseBuild`, `testBuild`)
 public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, const BuiltinOptions* options) {
     this.init(text.getRaw(), true, hooks, false, options);
-}
-
-// A text whose bodies are not checked yet: a test asks for them with `BodyQuery`, through `checkInstanceNow`
-public p CallRun.ctor(const String& text, bool isStdFile, bool checkBodies) {
-    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>, checkBodies);
 }
 
 // Check the body of one instance now, like the pipeline does for a request of `BodyQuery`

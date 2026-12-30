@@ -17,14 +17,15 @@ import "@/sema/names/import-table";
  */
 public type NameEntry struct {
     public DeclId decl // Declaration that the name resolves to. The overloads of a function share the entry of the first one
-    public DeclKind kind
+    public DeclKind kind = DeclKind::GLOBAL_VAR
     public ModuleId owner // The module that declares it. It is the `targetScope.sourceFile`
     public ImportId importId // The import that the entry came through, `noImportId()` for an own name and for a runtime module
 }
 
+// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
+// defaults are no constants (issue #2318)
 public p NameEntry.ctor() {
     this.decl = noDeclId();
-    this.kind = DeclKind::GLOBAL_VAR;
     this.owner = noModuleId();
     this.importId = noImportId();
 }
@@ -50,30 +51,19 @@ public p NameSlot.ctor(Symbol name, const NameEntry& entry) {
  * The imports that expose one name, which has become ambiguous
  */
 public type AmbiguityRecord struct {
-    public Symbol name
+    public Symbol name = noSymbol()
     public Vector<ImportId> imports // In the order of the collisions. An own entry or one of a runtime module has no import and adds `noImportId()`
-}
-
-public p AmbiguityRecord.ctor() {
-    this.name = noSymbol();
 }
 
 /**
  * A name that `NameRegistry.addAll` adds
  */
 public type NameAddition struct {
-    public Symbol name
+    public Symbol name = noSymbol()
     public NameEntry entry
-    public bool keepNewOnCollision
-    public bool onlyIfFree // Leave an existing entry of the name alone
-    public ModuleId yieldTo // Leave an existing entry alone, if this module declares it. `noModuleId()` for none
-}
-
-public p NameAddition.ctor() {
-    this.name = noSymbol();
-    this.keepNewOnCollision = false;
-    this.onlyIfFree = false;
-    this.yieldTo = noModuleId();
+    public bool keepNewOnCollision = false
+    public bool onlyIfFree = false // Leave an existing entry of the name alone
+    public ModuleId yieldTo = noModuleId() // Leave an existing entry alone, if this module declares it. `noModuleId()` for none
 }
 
 /**

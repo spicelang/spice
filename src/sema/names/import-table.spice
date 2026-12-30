@@ -21,7 +21,7 @@ public type ImportRecord struct {
     public ModuleId importer
     public Symbol name // The import name: the alias, or the name that the compiler derives from the path
     public String path // The path as written in the import, for the diagnostics
-    public bool used // A name was resolved through the import. The warning for an unused import reads it
+    public bool used = false // A name was resolved through the import. The warning for an unused import reads it
     public NodeId node // The import definition, where the warning for an unused import is reported
 }
 
@@ -29,7 +29,6 @@ public p ImportRecord.ctor(ModuleId importer, Symbol name, const String& path, N
     this.importer = importer;
     this.name = name;
     this.path = path;
-    this.used = false;
     this.node = node;
 }
 

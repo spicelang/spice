@@ -23,14 +23,13 @@ public type ModelEnv struct : IRelationsEnv, IAggregateShapes {
     const TypeStore* store
     const DeclTable* decls
     const InstanceTable* instances
-    const Vector<GenericParam>* candidateParams // The generic parameters of the candidate that is being matched, set by the instantiation. It owns them
+    const Vector<GenericParam>* candidateParams = nil<const Vector<GenericParam>*> // The generic parameters of the candidate that is being matched, set by the instantiation. It owns them
 }
 
 public p ModelEnv.ctor(const TypeStore* store, const DeclTable* decls, const InstanceTable* instances) {
     this.store = store;
     this.decls = decls;
     this.instances = instances;
-    this.candidateParams = nil<const Vector<GenericParam>*>;
 }
 
 /**

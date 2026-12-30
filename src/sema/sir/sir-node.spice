@@ -32,14 +32,6 @@ public type SirHeader struct {
     public unsigned int flags = 0u
 }
 
-public p SirHeader.ctor() {
-    this.kind = SirKind::INVALID;
-    this.id = noSirId();
-    this.flags = 0u;
-}
-
-public p SirHeader.ctor(SirKind kind) {
+public p SirHeader.ctor(SirKind kind = SirKind::INVALID) {
     this.kind = kind;
-    this.id = noSirId();
-    this.flags = 0u;
 }

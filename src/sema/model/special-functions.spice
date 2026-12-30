@@ -13,14 +13,9 @@ import "@/source/span";
  * message of the second one
  */
 public type SpecialFunction struct {
-    public bool isSet
-    public DeclId decl
+    public bool isSet = false
+    public DeclId decl = noDeclId()
     public Span definedAt
-}
-
-public p SpecialFunction.ctor() {
-    this.isSet = false;
-    this.decl = noDeclId();
 }
 
 /**

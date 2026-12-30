@@ -60,16 +60,14 @@ type OverloadRun struct {
     ModelEnv env
     TestLocations locations
     FunctionMatcher matcher
-    unsigned long nextCustomId
-    unsigned long indexedDecls // The number of declarations that the index was built for
+    unsigned long nextCustomId = 1ul
+    unsigned long indexedDecls = 0ul // The number of declarations that the index was built for
 }
 
 p OverloadRun.ctor() {
     this.env = ModelEnv(&this.store, &this.decls, &this.instances);
     IRelationsEnv* envPtr = &this.env;
     this.matcher = FunctionMatcher(&this.store, &this.decls, &this.instances, &this.resolved, &this.analysis, &this.index, envPtr);
-    this.nextCustomId = 1ul;
-    this.indexedDecls = 0ul;
 }
 
 f<QualType> OverloadRun.simple(TypeKind kind) {

@@ -40,43 +40,27 @@ import "@/source/span";
  */
 public type FunctionSpec struct {
     public String name // The name in the LLVM module, e.g. the mangled name. `main` for the entry function
-    public bool isMain // The entry function: it returns an `i32` and has no attributes of a function of Spice
-    public bool isFunction // A function returns a value, a procedure does not
+    public bool isMain = false // The entry function: it returns an `i32` and has no attributes of a function of Spice
+    public bool isFunction = false // A function returns a value, a procedure does not
     public QualType returnType // The return type of a function
     public llvm::LLVMLinkage linkage = llvm::LLVMLinkage::InternalLinkage
-    public bool isInline // `alwaysinline`
-    public bool isNoReturn // `noreturn`
-    public bool isCold // `cold`
-    public bool noBuiltins // `no-builtins`
-    public bool redZoneAttrSet // The function has the `core.compiler.redZone` attribute
-    public bool redZoneAttrValue // Its value
+    public bool isInline = false // `alwaysinline`
+    public bool isNoReturn = false // `noreturn`
+    public bool isCold = false // `cold`
+    public bool noBuiltins = false // `no-builtins`
+    public bool redZoneAttrSet = false // The function has the `core.compiler.redZone` attribute
+    public bool redZoneAttrValue = true // Its value
     public String signature // The signature of the function for the error return trace, e.g. `f<int> main()`. Only set if the trace is on
-    public bool isLambda // The function of a lambda: it takes the pointer to its captures as the last parameter and has the attributes of a lambda
+    public bool isLambda = false // The function of a lambda: it takes the pointer to its captures as the last parameter and has the attributes of a lambda
     public CaptureLayout captureLayout // The captures of a lambda
-    public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
+    public unsigned long manifestationIndex = 0ul // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
     public String lambdaOwner // The function of a computed global that holds the lambda, see `FnEmitContext`
     public Span declSpan // The span of the declaration, which the debug info attributes the function to
-    public bool isPublic // The function is public, for the debug info
+    public bool isPublic = false // The function is public, for the debug info
     public String debugName // The name of the function in the source, for the debug info
     public String debugLinkageName // The mangled name that the debug info shows, the name of the function if empty
-    public bool isCtor // A constructor of the source (not an implicit one)
-    public bool isImplicit // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
-}
-
-public p FunctionSpec.ctor() {
-    this.isMain = false;
-    this.isFunction = false;
-    this.isInline = false;
-    this.isNoReturn = false;
-    this.isCold = false;
-    this.noBuiltins = false;
-    this.redZoneAttrSet = false;
-    this.redZoneAttrValue = true;
-    this.isCtor = false;
-    this.isImplicit = false;
-    this.isPublic = false;
-    this.isLambda = false;
-    this.manifestationIndex = 0ul;
+    public bool isCtor = false // A constructor of the source (not an implicit one)
+    public bool isImplicit = false // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
 }
 
 /**

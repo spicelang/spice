@@ -93,17 +93,13 @@ public type ModuleNameScope struct {
  * The names of an analysis. It holds its own data only
  */
 public type SymbolIndex struct {
-    public bool isComplete // The whole program was loaded and checked
+    public bool isComplete = false // The whole program was loaded and checked
     public Vector<String> paths // Canonical paths of the files with names
     public Vector<SymbolDefinition> definitions
     public Vector<SymbolUse> uses
     public Vector<String> names // The texts of the visible names, each once
     public Vector<ModuleNameScope> scopes // Of the files that can be edited: no std and package files
     public Vector<VisibleName> members // Answer to the probe of the analysis
-}
-
-public p SymbolIndex.ctor() {
-    this.isComplete = false;
 }
 
 f<bool> containsPosition(const SymbolRange& range, const LspPosition& position) {
@@ -173,7 +169,7 @@ public type SymbolIndexBuilder struct : IAnalysisObserver {
     UnorderedMap<unsigned long, unsigned long> definitionsByNode // Keyed by module and node
     UnorderedMap<unsigned int, IndexedFile> files // Keyed by file id
     UnorderedMap<unsigned int, unsigned int> modulesByFile
-    ModuleLoader* loader
+    ModuleLoader* loader = nil<ModuleLoader*>
 }
 
 public p SymbolIndexBuilder.ctor(SymbolIndex* index, const SourceManager* sourceManager, const Interner* interner, const UseRecorder* recorder, SemaContext* sema, bool utf8) {
@@ -183,7 +179,6 @@ public p SymbolIndexBuilder.ctor(SymbolIndex* index, const SourceManager* source
     this.interner = interner;
     this.recorder = recorder;
     this.utf8 = utf8;
-    this.loader = nil<ModuleLoader*>;
 }
 
 f<unsigned long> getDefinitionKey(unsigned int module, NodeId node) {

@@ -23,14 +23,13 @@ public type GenericTypeEntry struct {
     public ModuleId module
     public Symbol name
     public Vector<QualType> conditions // Empty: any type fits
-    public bool used // Set when a declaration lists the generic type (`isCoveredByGenericTypeList`)
+    public bool used = false // Set when a declaration lists the generic type (`isCoveredByGenericTypeList`)
 }
 
 public p GenericTypeEntry.ctor(ModuleId module, Symbol name, const Vector<QualType>& conditions) {
     this.module = module;
     this.name = name;
     this.conditions = conditions;
-    this.used = false;
 }
 
 /**
@@ -39,11 +38,7 @@ public p GenericTypeEntry.ctor(ModuleId module, Symbol name, const Vector<QualTy
 public type EnumItemValues struct {
     public Vector<unsigned int> values
     public Vector<bool> known // Whether the value of the item is decided. An item can only read the ones that are, while the values of its enum are evaluated
-    public bool isComplete // All items have their value
-}
-
-public p EnumItemValues.ctor() {
-    this.isComplete = false;
+    public bool isComplete = false // All items have their value
 }
 
 /**
@@ -59,14 +54,9 @@ public p EnumItemValues.add(unsigned int value, bool isKnown) {
  */
 public type ImageBlob struct {
     public QualType itemType
-    public unsigned long count // The number of items
+    public unsigned long count = 0ul // The number of items
     public Vector<ConstValue> leaves // Their scalars, like `GlobalInit.image`
-    public bool isText // The text of a string literal, which nothing ever frees
-}
-
-public p ImageBlob.ctor() {
-    this.count = 0ul;
-    this.isText = false;
+    public bool isText = false // The text of a string literal, which nothing ever frees
 }
 
 // A pointer in an image: the index of the blob and the byte offset in it
@@ -109,11 +99,7 @@ public type GlobalInit struct {
     public Vector<ConstValue> image // The scalars of an array or a struct, in the order of its elements and fields. Empty for any other value
     public Vector<ImageBlob> blobs // What the pointers in the images point to. A pointer scalar is `getBlobPointer`, 0 is the null pointer
     public Span span // The position of the literal, which the debug info of a string refers to
-    public bool holdsLambdas // Whether the image or a blob refers to a lambda
-}
-
-public p GlobalInit.ctor() {
-    this.holdsLambdas = false;
+    public bool holdsLambdas = false // Whether the image or a blob refers to a lambda
 }
 
 /**

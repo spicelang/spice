@@ -4,22 +4,15 @@
  * Node {{ n.kind }}
  */
 public type {{ n.struct }} struct {
-    public AstHeader header
+    public AstHeader header = AstHeader(AstNodeKind::{{ n.kind }})
 {% for m in n.members %}
 {% if m.form == "child" %}
-    public NodeId {{ m.name }} // {{ m.kinds }}{{ " (optional)" if m.optional else "" }}
+    public NodeId {{ m.name }} = {{ m.init }} // {{ m.kinds }}{{ " (optional)" if m.optional else "" }}
 {% elif m.form == "list" %}
     public ChildRange {{ m.name }} // {{ m.kinds }}
 {% else %}
-    public {{ m.type }} {{ m.name }}
+    public {{ m.type }} {{ m.name }}{{ " = " ~ m.init if m.init and m.init != m.type ~ "()" else "" }}
 {% endif %}
-{% endfor %}
-}
-
-public p {{ n.struct }}.ctor() {
-    this.header = AstHeader(AstNodeKind::{{ n.kind }});
-{% for m in n.members if m.init %}
-    this.{{ m.name }} = {{ m.init }};
 {% endfor %}
 }
 

@@ -7,13 +7,8 @@ import "std/data/vector";
  * A position of the protocol: the line and the column, both zero-based. The unit of the column is the negotiated position encoding
  */
 public type LspPosition struct {
-    public unsigned long line
-    public unsigned long character
-}
-
-public p LspPosition.ctor() {
-    this.line = 0ul;
-    this.character = 0ul;
+    public unsigned long line = 0ul
+    public unsigned long character = 0ul
 }
 
 /**

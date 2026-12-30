@@ -22,22 +22,13 @@ import "@/syntax/ast/ast-node";
  * The part of a declaration that every kind has
  */
 public type DeclHeader struct {
-    public DeclKind kind
-    public unsigned int slot // Index into the table of the kind
-    public Symbol name // For a method `Struct.method`: the name of the function itself, the owner is in the `FunctionDecl`
-    public ModuleId module
-    public NodeId node // The AST node of the declaration
+    public DeclKind kind = DeclKind::GLOBAL_VAR
+    public unsigned int slot = 0u // Index into the table of the kind
+    public Symbol name = noSymbol() // For a method `Struct.method`: the name of the function itself, the owner is in the `FunctionDecl`
+    public ModuleId module = noModuleId()
+    public NodeId node = noNodeId() // The AST node of the declaration
     public Span span // The span of the declaration node: the position that debug info attributes the declaration to
-    public bool isPublic
-}
-
-public p DeclHeader.ctor() {
-    this.kind = DeclKind::GLOBAL_VAR;
-    this.slot = 0u;
-    this.name = noSymbol();
-    this.module = noModuleId();
-    this.node = noNodeId();
-    this.isPublic = false;
+    public bool isPublic = false
 }
 
 /**
@@ -56,19 +47,14 @@ public p GenericParamDecl.ctor(Symbol name) {
  * A parameter of a function or procedure
  */
 public type ParamDecl struct {
-    public Symbol name
-    public NodeId typeExpr
+    public Symbol name = noSymbol()
+    public NodeId typeExpr = noNodeId()
     public Span typeSpan // The span of the type of the parameter: the position of the errors of the substituted type of an instance
-    public bool isOptional // Has a default value. The arities of the function are instances (see `InstanceTable.addFunctionArities`)
-    public NodeId defaultValue // Valid only if isOptional
+    public bool isOptional = false // Has a default value. The arities of the function are instances (see `InstanceTable.addFunctionArities`)
+    public NodeId defaultValue = noNodeId() // Valid only if isOptional
 }
 
-public p ParamDecl.ctor() {
-    this.name = noSymbol();
-    this.typeExpr = noNodeId();
-    this.isOptional = false;
-    this.defaultValue = noNodeId();
-}
+public p ParamDecl.ctor() {}
 
 public p ParamDecl.ctor(Symbol name, NodeId typeExpr, bool isOptional = false, NodeId defaultValue = noNodeId()) {
     this.name = name;
@@ -91,67 +77,38 @@ public type AllocatorKind enum {
  * The flags of a function: the attributes that the collector reads into them, and the properties of the declaration
  */
 public type FunctionFlags struct {
-    public bool isVararg
-    public bool isNoReturn
-    public bool isCold
-    public bool isPanicHandler
-    public bool isAllocatorFunction
-    public bool mangleFunctionName // False: the name is the linker name (`core.compiler.mangle = false`)
-    public bool isInterfaceDefaultMethod // An interface method with a body
-    public bool isTest // `#[test]`
-    public bool testSkip // `#[test.skip]`
-    public Symbol testName // `#[test.name = "..."]`, `noSymbol()` if unset
-    public Symbol predefinedMangledName // `core.compiler.mangledName`, `noSymbol()` if unset
-    public AllocatorKind allocatorKind // `core.compiler.allocFunction` and the like, `isAllocatorFunction` is `allocatorKind != NONE`
-    public bool redZone // `core.compiler.redZone`, true unless it is switched off
-    public bool redZoneSet // The attribute is there, whatever its value
-    public bool noBuiltins // `core.compiler.noBuiltins`
-    public bool ignoreUnusedReturnValue // `ignoreUnusedReturnValue`
-    public bool isDll // `core.linker.dll`, external functions only
-    public bool isImplicitCtor // `core.compiler.implicitCtor`: a constructor that the declaration `T x = value;` may call
-    public bool isConstMethod // A method with the `const` qualifier: it promises not to modify the object. Only warned about so far (issue #1827)
-    public bool isTestOnly // `#[testOnly]`: only tests call it, so it is no unused function outside of test builds
-}
-
-public p FunctionFlags.ctor() {
-    this.isVararg = false;
-    this.isNoReturn = false;
-    this.isCold = false;
-    this.isPanicHandler = false;
-    this.isAllocatorFunction = false;
-    this.mangleFunctionName = true;
-    this.isInterfaceDefaultMethod = false;
-    this.isTest = false;
-    this.testSkip = false;
-    this.testName = noSymbol();
-    this.predefinedMangledName = noSymbol();
-    this.allocatorKind = AllocatorKind::NONE;
-    this.redZone = true;
-    this.redZoneSet = false;
-    this.noBuiltins = false;
-    this.ignoreUnusedReturnValue = false;
-    this.isDll = false;
-    this.isImplicitCtor = false;
-    this.isConstMethod = false;
-    this.isTestOnly = false;
+    public bool isVararg = false
+    public bool isNoReturn = false
+    public bool isCold = false
+    public bool isPanicHandler = false
+    public bool isAllocatorFunction = false
+    public bool mangleFunctionName = true // False: the name is the linker name (`core.compiler.mangle = false`)
+    public bool isInterfaceDefaultMethod = false // An interface method with a body
+    public bool isTest = false // `#[test]`
+    public bool testSkip = false // `#[test.skip]`
+    public Symbol testName = noSymbol() // `#[test.name = "..."]`, `noSymbol()` if unset
+    public Symbol predefinedMangledName = noSymbol() // `core.compiler.mangledName`, `noSymbol()` if unset
+    public AllocatorKind allocatorKind = AllocatorKind::NONE // `core.compiler.allocFunction` and the like, `isAllocatorFunction` is `allocatorKind != NONE`
+    public bool redZone = true // `core.compiler.redZone`, true unless it is switched off
+    public bool redZoneSet = false // The attribute is there, whatever its value
+    public bool noBuiltins = false // `core.compiler.noBuiltins`
+    public bool ignoreUnusedReturnValue = false // `ignoreUnusedReturnValue`
+    public bool isDll = false // `core.linker.dll`, external functions only
+    public bool isImplicitCtor = false // `core.compiler.implicitCtor`: a constructor that the declaration `T x = value;` may call
+    public bool isConstMethod = false // A method with the `const` qualifier: it promises not to modify the object. Only warned about so far (issue #1827)
+    public bool isTestOnly = false // `#[testOnly]`: only tests call it, so it is no unused function outside of test builds
 }
 
 /**
  * A function, a procedure or a method (also of an interface, and the declaration of an operator)
  */
 public type FunctionDecl struct {
-    public DeclId owner // The struct or interface of a method, `noDeclId()` for a free function
+    public DeclId owner = noDeclId() // The struct or interface of a method, `noDeclId()` for a free function
     public Vector<GenericParamDecl> templateParams
     public Vector<ParamDecl> params
-    public NodeId returnTypeExpr // `noNodeId()` for a procedure
+    public NodeId returnTypeExpr = noNodeId() // `noNodeId()` for a procedure
     public FunctionFlags flags
-    public bool isMain // The main function: a function that returns `int`, without a return type expression
-}
-
-public p FunctionDecl.ctor() {
-    this.owner = noDeclId();
-    this.returnTypeExpr = noNodeId();
-    this.isMain = false;
+    public bool isMain = false // The main function: a function that returns `int`, without a return type expression
 }
 
 public const f<bool> FunctionDecl.isMethod() {
@@ -166,27 +123,16 @@ public const f<bool> FunctionDecl.isProcedure() {
  * A field of a struct or a union
  */
 public type FieldDecl struct {
-    public Symbol name
+    public Symbol name = noSymbol()
     public Span span // The span of the declaration of the field: the line that the debug info attributes the member to
-    public NodeId typeExpr
-    public NodeId defaultValue // `noNodeId()` if the field has none
+    public NodeId typeExpr = noNodeId()
+    public NodeId defaultValue = noNodeId() // `noNodeId()` if the field has none
     public Span defaultSpan // The span of the default value, `Span()` if the field has none: the position that debug info attributes the initialization to
-    public ConstId defaultConst // The folded value of the default value that the check of the struct recorded, `noConstId()` if the field has none or the value is no constant
-    public DeclId defaultGlobal // The global that the default value names, `noDeclId()` if it names none: no constant, but a load of the global initializes the field
-    public bool isPublic
-    public bool isComposition // `compose`
-    public bool isManual // `#[core.compiler.manualLifetime]`: the implicit members and the preambles neither construct, copy nor destruct the field (issue #1812)
-}
-
-public p FieldDecl.ctor() {
-    this.name = noSymbol();
-    this.typeExpr = noNodeId();
-    this.defaultValue = noNodeId();
-    this.defaultConst = noConstId();
-    this.defaultGlobal = noDeclId();
-    this.isPublic = false;
-    this.isComposition = false;
-    this.isManual = false;
+    public ConstId defaultConst = noConstId() // The folded value of the default value that the check of the struct recorded, `noConstId()` if the field has none or the value is no constant
+    public DeclId defaultGlobal = noDeclId() // The global that the default value names, `noDeclId()` if it names none: no constant, but a load of the global initializes the field
+    public bool isPublic = false
+    public bool isComposition = false // `compose`
+    public bool isManual = false // `#[core.compiler.manualLifetime]`: the implicit members and the preambles neither construct, copy nor destruct the field (issue #1812)
 }
 
 /**
@@ -194,23 +140,15 @@ public p FieldDecl.ctor() {
  * struct differ by their template types only
  */
 public type StructDecl struct {
-    public unsigned long customTypeId
+    public unsigned long customTypeId = 0ul
     public Vector<GenericParamDecl> templateParams
     public Vector<FieldDecl> fields // In the order of declaration, the explicit fields only
     public Vector<NodeId> interfaceExprs // The interfaces that the struct implements, in the order of declaration
     public Vector<DeclId> methods // In the order of declaration
-    public bool emitVTable // `core.compiler.alwaysEmitVTable`, or implied by the interfaces (`emitVTable || hasInterfaces`)
-    public bool isPacked // `core.compiler.packed`
-    public bool isArraySpan // `core.compiler.arraySpan`
-    public bool defaultsChecked // The default values of the fields are checked and folded
-}
-
-public p StructDecl.ctor() {
-    this.customTypeId = 0ul;
-    this.emitVTable = false;
-    this.isPacked = false;
-    this.isArraySpan = false;
-    this.defaultsChecked = false;
+    public bool emitVTable = false // `core.compiler.alwaysEmitVTable`, or implied by the interfaces (`emitVTable || hasInterfaces`)
+    public bool isPacked = false // `core.compiler.packed`
+    public bool isArraySpan = false // `core.compiler.arraySpan`
+    public bool defaultsChecked = false // The default values of the fields are checked and folded
 }
 
 public const f<bool> StructDecl.hasInterfaces() {
@@ -225,83 +163,47 @@ public const f<bool> StructDecl.hasSynthesizedVTablePtr() {
 }
 
 public type InterfaceDecl struct {
-    public unsigned long customTypeId
+    public unsigned long customTypeId = 0ul
     public Vector<GenericParamDecl> templateParams
     public Vector<DeclId> methods // The signatures, in the order of declaration. This is no vtable slot: the instances get theirs (`FunctionInstance.vtableIndex`, see `InterfaceInstance.methods`)
 }
 
-public p InterfaceDecl.ctor() {
-    this.customTypeId = 0ul;
-}
-
 public type UnionDecl struct {
-    public unsigned long customTypeId
+    public unsigned long customTypeId = 0ul
     public Vector<GenericParamDecl> templateParams
     public Vector<FieldDecl> fields
-    public bool defaultsChecked // The default values of the fields are checked and folded
-}
-
-public p UnionDecl.ctor() {
-    this.customTypeId = 0ul;
-    this.defaultsChecked = false;
+    public bool defaultsChecked = false // The default values of the fields are checked and folded
 }
 
 // An enum item has no declaration of its own: the name registry knows it as `Enum::item` (`DeclKind::ENUM_ITEM`)
 public type EnumItemDecl struct {
-    public Symbol name
-    public NodeId value // `noNodeId()`: the value follows the previous item
-    public unsigned int position // The index among the item nodes of the enum, which is the index into `EnumItemValues`. A duplicate name has no declaration, so this is not the index into `EnumDecl.items`
-}
-
-public p EnumItemDecl.ctor() {
-    this.name = noSymbol();
-    this.value = noNodeId();
-    this.position = 0u;
+    public Symbol name = noSymbol()
+    public NodeId value = noNodeId() // `noNodeId()`: the value follows the previous item
+    public unsigned int position = 0u // The index among the item nodes of the enum, which is the index into `EnumItemValues`. A duplicate name has no declaration, so this is not the index into `EnumDecl.items`
 }
 
 public type EnumDecl struct {
-    public unsigned long customTypeId
+    public unsigned long customTypeId = 0ul
     public Vector<EnumItemDecl> items
 }
 
-public p EnumDecl.ctor() {
-    this.customTypeId = 0ul;
-}
-
 public type AliasDecl struct {
-    public unsigned long customTypeId // an alias a type id as well. No type is keyed with it, but the numbering of the other ids depends on it
-    public NodeId aliasedTypeExpr
-}
-
-public p AliasDecl.ctor() {
-    this.customTypeId = 0ul;
-    this.aliasedTypeExpr = noNodeId();
+    public unsigned long customTypeId = 0ul // an alias a type id as well. No type is keyed with it, but the numbering of the other ids depends on it
+    public NodeId aliasedTypeExpr = noNodeId()
 }
 
 public type GlobalVarDecl struct {
-    public NodeId typeExpr // `noNodeId()`: inferred from the value
-    public NodeId value // The literal, `noNodeId()` if there is none
-    public NodeId computedValue // The initializer that is no literal, `noNodeId()` if there is none
-    public bool isConst
-}
-
-public p GlobalVarDecl.ctor() {
-    this.typeExpr = noNodeId();
-    this.value = noNodeId();
-    this.computedValue = noNodeId();
-    this.isConst = false;
+    public NodeId typeExpr = noNodeId() // `noNodeId()`: inferred from the value
+    public NodeId value = noNodeId() // The literal, `noNodeId()` if there is none
+    public NodeId computedValue = noNodeId() // The initializer that is no literal, `noNodeId()` if there is none
+    public bool isConst = false
 }
 
 public type ExtDecl struct {
     public Vector<ParamDecl> params
-    public NodeId returnTypeExpr // `noNodeId()`: a procedure
-    public bool isVararg
+    public NodeId returnTypeExpr = noNodeId() // `noNodeId()`: a procedure
+    public bool isVararg = false
     public FunctionFlags flags // The attributes of an external function: mangle, mangledName, noReturn, cold and dll
-}
-
-public p ExtDecl.ctor() {
-    this.returnTypeExpr = noNodeId();
-    this.isVararg = false;
 }
 
 // The key of a node in the table of the nodes: the nodes of different modules have the same ids

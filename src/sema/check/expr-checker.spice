@@ -78,7 +78,7 @@ public type ExprChecker struct : IExprChecker {
     CallChecker calls
     InitChecker inits
     IteratorChecker iterators
-    public ILambdaBodies* lambdas // The check of the bodies of lambdas. Nil if there is none: a lambda leaves the body incomplete then
+    public ILambdaBodies* lambdas = nil<ILambdaBodies*> // The check of the bodies of lambdas. Nil if there is none: a lambda leaves the body incomplete then
 }
 
 /**
@@ -119,7 +119,6 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);
     this.iterators = IteratorChecker(ctx, sema, matcher, printer, &this.structs, interner, module);
     this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options, graph, &this.structs);
-    this.lambdas = nil<ILambdaBodies*>;
 }
 
 f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {

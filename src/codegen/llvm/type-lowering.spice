@@ -27,7 +27,7 @@ public type TypeLowering struct {
     Vector<bool> cached
     UnorderedMap<String, llvm::Type> interfaceTypes // The LLVM types of the interfaces, one per declaration and arguments (`interfaceKey`)
     llvm::Type fatPtrType // The lambda: { ptr, ptr, i64 }
-    bool hasFatPtrType
+    bool hasFatPtrType = false
 }
 
 public p TypeLowering.ctor(const llvm::LLVMContext* context, const TypeStore* store, const Interner* interner, IAggregateShapes* shapes,
@@ -37,7 +37,6 @@ public p TypeLowering.ctor(const llvm::LLVMContext* context, const TypeStore* st
     this.interner = interner;
     this.shapes = shapes;
     this.dataLayout = dataLayout;
-    this.hasFatPtrType = false;
 }
 
 /**

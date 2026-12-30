@@ -37,19 +37,11 @@ public type ScopeRecord struct {
  * A local variable of a checked body with the scope that declared it and its final type, after the inference
  */
 public type LocalRecord struct {
-    public Symbol name
+    public Symbol name = noSymbol()
     public QualType valueType
-    public unsigned int scope // The serial number of the scope that declared the variable
-    public bool isParam
-    public bool isResult
-    public bool used
+    public unsigned int scope = 0u // The serial number of the scope that declared the variable
+    public bool isParam = false
+    public bool isResult = false
+    public bool used = false
     public Span declSpan // The span of the declaring node, `Span()` if none: the position that debug info attributes the variable to
-}
-
-public p LocalRecord.ctor() {
-    this.name = noSymbol();
-    this.scope = 0u;
-    this.isParam = false;
-    this.isResult = false;
-    this.used = false;
 }

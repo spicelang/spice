@@ -40,10 +40,7 @@ public type SirRange struct {
     public unsigned int count = 0u
 }
 
-public p SirRange.ctor() {
-    this.start = 0u;
-    this.count = 0u;
-}
+public p SirRange.ctor() {}
 
 public p SirRange.ctor(unsigned int start, unsigned int count) {
     this.start = start;
@@ -58,10 +55,7 @@ public type IdRange struct {
     public unsigned int count = 0u
 }
 
-public p IdRange.ctor() {
-    this.start = 0u;
-    this.count = 0u;
-}
+public p IdRange.ctor() {}
 
 public p IdRange.ctor(unsigned int start, unsigned int count) {
     this.start = start;

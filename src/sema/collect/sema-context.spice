@@ -69,6 +69,9 @@ public type IAggregatePreparation interface {
     public p prepareDefaults(TypeId aggregate);
 }
 
+// The first custom type id: the ids of the primitive kinds come before it. (BYTE_MAX_VALUE + 1)
+public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
+
 /**
  * The state of the analysis of one compilation: the type store, the declarations and instances, the names and the side tables. The
  * collector fills the declarations and the names, the later passes the instances and the analysis results. It must not be moved or copied while a
@@ -84,24 +87,12 @@ public type SemaContext struct {
     public ResolvedTables resolved
     public SpecialFunctions special
     public LinkInputs linkInputs
-    public IManifestationHooks* manifestations // Told about the new manifestations of structs, nil if nobody listens
-    public IGlobalEvaluation* globals // Asked for the value of a global variable with a computed initializer, nil if nobody evaluates them
-    public IAggregatePreparation* aggregates // Asked to check the field defaults of a struct early, nil if nobody can
-    public UseRecorder* uses // Told about the names that are resolved, nil outside of the language server
-    public MemberProbe* probe // Question of the language server for the members of a value, nil if there is none
-    public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
-}
-
-// The first custom type id: the ids of the primitive kinds come before it. (BYTE_MAX_VALUE + 1)
-public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
-
-public p SemaContext.ctor() {
-    this.uses = nil<UseRecorder*>;
-    this.probe = nil<MemberProbe*>;
-    this.nextCustomTypeId = FIRST_CUSTOM_TYPE_ID;
-    this.manifestations = nil<IManifestationHooks*>;
-    this.globals = nil<IGlobalEvaluation*>;
-    this.aggregates = nil<IAggregatePreparation*>;
+    public IManifestationHooks* manifestations = nil<IManifestationHooks*> // Told about the new manifestations of structs, nil if nobody listens
+    public IGlobalEvaluation* globals = nil<IGlobalEvaluation*> // Asked for the value of a global variable with a computed initializer, nil if nobody evaluates them
+    public IAggregatePreparation* aggregates = nil<IAggregatePreparation*> // Asked to check the field defaults of a struct early, nil if nobody can
+    public UseRecorder* uses = nil<UseRecorder*> // Told about the names that are resolved, nil outside of the language server
+    public MemberProbe* probe = nil<MemberProbe*> // Question of the language server for the members of a value, nil if there is none
+    public unsigned long nextCustomTypeId = FIRST_CUSTOM_TYPE_ID // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 
 /**

@@ -72,9 +72,9 @@ public type BodyWalker struct {
     Vector<WalkFrame> frames
     Symbol resultName // Interned once
     Symbol thisName
-    DeclId owner // The struct or interface of the method that is walked, for the shadow warning: its fields are in the scope above the method
-    bool hasOwner
-    public bool errorReported // Whether the walk reported an error
+    DeclId owner = noDeclId() // The struct or interface of the method that is walked, for the shadow warning: its fields are in the scope above the method
+    bool hasOwner = false
+    public bool errorReported = false // Whether the walk reported an error
 }
 
 /**
@@ -94,9 +94,6 @@ public p BodyWalker.ctor(const AstStore* store, SemaContext* sema, Interner* int
     this.file = file;
     this.resultName = interner.intern(RESULT_NAME);
     this.thisName = interner.intern(THIS_NAME);
-    this.owner = noDeclId();
-    this.hasOwner = false;
-    this.errorReported = false;
 }
 
 /**

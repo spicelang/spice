@@ -32,18 +32,15 @@ public type ControlFlowAnalyzer struct {
     const SirStore* sir
     const ConstPool* consts
     ICallTargets* calls
-    LocalId resultLocal
-    bool resultAssigned
-    bool resultAssignEnds // An assignment to `result` ends the path. Off while `leavesOnAllPaths` looks at a node
+    LocalId resultLocal = noLocalId()
+    bool resultAssigned = false
+    bool resultAssignEnds = true // An assignment to `result` ends the path. Off while `leavesOnAllPaths` looks at a node
 }
 
 public p ControlFlowAnalyzer.ctor(const SirStore* sir, const ConstPool* consts, ICallTargets* calls) {
     this.sir = sir;
     this.consts = consts;
     this.calls = calls;
-    this.resultLocal = noLocalId();
-    this.resultAssigned = false;
-    this.resultAssignEnds = true;
 }
 
 public p ControlFlowAnalyzer.setResultLocal(LocalId local) {

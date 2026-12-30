@@ -25,11 +25,7 @@ import "@/sema/names/name-registry";
 public type ModuleNames struct {
     public ModuleScope scope
     public NameRegistry registry
-    public bool merged // `registriesMerged`
-}
-
-public p ModuleNames.ctor() {
-    this.merged = false;
+    public bool merged = false // `registriesMerged`
 }
 
 public type NameTables struct {

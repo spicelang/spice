@@ -23,8 +23,8 @@ public type DebugInfoEmitter struct {
     llvm::LLVMContext* context
     llvm::Module* module
     llvm::IRBuilder* builder
-    public bool enabled // Line tables or full debug info
-    public bool full // Full debug info: the types, the variables, the lexical blocks and the globals
+    public bool enabled = false // Line tables or full debug info
+    public bool full = false // Full debug info: the types, the variables, the lexical blocks and the globals
     public llvm::DIBuilder diBuilder
     public llvm::Metadata compileUnit
     public llvm::Metadata diFile
@@ -50,8 +50,6 @@ public p DebugInfoEmitter.ctor(llvm::LLVMContext* context, llvm::Module* module,
     this.context = context;
     this.module = module;
     this.builder = builder;
-    this.enabled = false;
-    this.full = false;
 }
 
 /**

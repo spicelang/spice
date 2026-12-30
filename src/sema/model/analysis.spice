@@ -19,44 +19,25 @@ import "@/syntax/ast/ast-node";
  * What analysis knows about a function instance
  */
 public type FunctionInstanceState struct {
-    public bool used
-    public bool alreadyTypeChecked
-    public bool hardFailed // The check of the body reported a hard error (`BodyQuery` reports the instance as an error, whenever it is required)
-    public bool checking // The body is being checked right now, further up the call chain (`BodyQuery` reports a request for it as a cycle)
-    public bool isNewlyInserted // Created during the current round of the instantiation, so it is not a candidate yet (`matchFunction` skips it)
-}
-
-public p FunctionInstanceState.ctor() {
-    this.used = false;
-    this.alreadyTypeChecked = false;
-    this.hardFailed = false;
-    this.checking = false;
-    this.isNewlyInserted = false;
+    public bool used = false
+    public bool alreadyTypeChecked = false
+    public bool hardFailed = false // The check of the body reported a hard error (`BodyQuery` reports the instance as an error, whenever it is required)
+    public bool checking = false // The body is being checked right now, further up the call chain (`BodyQuery` reports a request for it as a cycle)
+    public bool isNewlyInserted = false // Created during the current round of the instantiation, so it is not a candidate yet (`matchFunction` skips it)
 }
 
 /**
  * What analysis knows about a struct, interface or union instance
  */
 public type NominalInstanceState struct {
-    public bool used
-    public bool isNewlyInserted
-    public bool implicitDefaultMembersDecided // The default constructor, copy constructor, move constructor and destructor are decided
-    public bool inheritsPresetMembers // A manifestation that was made after its preset was decided: it has the implicit members of the preset
-    public bool inheritedCopyCtor // The implicit copy constructor of the manifestation is the one of its preset, with the struct of the preset as parameter (5d.6b)
-    public bool alreadyTypeChecked // The check of the struct definition ran for the manifestation: the preambles of its implicit members (5d.6b)
-    public bool copyPreambleChecked // The preamble of the implicit copy constructor was checked: the lookups of the copy constructors of the fields, which happen once the implicit copy constructor is used
-    public bool interfacesChecked // The struct was checked to implement the methods of its interfaces (5e.4b), which reports once, however often the struct is visited
-}
-
-public p NominalInstanceState.ctor() {
-    this.used = false;
-    this.isNewlyInserted = false;
-    this.implicitDefaultMembersDecided = false;
-    this.inheritsPresetMembers = false;
-    this.inheritedCopyCtor = false;
-    this.alreadyTypeChecked = false;
-    this.copyPreambleChecked = false;
-    this.interfacesChecked = false;
+    public bool used = false
+    public bool isNewlyInserted = false
+    public bool implicitDefaultMembersDecided = false // The default constructor, copy constructor, move constructor and destructor are decided
+    public bool inheritsPresetMembers = false // A manifestation that was made after its preset was decided: it has the implicit members of the preset
+    public bool inheritedCopyCtor = false // The implicit copy constructor of the manifestation is the one of its preset, with the struct of the preset as parameter (5d.6b)
+    public bool alreadyTypeChecked = false // The check of the struct definition ran for the manifestation: the preambles of its implicit members (5d.6b)
+    public bool copyPreambleChecked = false // The preamble of the implicit copy constructor was checked: the lookups of the copy constructors of the fields, which happen once the implicit copy constructor is used
+    public bool interfacesChecked = false // The struct was checked to implement the methods of its interfaces (5e.4b), which reports once, however often the struct is visited
 }
 
 /**
@@ -104,11 +85,7 @@ public type AnalysisTables struct {
     UnorderedMap<unsigned long, bool> usedEnumItems // The enum items that a name resolved to, by the key of the enum declaration and the position of the item
     public Vector<UnusedLocal> unusedLocals // The variables that no name resolved to, per body, in the order of the checks
     public Vector<UninferredVar> uninferred // The variables with the type `dyn` after the check of their body, in the order of the checks
-    bool frozen
-}
-
-public p AnalysisTables.ctor() {
-    this.frozen = false;
+    bool frozen = false
 }
 
 /**
@@ -316,11 +293,7 @@ public type LifecycleError enum {
  * The lifecycle of a variable. A variable without an event is dead
  */
 public type Lifecycle struct {
-    LifecycleState state
-}
-
-public p Lifecycle.ctor() {
-    this.state = LifecycleState::DEAD;
+    LifecycleState state = LifecycleState::DEAD
 }
 
 public const f<LifecycleState> Lifecycle.getCurrentState() {
@@ -385,7 +358,7 @@ public type CaptureAccessType enum {
  */
 public type Capture struct {
     public Symbol name // The name of the captured variable
-    public CaptureAccessType accessType
+    public CaptureAccessType accessType = CaptureAccessType::READ_ONLY
     public CapturePassMode mode
 }
 
@@ -400,7 +373,6 @@ public type Capture struct {
 #[testOnly]
 public p Capture.ctor(const TypeStore& store, Symbol name, const QualType& capturedType) {
     this.name = name;
-    this.accessType = CaptureAccessType::READ_ONLY;
     const TypeKind kind = getKind(store, capturedType.id);
     const bool canBeOver64Bit = kind == TypeKind::STRUCT || kind == TypeKind::INTERFACE || kind == TypeKind::UNION;
     this.mode = canBeOver64Bit ? CapturePassMode::BY_REFERENCE : CapturePassMode::BY_VALUE;

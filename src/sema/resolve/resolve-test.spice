@@ -52,19 +52,11 @@ type ResolveRun struct {
     bool fatal // An error that ended the compilation at once, read before the soft errors are flushed
 }
 
-p ResolveRun.ctor(const string text) {
-    this.ctor(String(text));
-}
-
-p ResolveRun.ctor(const String& text) {
-    this.ctor(text, FunctionPrepareOptions());
-}
-
-p ResolveRun.ctor(const string text, const FunctionPrepareOptions& options) {
+p ResolveRun.ctor(const string text, const FunctionPrepareOptions& options = FunctionPrepareOptions()) {
     this.ctor(String(text), options);
 }
 
-p ResolveRun.ctor(const String& text, const FunctionPrepareOptions& options) {
+p ResolveRun.ctor(const String& text, const FunctionPrepareOptions& options = FunctionPrepareOptions()) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), text);
     this.stream = lex(this.sourceManager, this.file, this.engine);

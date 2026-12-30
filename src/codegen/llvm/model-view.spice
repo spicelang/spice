@@ -28,11 +28,11 @@ public type ModelView struct {
     public MemberQueries* queries
     public Mangler* mangler
     public const ConstPool* consts // The folded constants of the module, which a default value of a field refers to
-    public const ResolvedTables* resolved // The types of the declarations, which an external function is described by, `nil` if there is none
-    public const SourceManager* sources // The sources, for the lines of the debug info, `nil` if there are none
-    public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
-    public bool sharded // The module is split into shards, so the functions of one shard call the private functions of another one
-    public ModuleId shardedModule // The module that is split
+    public const ResolvedTables* resolved = nil<const ResolvedTables*> // The types of the declarations, which an external function is described by, `nil` if there is none
+    public const SourceManager* sources = nil<const SourceManager*> // The sources, for the lines of the debug info, `nil` if there are none
+    public FunctionInstanceId panicHandler = noFunctionInstanceId() // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
+    public bool sharded = false // The module is split into shards, so the functions of one shard call the private functions of another one
+    public ModuleId shardedModule = noModuleId() // The module that is split
 }
 
 public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, MemberQueries* queries, Mangler* mangler, const ConstPool* consts) {
@@ -41,11 +41,6 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.queries = queries;
     this.mangler = mangler;
     this.consts = consts;
-    this.resolved = nil<const ResolvedTables*>;
-    this.sources = nil<const SourceManager*>;
-    this.panicHandler = noFunctionInstanceId();
-    this.sharded = false;
-    this.shardedModule = noModuleId();
 }
 
 /**

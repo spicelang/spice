@@ -112,18 +112,10 @@ f<SirId> StmtChecker.makeBlock(const Vector<SirId>& items, NodeId node, bool isU
  *
  * @param list A statement list node
  * @param isUnsafe Whether the list is the body of an unsafe block
+ * @param leading Statements that the checker made before and that go first in the block: the declarations of the omitted optional parameters
  * @return The block
  */
-public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
-    return this.checkStmtLst(list, isUnsafe, Vector<SirId>());
-}
-
-/**
- * Check the statements of a list like `checkStmtLst`, behind statements that the checker made before: the declarations of the omitted optional parameters
- *
- * @param leading The statements that go first in the block
- */
-public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe, const Vector<SirId>& leading) {
+public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false, const Vector<SirId>& leading = Vector<SirId>()) {
     const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
     // With statements left out, what needs the whole body is not checked, e.g. the missing return
     if node.hasSyntaxErrors {

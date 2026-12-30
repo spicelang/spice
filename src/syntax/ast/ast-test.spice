@@ -96,14 +96,12 @@ f<bool> testListChildrenFollowTheChildArray() {
 // Counts the visited nodes per kind of interest. It overrides one method and relies on the defaults for the rest
 public type CountingVisitor struct : IAstVisitor {
     const AstStore* store
-    unsigned int visited
-    unsigned int stmtLists
+    unsigned int visited = 0u
+    unsigned int stmtLists = 0u
 }
 
 public p CountingVisitor.ctor(const AstStore* store) {
     this.store = store;
-    this.visited = 0u;
-    this.stmtLists = 0u;
 }
 
 public f<const AstStore*> CountingVisitor.getAstStore() {

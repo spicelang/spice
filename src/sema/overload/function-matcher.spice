@@ -48,14 +48,14 @@ public type FunctionMatcher struct {
     AnalysisTables* analysis
     const CandidateIndex* index
     IRelationsEnv* env
-    IGenericHooks* hooks // The instantiation behind the match (5d.3b), `nil` for a matcher that makes no instances
-    ICandidateSource* source // Builds the index again when declarations were added, `nil` for an index that is built once
+    IGenericHooks* hooks = nil<IGenericHooks*> // The instantiation behind the match (5d.3b), `nil` for a matcher that makes no instances
+    ICandidateSource* source = nil<ICandidateSource*> // Builds the index again when declarations were added, `nil` for an index that is built once
     Vector<CacheEntry> entries
     UnorderedMap<Hash, Vector<unsigned int>> buckets // The positions in `entries`, by the hash of the request
-    unsigned long validFor // The number of function instances at the time the entries were made
-    unsigned long validForIndex // The version of the candidate index at that time
-    public unsigned long hits
-    public unsigned long misses
+    unsigned long validFor = 0ul // The number of function instances at the time the entries were made
+    unsigned long validForIndex = 0ul // The version of the candidate index at that time
+    public unsigned long hits = 0ul
+    public unsigned long misses = 0ul
 }
 
 public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const InstanceTable* instances, const ResolvedTables* resolved, AnalysisTables* analysis,
@@ -67,12 +67,6 @@ public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const In
     this.analysis = analysis;
     this.index = index;
     this.env = env;
-    this.hooks = nil<IGenericHooks*>;
-    this.source = nil<ICandidateSource*>;
-    this.validFor = 0ul;
-    this.validForIndex = 0ul;
-    this.hits = 0ul;
-    this.misses = 0ul;
 }
 
 /**

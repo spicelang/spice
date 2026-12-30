@@ -24,11 +24,7 @@ import "@/source/source-manager";
 
 type RequestRecorder struct : IFrontEndHooks, IModulePreparer {
     Vector<ModuleId> prepared // The modules in the order of the calls
-    bool failPreparation
-}
-
-p RequestRecorder.ctor() {
-    this.failPreparation = false;
+    bool failPreparation = false
 }
 
 f<ParseHookResult> RequestRecorder.afterParse(ModuleId module) {

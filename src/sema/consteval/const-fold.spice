@@ -60,14 +60,11 @@ public type FoldUnaryOp enum {
  * The type of an operand or of a result of a fold, as far as the fold depends on it: the kind and the signedness of an integer
  */
 public type FoldType struct {
-    public ConstKind kind
-    public bool isSigned
+    public ConstKind kind = ConstKind::LONG
+    public bool isSigned = true
 }
 
-public p FoldType.ctor() {
-    this.kind = ConstKind::LONG;
-    this.isSigned = true;
-}
+public p FoldType.ctor() {}
 
 public p FoldType.ctor(ConstKind kind, bool isSigned) {
     this.kind = kind;
@@ -84,11 +81,6 @@ public type FoldResult struct {
     public ConstValue value
     public bool divisionByZero = false
     public bool unfoldable = false
-}
-
-public p FoldResult.ctor() {
-    this.divisionByZero = false;
-    this.unfoldable = false;
 }
 
 const long UBYTE_MASK = 255l;

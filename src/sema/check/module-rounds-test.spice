@@ -24,17 +24,14 @@ type RecordingVisitor struct : IModuleVisitor {
     Vector<unsigned int> visits // The module of each visit, in order
     Vector<bool> firsts // Whether the visit was the first one of its module
     Vector<RevisitRequest> requests
-    unsigned int abortAt // The visit (by position) that reports a hard error, or UINT_MAX_VALUE
-    unsigned int uninferredModule // The module that has a variable without a type, or UINT_MAX_VALUE
+    unsigned int abortAt = UINT_MAX_VALUE // The visit (by position) that reports a hard error, or UINT_MAX_VALUE
+    unsigned int uninferredModule = UINT_MAX_VALUE // The module that has a variable without a type, or UINT_MAX_VALUE
     Vector<unsigned int> inferenceChecks // The modules whose loops ended, in order
-    unsigned int softErrorAt // The visit (by position) that reports a soft error, or UINT_MAX_VALUE
+    unsigned int softErrorAt = UINT_MAX_VALUE // The visit (by position) that reports a soft error, or UINT_MAX_VALUE
 }
 
 p RecordingVisitor.ctor(AnalysisTables* analysis) {
     this.analysis = analysis;
-    this.abortAt = UINT_MAX_VALUE;
-    this.softErrorAt = UINT_MAX_VALUE;
-    this.uninferredModule = UINT_MAX_VALUE;
 }
 
 f<bool> RecordingVisitor.ensureInferred(ModuleId module) {
@@ -267,12 +264,11 @@ f<bool> testAModuleThatTheRootDoesNotReachIsVisitedByTheSweep() {
 type LoadingVisitor struct : IModuleVisitor {
     ModuleGraph* graph
     Vector<unsigned int> visits
-    bool loaded
+    bool loaded = false
 }
 
 p LoadingVisitor.ctor(ModuleGraph* graph) {
     this.graph = graph;
-    this.loaded = false;
 }
 
 f<bool> LoadingVisitor.hasSemanticErrors() {

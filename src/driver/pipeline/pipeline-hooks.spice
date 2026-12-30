@@ -70,15 +70,13 @@ type LazyTargetLayout struct : ITargetLayout {
     TargetInfo info
     const ResolvedOptions* options
     IDiagnosticSink* sink
-    bool ready
-    bool failed // The target was not found: reported once
+    bool ready = false
+    bool failed = false // The target was not found: reported once
 }
 
 p LazyTargetLayout.ctor(const ResolvedOptions* options, IDiagnosticSink* sink) {
     this.options = options;
     this.sink = sink;
-    this.ready = false;
-    this.failed = false;
 }
 
 public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
@@ -101,8 +99,8 @@ public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
 }
 
 public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks, IModuleReadiness {
-    public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
-    public const DiagnosticEngine* engine // May be nil: the soft errors that the rounds of the bodies end with
+    public ModuleLoader* loader = nil<ModuleLoader*> // Set after the loader exists, which needs the hooks first
+    public const DiagnosticEngine* engine = nil<const DiagnosticEngine*> // May be nil: the soft errors that the rounds of the bodies end with
     public CompileProgress* progress = nil<CompileProgress*> // May be nil: told when a module is prepared or checked
     AstDumpHooks* dumpHooks
     SemaContext* sema
@@ -119,10 +117,10 @@ public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks,
     public ImportRoots roots // The roots of the imports, which the runtime modules are found with
     Vector<bool> prepared // By the index of the module id: the declarations of the module are prepared, or being prepared
     Vector<bool> completed // By the index of the module id: the preparation of the module is done
-    ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, nil outside the middle end
-    RuntimeRequests* runtimeRequests
+    ITypeRuntimeHooks* runtimeHooks = nil<ITypeRuntimeHooks*> // The requests for runtime modules, nil outside the middle end
+    RuntimeRequests* runtimeRequests = nil<RuntimeRequests*>
     LoaderDeclLocations declLocations // The locations that order the candidates of the calls, which the index asks for whenever it is built
-    bool candidatesReady // The candidates of the calls are built, so a module that is loaded later adds its declarations
+    bool candidatesReady = false // The candidates of the calls are built, so a module that is loaded later adds its declarations
     LazyTargetLayout targetLayout // The layout of the scalars of the target, made on the first use
     Vector<DeclId> aliasesInProgress // The aliases that are prepared for another module right now, so a cycle of them ends
 }
@@ -131,17 +129,11 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     const SourceManager* sourceManager, IFileSystem* fs) {
     this.sourceManager = sourceManager;
     this.fs = fs;
-    this.loader = nil<ModuleLoader*>;
-    this.engine = nil<const DiagnosticEngine*>;
-    this.progress = nil<CompileProgress*>;
     this.dumpHooks = dumpHooks;
     this.sema = sema;
     this.interner = interner;
     this.sink = sink;
     this.options = options;
-    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
-    this.runtimeRequests = nil<RuntimeRequests*>;
-    this.candidatesReady = false;
     this.targetLayout = LazyTargetLayout(options, sink);
     this.calls.init(sema, *interner);
     this.members.init(sema, interner);

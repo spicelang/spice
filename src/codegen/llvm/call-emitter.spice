@@ -250,16 +250,11 @@ public f<CallOutcome> emitVirtualCall(FnEmitContext& ctx, const FunctionInstance
  */
 public type ExtSignature struct {
     public String name
-    public bool isFunction
+    public bool isFunction = false
     public QualType returnType
     public Vector<QualType> paramTypes
-    public bool isVararg
+    public bool isVararg = false
     public FunctionFlags flags
-}
-
-public p ExtSignature.ctor() {
-    this.isFunction = false;
-    this.isVararg = false;
 }
 
 /**

@@ -53,14 +53,13 @@ public type ModuleRounds struct {
     Vector<bool> started // By the index of the module id: the module had its first visit (`totalTypeCheckerRuns != 0`)
     Vector<bool> running // The module is in its loop, so it is not entered again through a cycle (`typeCheckerPostRunning`)
     Vector<bool> completed // The loop of the module ran to its end once (`previousStage >= TYPE_CHECKER_POST`)
-    public bool aborted // A visit reported a hard error
+    public bool aborted = false // A visit reported a hard error
 }
 
 public p ModuleRounds.ctor(ModuleGraph* graph, AnalysisTables* analysis, IModuleVisitor* visitor) {
     this.graph = graph;
     this.analysis = analysis;
     this.visitor = visitor;
-    this.aborted = false;
 }
 
 /**

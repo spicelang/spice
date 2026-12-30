@@ -72,11 +72,7 @@ public type CandidateIndex struct {
     UnorderedMap<unsigned long, unsigned int> byKey // The position in `lists`
     Vector<CandidateList> lists
     UnorderedMap<unsigned int, Vector<unsigned int>> modulesByName // By the name symbol: the modules that have a list of the name, ascending
-    public unsigned long version // Counts the builds, so that a cache can tell that the candidates changed
-}
-
-public p CandidateIndex.ctor() {
-    this.version = 0ul;
+    public unsigned long version = 0ul // Counts the builds, so that a cache can tell that the candidates changed
 }
 
 // The key of a list: the name, the index of the scope, and whether the scope is an owner (a struct or interface) or a module

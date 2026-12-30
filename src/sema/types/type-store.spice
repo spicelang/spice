@@ -47,9 +47,10 @@ public type QualType struct {
     public Qualifiers quals
 }
 
+// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
+// defaults are no constants (issue #2318)
 public p QualType.ctor() {
     this.id = noTypeId();
-    this.quals = Qualifiers(0u);
 }
 
 public p QualType.ctor(TypeId id, const Qualifiers& quals) {
@@ -69,26 +70,20 @@ public const unsigned long ARRAY_SIZE_UNKNOWN = 0ul;
  */
 public type TypeNode struct {
     public TypeKind kind
-    public TypeId inner
-    public bool flag
-    public unsigned long arraySize
-    public Symbol name // `subType`
+    public TypeId inner = noTypeId()
+    public bool flag = false
+    public unsigned long arraySize = 0ul
+    public Symbol name = noSymbol() // `subType`
     public unsigned long typeId // The custom type id (the ordinal of the kind for the other kinds)
     public Vector<QualType> templateTypes
     public Vector<QualType> paramTypes
-    public bool hasGenericParts // Whether the type is, or contains, a generic type (filled when the type is created)
-    public unsigned int complexity // Number of types that the type is made of, itself included, saturating (filled when the type is created)
+    public bool hasGenericParts = false // Whether the type is, or contains, a generic type (filled when the type is created)
+    public unsigned int complexity = 1u // Number of types that the type is made of, itself included, saturating (filled when the type is created)
 }
 
 public p TypeNode.ctor(TypeKind kind) {
     this.kind = kind;
-    this.inner = noTypeId();
-    this.flag = false;
-    this.arraySize = 0ul;
-    this.name = noSymbol();
     this.typeId = getKindOrdinal(kind);
-    this.hasGenericParts = false;
-    this.complexity = 1u;
 }
 
 /**

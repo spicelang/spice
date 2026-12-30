@@ -32,16 +32,10 @@ public type CallKind enum {
  * The variable that the first fragment of a call names: a local of the body, or a variable of a body around the lambda that the lambda captures
  */
 public type CallTarget struct {
-    public LocalId local
-    public bool isCapture
-    public unsigned int captureIndex
+    public LocalId local = noLocalId()
+    public bool isCapture = false
+    public unsigned int captureIndex = 0u
     public QualType valueType
-}
-
-public p CallTarget.ctor() {
-    this.local = noLocalId();
-    this.isCapture = false;
-    this.captureIndex = 0u;
 }
 
 /**

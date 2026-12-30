@@ -54,7 +54,7 @@ public type ExportRegistry struct {
     bool generateTestMain
     Vector<ExportedSymbol> symbols
     UnorderedMap<String, unsigned long> byLinkerName // The index in `symbols`
-    bool collided
+    bool collided = false
 }
 
 public p ExportRegistry.ctor(SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager, ModuleLoader* loader,
@@ -66,7 +66,6 @@ public p ExportRegistry.ctor(SemaContext* sema, Interner* interner, IDiagnosticS
     this.loader = loader;
     this.mangler = Mangler(&sema.types, &sema.decls, interner, &sema.typeNames);
     this.generateTestMain = generateTestMain;
-    this.collided = false;
 }
 
 /**

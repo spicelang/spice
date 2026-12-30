@@ -22,11 +22,7 @@ type RecordingHooks struct : ITypeRuntimeHooks {
     Vector<Symbol> typeNames
     Vector<Symbol> functionNames
     Vector<RuntimeModule> requested
-    unsigned int itself // The bits of the runtime modules that the checked module is
-}
-
-p RecordingHooks.ctor() {
-    this.itself = 0u;
+    unsigned int itself = 0u // The bits of the runtime modules that the checked module is
 }
 
 p RecordingHooks.markItself(RuntimeModule module) {

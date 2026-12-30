@@ -49,7 +49,7 @@ public type DeclarationReadiness struct {
     Vector<DeclId> visited // The declarations that were followed, so a recursion or a cycle ends. The evaluation reports a cycle of globals
     Vector<ModuleId> closed // The modules that were found to be closed
     string subject // What the expression is, as the start of the problem
-    bool operatorsChecked // Whether `areOperatorsReady` was asked already
+    bool operatorsChecked = false // Whether `areOperatorsReady` was asked already
     public String problem // Why the expression cannot be evaluated
 }
 
@@ -61,7 +61,6 @@ public p DeclarationReadiness.ctor(BodyVisitor* visitor, SemaContext* sema, Inte
     this.graph = graph;
     this.modules = modules;
     this.subject = subject;
-    this.operatorsChecked = false;
 }
 
 /**

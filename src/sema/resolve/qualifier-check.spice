@@ -31,18 +31,11 @@ public p QualifierContext.ctor(bool isParam, bool isGlobal, bool isField, bool i
  * The decision about one qualifier: rejected with a message, or applied to the qualifiers of the type
  */
 public type QualifierVerdict struct {
-    public bool rejected
-    public bool needsBaseName // The message is followed by the name of the base type
+    public bool rejected = false
+    public bool needsBaseName = false // The message is followed by the name of the base type
     public String message
-    public unsigned int setBits
-    public unsigned int clearBits
-}
-
-public p QualifierVerdict.ctor() {
-    this.rejected = false;
-    this.needsBaseName = false;
-    this.setBits = 0u;
-    this.clearBits = 0u;
+    public unsigned int setBits = 0u
+    public unsigned int clearBits = 0u
 }
 
 /**
