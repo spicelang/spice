@@ -11,6 +11,7 @@ import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/source/source-file";
 import "@/source/source-manager";
+import "@/source/span";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
@@ -511,9 +512,19 @@ f<bool> testParserDotOutputMatches() {
 #[test]
 f<bool> testParserDotOutputOfALongChainIsLinear() {
     // The nodes of a chain start at the same location. The search of a free node id used to take quadratic time for them
-    ParseRun run = ParseRun(String("f<int> main() { x") + repeatText(".y", 20000u) + "; }", true);
+    ParseRun run = ParseRun("f<int> main() { x.y; }");
     assert run.ok();
-    const String dot = printAstDot(run.store, run.sourceManager, run.root);
+    // The parser stops at the nesting limit, so the rest of the chain is made here
+    NodeId chain = run.nodesOf(AstNodeKind::POSTFIX_UNARY_EXPR).get(0ul);
+    const Span span = getHeader(run.store, chain).span;
+    for unsigned int i = 1u; i < 20000u; i++ {
+        PostfixUnaryExprNode node;
+        node.header.id = run.store.reserveNode();
+        node.operand = chain;
+        node.op = PostfixUnaryOp::OP_PLUS_PLUS;
+        chain = run.store.addPostfixUnaryExpr(node, span);
+    }
+    const String dot = printAstDot(run.store, run.sourceManager, chain);
     assert dot.contains(" L1C17_PostfixUnaryExprNode [");
     assert dot.contains(" L1C17_PostfixUnaryExprNode_2 [");
     assert dot.contains(" L1C17_PostfixUnaryExprNode_20000 [");
@@ -534,7 +545,7 @@ f<String> parseErrorOf(const String& text) {
 const unsigned int LEVELS_OF_BODY = 1u; // The function body takes the first level of the nesting limit
 
 f<String> nestingMessage() {
-    return String("Nesting is too deep: Expressions, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + " levels deep";
+    return String("Nesting is too deep: Expressions, postfix operators, blocks, types and else-if branches can be nested up to ") + toString(MAX_NESTING_DEPTH) + " levels deep";
 }
 
 f<bool> failsWithNesting(const String& text) {
@@ -582,11 +593,77 @@ f<bool> testParserCountsElseIfBranchesAsNesting() {
 }
 
 #[test]
+f<bool> testParserCountsPostfixOperatorsAsNesting() {
+    // The function body takes one level and the expression another one
+    const unsigned int links = MAX_NESTING_DEPTH - 2u;
+    const string start = "f<int> main() { ";
+    const string[6] operators = ["--", "++", "!", ".a", "[0]", ".a()"];
+    for unsigned int i = 0u; i < 6u; i++ {
+        // In parentheses, as the first call of 'x.a()' belongs to the name and is no link of the chain
+        ParseRun chain = ParseRun(String(start) + "(x)" + repeatText(operators[i], links) + "; }", true);
+        assert chain.ok();
+        assert failsWithNesting(String(start) + "(x)" + repeatText(operators[i], links + 1u) + "; }");
+    }
+    // The error is reported at the operator that is too deep
+    const String error = parseErrorOf(String("f<int> main() {\nx") + repeatText("--", links + 1u) + "; }");
+    assert error == String("[Error|Parser] ./source.spice:2:") + toString(2u + 2u * links) + ": " + nestingMessage();
+    // The chains in the operand, the index and the arguments of a chain add up
+    const unsigned int half = MAX_NESTING_DEPTH / 2u;
+    assert failsWithNesting(String(start) + "(x" + repeatText("--", half) + ")" + repeatText("--", half) + "; }");
+    assert failsWithNesting(String(start) + "a[x" + repeatText("--", half) + "]" + repeatText("--", half) + "; }");
+    assert failsWithNesting(String(start) + "g(x" + repeatText("--", half) + ")" + repeatText("--", half) + "; }");
+    // Chains next to each other do not
+    ParseRun siblings = ParseRun(String(start) + "g(x" + repeatText("--", half) + ", y" + repeatText("--", half) + ") + z" + repeatText("--", links) + "; }", true);
+    assert siblings.ok();
+    ParseRun statements = ParseRun(String(start) + "x" + repeatText("--", links) + "; y" + repeatText("--", links) + "; }", true);
+    assert statements.ok();
+    return true;
+}
+
+f<bool> acceptsStatement(const String& statement) {
+    ParseRun run = ParseRun(String("f<int> main() { ") + statement + "; }", true);
+    return run.ok();
+}
+
+f<bool> failsWithBinaryChain(const String& statement) {
+    const String error = parseErrorOf(String("f<int> main() { ") + statement + "; }");
+    const String message = String("An expression can chain up to ") + toString(MAX_BINARY_CHAIN_LENGTH) + " binary operators";
+    return error.contains(message.getRaw());
+}
+
+#[test]
+f<bool> testParserLimitsChainsOfBinaryOperators() {
+    const unsigned int links = MAX_BINARY_CHAIN_LENGTH;
+    const string[8] operators = [" + x", " - x", " * x", " << x", " & x", " ^ x", " | x", " && x"];
+    for unsigned int i = 0u; i < 8u; i++ {
+        assert acceptsStatement(String("y = x") + repeatText(operators[i], links));
+        assert failsWithBinaryChain(String("y = x") + repeatText(operators[i], links + 1u));
+    }
+    // The chains in the operands of a chain add up, whether they are in parentheses or of another precedence
+    const unsigned int half = links / 2u;
+    const String halfSum = String("x") + repeatText(" + x", half);
+    assert acceptsStatement(String("y = (") + halfSum + ")" + repeatText(" + x", half));
+    assert failsWithBinaryChain(String("y = (") + halfSum + ")" + repeatText(" + x", half + 1u));
+    assert failsWithBinaryChain(String("y = x") + repeatText(" * x", half) + repeatText(" + x", half + 1u));
+    assert failsWithBinaryChain(String("y = g(") + halfSum + ")" + repeatText(" + x", half + 1u));
+    // Chains next to each other do not
+    const String sum = String("x") + repeatText(" + x", links - 1u);
+    assert acceptsStatement(String("y = ") + sum + " + (" + sum + ")");
+    assert acceptsStatement(String("g(") + sum + ", " + sum + ")");
+    assert acceptsStatement(String("y = ") + sum + " ? " + sum + " : " + sum);
+    assert acceptsStatement(String("y = ") + sum + "; z = " + sum);
+    return true;
+}
+
+#[test]
 f<bool> testParserSurvivesDeepNesting() {
     // Far more levels than the stack could hold, the parser has to stop at the limit
     assert failsWithNesting(String("f<int> main() { ") + repeatText("{ ", 200000u));
     assert failsWithNesting(String("f<int> main() { int x = ") + repeatText("-", 200000u) + "1; }");
     assert failsWithNesting(String("f<int> main() { if a { }") + repeatText(" else if a { }", 200000u) + " }"); // #2149
+    assert failsWithNesting(String("f<int> main() { x") + repeatText("--", 200000u) + "; }");
+    assert failsWithNesting(String("f<int> main() { x") + repeatText(".a()", 200000u) + "; }");
+    assert failsWithBinaryChain(String("y = x") + repeatText(" + x", 200000u));
     assert failsWithNesting(String("f<int> main() { ") + repeatText("List<", 200000u) + "int" + repeatText(">", 200000u) + " x; }");
     return true;
 }

@@ -1,0 +1,1 @@
+[Error|Parser] ./source.spice:3:8203: Nesting is too deep: An expression can chain up to 2048 binary operators

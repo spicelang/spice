@@ -190,11 +190,13 @@ f<NodeId> ExprParser.parseBinaryLevel(unsigned int level) {
     if level == LEVEL_CAST {
         return this.parseCastExpr();
     }
+    const unsigned int outerLinks = this.state.binaryChain.enter();
     const unsigned int start = this.state.startOffset();
     const NodeId firstOperand = this.parseBinaryLevel(level + 1u);
 
     // Pass-through if there is only one operand
     if this.operatorIndex(level, this.state.stream.getToken().tokenType) < 0 {
+        this.state.binaryChain.leave(outerLinks);
         return firstOperand;
     }
 
@@ -205,7 +207,7 @@ f<NodeId> ExprParser.parseBinaryLevel(unsigned int level) {
     const bool single = level == LEVEL_EQUALITY || level == LEVEL_RELATIONAL;
     while !this.state.failed {
         const int opIdx = this.operatorIndex(level, this.state.stream.getToken().tokenType);
-        if opIdx < 0 {
+        if opIdx < 0 || !this.state.addBinaryLink() {
             break;
         }
         operators.pushBack(opIdx);
@@ -215,6 +217,7 @@ f<NodeId> ExprParser.parseBinaryLevel(unsigned int level) {
             break;
         }
     }
+    this.state.binaryChain.leave(outerLinks);
     return this.addBinaryNode(level, id, operands, operators, start);
 }
 
@@ -368,6 +371,7 @@ f<NodeId> ExprParser.parsePrefixUnaryExpr() {
  * @return Expression node
  */
 f<NodeId> ExprParser.parsePostfixUnaryExpr() {
+    const unsigned int outerLinks = this.state.postfixChain.enter();
     const unsigned int start = this.state.startOffset();
     NodeId expr = this.parseAtomicExpr();
 
@@ -375,6 +379,9 @@ f<NodeId> ExprParser.parsePostfixUnaryExpr() {
         const TokenType t = this.state.stream.getToken().tokenType;
         if t != TokenType::LBRACKET && t != TokenType::DOT && t != TokenType::LPAREN && t != TokenType::PLUS_PLUS &&
             t != TokenType::MINUS_MINUS && t != TokenType::NOT {
+            break;
+        }
+        if !this.state.addPostfixLink() {
             break;
         }
 
@@ -406,6 +413,7 @@ f<NodeId> ExprParser.parsePostfixUnaryExpr() {
         }
         expr = this.state.store.addPostfixUnaryExpr(node, this.state.finishSpan(start));
     }
+    this.state.postfixChain.leave(outerLinks);
     return expr;
 }
 
