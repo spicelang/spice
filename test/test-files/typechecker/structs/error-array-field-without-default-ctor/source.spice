@@ -1,0 +1,22 @@
+f<int> compute() {
+    return 1;
+}
+
+type Computed struct {
+    int number = compute()
+    int other
+}
+
+p Computed.ctor(int other) {
+    this.other = other;
+}
+
+type Holder struct {
+    Computed[2] items
+}
+
+p Holder.ctor() {}
+
+f<int> main() {
+    Holder _holder;
+}

@@ -220,9 +220,7 @@ p StmtEmitter.emitDecl(SirId id) {
             this.fnCtx.setLocalAddr(node.local, address);
             this.fnCtx.declareLocal(node.local, address);
             const llvm::Value rhsAddress = this.exprs.resolveAddress(node.init);
-            Vector<llvm::Value> ctorArgs;
-            ctorArgs.pushBack(rhsAddress);
-            emitCtorOrDtorCall(*this.fnCtx, address, node.ctorFn, ctorArgs);
+            emitTransfer(*this.fnCtx, localType, address, rhsAddress, node.ctorFn);
         }
         case InitKind::DEFAULT: {
             // The constructor without arguments
@@ -380,9 +378,7 @@ p StmtEmitter.emitReturn(SirId id) {
             const llvm::Value sretArg = getSRetArg(this.fnCtx.fct);
             const llvm::Type returnTy = this.fnCtx.lower(this.fnCtx.returnType);
             const llvm::Value newAddress = sretArg.isNull() ? this.fnCtx.insertAlloca(returnTy) : sretArg;
-            Vector<llvm::Value> ctorArgs;
-            ctorArgs.pushBack(originalAddress);
-            emitCtorOrDtorCall(*this.fnCtx, newAddress, node.ctorFn, ctorArgs);
+            emitTransfer(*this.fnCtx, this.fnCtx.returnType, newAddress, originalAddress, node.ctorFn);
             if sretArg.isNull() {
                 returnValue = this.fnCtx.unit.builder.createLoad(newAddress, returnTy);
             }
@@ -697,8 +693,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         itemAddress = ctx.getLocalAddr(node.itemBinding);
         // The item of the iterator replaces the value of the initializer
         if isFunctionInstanceId(node.itemInitDtor) {
-            const Vector<llvm::Value> noArgs;
-            emitCtorOrDtorCall(ctx, itemAddress, node.itemInitDtor, noArgs);
+            emitDestruction(ctx, item.valueType, itemAddress, node.itemInitDtor);
         }
     } else {
         itemAddress = ctx.insertAlloca(ctx.lower(item.valueType), String(ctx.interner.get(item.name)));
@@ -725,9 +720,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         itemResult.ptr = emitDirectCall(ctx, node.get, iteratorArgs, true).inst;
     }
     if node.itemCtor != noFunctionInstanceId() {
-        Vector<llvm::Value> ctorArgs;
-        ctorArgs.pushBack(resolveAddress(ctx, itemResult));
-        emitCtorOrDtorCall(ctx, itemAddress, node.itemCtor, ctorArgs);
+        emitTransfer(ctx, item.valueType, itemAddress, resolveAddress(ctx, itemResult), node.itemCtor);
         return;
     }
     const TypeKind kind = ctx.store.get(item.valueType.id).kind;

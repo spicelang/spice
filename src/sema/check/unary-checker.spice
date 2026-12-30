@@ -165,8 +165,8 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
         // An item of a subscript stays one.
         outExpr.isSubscriptItem = src.isSubscriptItem;
     }
-    // The cast of a struct makes no new value: it is still the one of the operand, with its owner, or the same temporary
-    if is(store, check.result, TypeKind::STRUCT) {
+    // The cast of a struct or an array of structs makes no new value: it is still the one of the operand, with its owner, or the same temporary
+    if holdsStruct(store, check.result) {
         outExpr.ownership = getOwnership(store, src);
         outExpr.temp = src.temp;
     }
@@ -222,7 +222,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             }
             QualType contained = getContained(store, unwrapped);
             // The heap qualifier belongs to the pointers of the type: `*q` of a `heap T**` is a `heap T*`, but `*q` of a `heap T*` is a `T`
-            if !isPtr(store, contained) && !isArray(store, contained) {
+            if !isPtr(store, contained) && (!isArray(store, contained) || holdsStruct(store, contained)) {
                 contained.quals.set(QUAL_HEAP, false);
             }
             DerefNode deref;
@@ -414,6 +414,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     outExpr.entry = operand.entry;
     outExpr.isPointee = operandKind != TypeKind::ARRAY; // The elements of an array are a part of the variable, the pointee of a pointer is not
     outExpr.isSubscriptItem = true;
+    outExpr.alwaysConstructed = operandKind == TypeKind::ARRAY && operand.alwaysConstructed; // The elements of an array are constructed with it
     outExpr.constAccess = operandKind == TypeKind::ARRAY && this.ctx.isConstObjectPart(operand); // The elements of an array that is held by value, not the pointee of a pointer
     return outExpr;
 }

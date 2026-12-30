@@ -41,6 +41,42 @@ bool itemValue = myBoolArray[i -= 2];
 printf("Value: %u", itemValue);
 ```
 
+## Arrays of structs
+
+An array owns its elements. It treats each of them like a variable of the struct:
+
+- An array that is declared without a value calls the [constructor](constructors-destructors.md) without arguments for every
+  element. If the struct has a destructor and other constructors, but none without arguments, the array needs a value.
+- An array literal takes over the temporaries it consists of, and copies all other values.
+- A copy or a [`move`](builtins.md#the-move-builtin) of the array copies or moves every element. An array of structs that
+  cannot be copied can still be moved.
+- An assignment to an element destructs the old element.
+- At the end of its lifetime, the array destructs its elements, the last one first. This also applies to a struct with an
+  array field.
+
+```spice
+type Item struct {
+    int id
+}
+
+p Item.ctor(int id = 0) {
+    this.id = id;
+}
+
+p Item.dtor() {
+    printf("dtor %d\n", this.id);
+}
+
+f<int> main() {
+    Item[2] items = [Item(1), Item(2)];
+    items[0] = Item(3); // prints "dtor 1"
+} // prints "dtor 2" and "dtor 3"
+```
+
+!!! note
+    Up to version 0.31, an array did not destruct its elements. Programs that worked around this by releasing the memory of
+    the elements themselves release it twice now. Remove the manual cleanup.
+
 ## Arrays as parameters
 
 Like in C, an array parameter decays to a pointer to the callers array. No copy is made when calling the function, so

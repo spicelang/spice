@@ -154,7 +154,7 @@ f<bool> AtomicChecker.isAlwaysConstructedLocal(LocalId local, const QualType& lo
  * The type gate of an atomic expression in `isAlwaysConstructedLvalue`.
  */
 public f<bool> AtomicChecker.isConstructedAtom(const QualType& valueType) {
-    return isRef(*this.ctx.types, valueType) || is(*this.ctx.types, valueType, TypeKind::STRUCT);
+    return isRef(*this.ctx.types, valueType) || is(*this.ctx.types, valueType, TypeKind::STRUCT) || isArray(*this.ctx.types, valueType);
 }
 
 /**

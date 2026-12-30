@@ -80,7 +80,7 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
     QualType returnType = isFunction ? signature.get(0u) : makeSimpleQualType(store, TypeKind::DYN);
     // The result is no public value, so the local variable that takes it is no public one either
     returnType.quals.set(QUAL_PUBLIC, false);
-    if is(store, returnType, TypeKind::STRUCT) && !isDecided(*this.sema, store, returnType) {
+    if holdsStruct(store, returnType) && !isDecided(*this.sema, store, returnType) {
         this.ctx.markUnsupported();
         return makeUnresolvedExpr(store);
     }
@@ -89,7 +89,7 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
     callNode.args = this.ctx.sir.addChildren(argIds);
     TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addFnPtrCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
     // A struct that needs a destructor is a temporary with an anonymous entry
-    if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {
+    if !isTriviallyDestructible(this.structs.queries, returnType) {
         callExpr.temp = this.ctx.addTemp(call, returnType, callExpr.node);
     }
     reportDiscardedResult(*this.ctx, call, isFunction, false, returnType, this.results);

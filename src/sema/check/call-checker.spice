@@ -35,6 +35,7 @@ import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
+import "@/sema/members/array-construction";
 import "@/sema/members/field-lookup";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
@@ -1058,6 +1059,23 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
 }
 
 /**
+ * The constructor of the elements of an array that is declared without a value. The elements are constructed like variables of their type, unless the default value
+ * of the array does the same
+ *
+ * @param node The declaration, the node of the error
+ * @param arrayType The declared array
+ * @param ctor Receives the constructor, and stays without one if the elements need no construction
+ * @return Whether the elements can be constructed. An error was reported otherwise
+ */
+public f<bool> CallChecker.checkElementCtor(NodeId node, const QualType& arrayType, FunctionInstanceId& ctor) {
+    TypeStore& store = *this.ctx.types;
+    if !holdsStruct(store, arrayType) || (this.isDecided(arrayType) && !constructsElements(*this.sema, this.structs.queries, arrayType, true)) {
+        return true;
+    }
+    return this.checkDefaultCtor(node, getArrayElement(store, arrayType), ctor);
+}
+
+/**
  * What follows the overload resolution: the errors of a call without a match or with several, the visibility, the type of the call, the SIR and the use of the
  * returned value
  */
@@ -1192,7 +1210,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     const QualType returnType = this.getReturnType(match);
     teachReturnedStruct(*this.sema, *this.ctx.types, this.module, returnType);
     // 5d: the manifestation of a generic struct as result
-    if is(store, returnType, TypeKind::STRUCT) && !this.isDecided(returnType) {
+    if holdsStruct(store, returnType) && !this.isDecided(returnType) {
         return this.unsupported();
     }
     // A constructor that is called as a method constructs the struct of the receiver (`s.ctor(1)`, the delegation `this.ctor(1)`). It is a procedure
@@ -1212,7 +1230,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     callNode.traceOrigin = this.traceOrigins.isOrigin(match);
     TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
     // A struct that needs a destructor is a temporary with an anonymous entry. A reference is no struct and has none
-    if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {
+    if !isTriviallyDestructible(this.structs.queries, returnType) {
         callExpr.temp = this.ctx.addTemp(call, returnType, callExpr.node);
     }
     this.checkDiscardedResult(call, match, returnType);

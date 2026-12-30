@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:31:5:
+No matching ctor found: Struct 'Owner' is not trivially constructible and has no no-args constructor.
+
+31  Owner[2] _owners; // The array destructs
+    ^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:32:5:
+No matching ctor found: Struct 'Computed' is not trivially constructible and has no no-args constructor.
+
+32  Computed[2] _computed;
+    ^^^^^^^^^^^^^^^^^^^^^

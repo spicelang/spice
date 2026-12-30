@@ -171,7 +171,7 @@ f<SirId> ImplicitMemberLowering.exprStmt(SirId expr) {
 
 // The struct of a field type, if the field is a struct that has an instance
 f<bool> ImplicitMemberLowering.getStructOfField(const QualType& fieldType, StructInstanceId& out) {
-    return is(this.sema.types, fieldType, TypeKind::STRUCT) && this.queries.findStructOfType(fieldType, out);
+    return holdsStruct(this.sema.types, fieldType) && this.queries.findStructOfType(getArrayElement(this.sema.types, fieldType), out);
 }
 
 /**
@@ -243,8 +243,10 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
         }
         // A default value of the declaration replaces the default constructor of a struct field
         const bool hasDefault = isNodeId(this.sema.decls.getStruct(this.instance.decl).fields.get(k).defaultValue);
+        // The call on an array constructs every element
         StructInstanceId fieldStruct;
-        if !hasDefault && this.getStructOfField(fieldType, fieldStruct) {
+        const bool isArrayField = isArray(this.sema.types, fieldType);
+        if !hasDefault && this.getStructOfField(fieldType, fieldStruct) && (!isArrayField || constructsElements(*this.sema, this.queries, fieldType, false)) {
             const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
             if isFunctionInstanceId(ctor) {
                 CtorCallNode call;
@@ -252,20 +254,8 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
                 call.ctorFn = ctor;
                 out.pushBack(this.exprStmt(this.body.store.addCtorCall(call, fieldType, Span())));
             }
-            continue;
-        }
-        if !hasDefault && is(this.sema.types, fieldType, TypeKind::ARRAY) && needsConstruction(*this.sema, fieldType.id, false) {
-            const TypeId elementType = getElementType(this.sema.types, fieldType.id);
-            StructInstanceId elementStruct;
-            if this.sema.instances.findStruct(elementType, elementStruct) {
-                const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(elementStruct)), elementStruct);
-                if isFunctionInstanceId(ctor) {
-                    CtorCallNode call;
-                    call.targetPlace = this.memberPlace(this.thisLocal, member);
-                    call.ctorFn = ctor;
-                    out.pushBack(this.exprStmt(this.body.store.addCtorCall(call, fieldType, Span())));
-                    continue;
-                }
+            if isFunctionInstanceId(ctor) || !isArrayField {
+                continue;
             }
         }
         if hasDefault {
@@ -303,8 +293,7 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
             ctor = this.queries.findCtor(fieldInstance, CtorQuery::COPY);
         }
         ctor = this.resolveCallee(ctor, fieldStruct);
-        // A struct with an array of structs has neither constructor, if only the elements need one. It is moved bit by bit, like a value of it on its own
-        assert isFunctionInstanceId(ctor) || isMove || isTriviallyCopyable(this.queries, memberType);
+        assert isFunctionInstanceId(ctor) || isTriviallyCopyable(this.queries, memberType);
         if isFunctionInstanceId(ctor) {
             ArgNode arg;
             arg.expr = this.memberPlace(this.otherLocal, member);

@@ -158,14 +158,15 @@ f<bool> MemberChecker.reportInvalidFieldType(NodeId id, Symbol field, const Qual
     return true;
 }
 
-// The value of a field has been constructed when it is a reference, or a struct with a constructor without arguments (the preamble of a constructor calls it)
+// The value of a field has been constructed when it is a reference, or a struct with a constructor without arguments (the preamble of a constructor calls it). The
+// same goes for the elements of an array
 f<bool> MemberChecker.isConstructedField(const QualType& fieldType) {
     TypeStore& store = *this.ctx.types;
     if isRef(store, fieldType) {
         return true;
     }
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
-    return is(store, fieldType, TypeKind::STRUCT) && queries.hasDefaultCtor(toNonConst(fieldType));
+    return holdsStruct(store, fieldType) && queries.hasDefaultCtor(toNonConst(getArrayElement(store, fieldType)));
 }
 
 f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {

@@ -1,0 +1,268 @@
+// TEST: --sanitizer=address
+
+// An array owns its elements: it copies, moves and destructs them one by one
+
+import "std/data/vector";
+import "std/iterator/array-iterator";
+
+type Item struct {
+    int id
+    String text // Memory, that AddressSanitizer watches
+}
+
+p Item.ctor(int id = 0) {
+    this.id = id;
+    this.text = String("a text that is long enough to live on the heap");
+    printf("ctor %d, ", id);
+}
+
+p Item.ctor(const Item& other) {
+    this.id = other.id;
+    this.text = other.text;
+    printf("copy %d, ", this.id);
+}
+
+p Item.ctor(Item&& other) {
+    this.id = other.id;
+    this.text = move(other.text);
+    other.id = -1;
+    printf("move %d, ", this.id);
+}
+
+p Item.dtor() {
+    printf("dtor %d, ", this.id);
+}
+
+type Holder struct {
+    Item[2] items
+}
+
+type T dyn;
+type Box<T> struct {
+    T[2] items
+}
+
+// It has no constructor without arguments, so the first assignment in the constructor of its holder constructs it
+type Fixed struct {
+    int id
+    String text
+}
+
+p Fixed.ctor(int id) {
+    this.id = id;
+    this.text = String("a text that is long enough to live on the heap");
+}
+
+p Fixed.dtor() {
+    printf("dtor %d, ", this.id);
+}
+
+type FixedHolder struct {
+    Fixed[2] items
+}
+
+p FixedHolder.ctor(bool atOnce) {
+    if atOnce {
+        this.items = [Fixed(1), Fixed(2)];
+    } else {
+        const Fixed other = Fixed(4);
+        this.items[0] = Fixed(3);
+        this.items[1] = other;
+    }
+}
+
+f<Item[2]> makeItems(int id) {
+    return [Item(id), Item(id + 1)];
+}
+
+f<Item[2]> makeEither(bool first) {
+    Item[2] one = [Item(1), Item(2)];
+    if first {
+        return one;
+    }
+    Item[2] two = [Item(3), Item(4)];
+    return two;
+}
+
+f<Item[2]> makeResult() {
+    result[0] = Item(1);
+    result[1] = Item(2);
+}
+
+f<Item[2]> overwriteResult() {
+    result = makeItems(1);
+    result[0] = Item(3);
+}
+
+f<Item[2]> returnParam(Item[2] items) {
+    return items;
+}
+
+f<Item[2]> returnField(const Holder& holder) {
+    return holder.items;
+}
+
+p overwriteParam(Item[2] items) {
+    items = makeItems(5);
+}
+
+f<int> readFirst(const Item[2]& items) {
+    return items[0].id;
+}
+
+f<Result<int>> getNumber(bool fail) {
+    if fail {
+        return err<int>("failed");
+    }
+    return ok(3);
+}
+
+f<Result<int>> buildRows(bool fail) {
+    Item[2] row = makeItems(1);
+    Item last = Item(4);
+    Item[2][2] rows = [row, [last, Item(getNumber(fail)!)]];
+    return ok(rows[1][1].id);
+}
+
+p testDeclarations() {
+    Item[2] constructed;
+    Item[2] literal = [Item(1), Item(2)];
+    Item[2] copied = literal;
+    dyn inferred = literal;
+    Item[2] moved = move(copied);
+    const Item[2] places = [literal[1], moved[0]];
+}
+
+p testAssignments() {
+    Item[2] items = makeItems(1);
+    Item[2] other = makeItems(3);
+    items = other;
+    items = items;
+    items = move(other);
+    items = makeItems(5);
+    items[0] = Item(7);
+    items[1] = items[0];
+    items[0] = items[0];
+    Item[2]& reference = items;
+    reference = makeItems(8);
+}
+
+p testFields() {
+    Holder holder;
+    holder.items[1] = Item(1);
+    Holder copied = holder;
+    holder.items = makeItems(2);
+    copied = holder;
+    Holder moved = move(copied);
+    Holder literal = Holder{moved.items};
+    Box<Item> box;
+    Box<Item> boxCopy = box;
+    Box<String> strings;
+    strings.items[0] = String("another text that is long enough to live on the heap");
+    Box<String> stringsCopy = strings;
+    assert stringsCopy.items[0] == "another text that is long enough to live on the heap";
+}
+
+p testConstructorOfTheHolder() {
+    FixedHolder atOnce = FixedHolder(true);
+    FixedHolder oneByOne = FixedHolder(false);
+}
+
+p testCalls() {
+    Item[2] items = makeEither(true);
+    items = makeEither(false);
+    items = makeResult();
+    items = overwriteResult();
+    items = returnParam(items);
+    items = returnField(Holder{makeItems(6)});
+    overwriteParam(items);
+    makeItems(8);
+    const int first = readFirst(makeItems(1));
+    const int second = makeItems(1)[1].id;
+    assert first == 1 && second == 2;
+}
+
+p testNested() {
+    Item[2] row = makeItems(1);
+    Item[2][2] rows = [row, [Item(3), Item(4)]];
+    rows[0] = rows[1];
+    rows[1][0] = Item(5);
+    rows[1] = makeItems(6);
+}
+
+p testTernary(bool flag) {
+    Item[2] items = makeItems(1);
+    Item[2] mixed = flag ? items : makeItems(3);
+    Item[2] temporary = flag ? makeItems(5) : items;
+    Item[2] cast_ = cast<Item[2]>(items);
+}
+
+p testLambdas() {
+    Item[2] items = makeItems(1);
+    p() overwrite = p() {
+        items[0] = Item(3);
+        Item[2] copied = items;
+    };
+    overwrite();
+    f<Item[2]>() get = () -> items;
+    Item[2] copied = get();
+}
+
+p testLoops() {
+    for int i = 0; i < 3; i++ {
+        Item[2] items = makeItems(i);
+        if i == 0 { continue; }
+        if i == 1 { break; }
+    }
+    Item[2][2] rows = [makeItems(1), makeItems(3)];
+    foreach Item[2] row : rows {
+        printf("row %d, ", row[0].id);
+    }
+    foreach const Item& item : makeItems(5) {
+        printf("item %d, ", item.id);
+    }
+}
+
+p testVector() {
+    Vector<Holder> holders;
+    for int i = 0; i < 6; i++ {
+        holders.pushBack(Holder{makeItems(i)});
+    }
+    holders.removeAt(0ul);
+    Vector<Holder> copied = holders;
+    assert copied.get(0ul).items[1].id == 2;
+}
+
+p testErrorPropagation() {
+    assert buildRows(true).isErr();
+    printf("\n  ");
+    assert buildRows(false).unwrap() == 3;
+}
+
+f<int> main() {
+    printf("declarations: ");
+    testDeclarations();
+    printf("\nassignments: ");
+    testAssignments();
+    printf("\nfields: ");
+    testFields();
+    printf("\nconstructor of the holder: ");
+    testConstructorOfTheHolder();
+    printf("\ncalls: ");
+    testCalls();
+    printf("\nnested: ");
+    testNested();
+    printf("\nternary: ");
+    testTernary(true);
+    printf("\nternary: ");
+    testTernary(false);
+    printf("\nlambdas: ");
+    testLambdas();
+    printf("\nloops: ");
+    testLoops();
+    printf("\nvector: ");
+    testVector();
+    printf("\nerror propagation: ");
+    testErrorPropagation();
+    printf("\n");
+}

@@ -156,12 +156,10 @@ f<bool> findNonCopyableFieldOn(MemberQueries& queries, const QualType& qualType,
         const QualType fieldType = instance.fieldTypes.get(i);
         const bool isOwning = !isMove && isOwningPointer(queries, fieldType);
         const bool isManual = fields.get(i).isManual;
-        // No constructor moves the elements of an array, so they have to be copyable for a move, too
-        const bool isMovedField = isMove && !isArray(*queries.store, fieldType);
         NonCopyableField nested;
         // Only the structs around the field are on the way: another field of the same struct may ask for a copy instead of a move
         Vector<TypeId> around = visiting;
-        if isOwning || isManual || findNonCopyableFieldOn(queries, getTrivialityElement(queries, fieldType), isMovedField, around, nested) {
+        if isOwning || isManual || findNonCopyableFieldOn(queries, getTrivialityElement(queries, fieldType), isMove, around, nested) {
             out.name = fields.get(i).name;
             out.reason = isOwning ? NonCopyableReason::OWNS_MEMORY : (isManual ? NonCopyableReason::MANUAL_LIFETIME : NonCopyableReason::FIELD_NOT_COPYABLE);
             return true;
@@ -233,4 +231,26 @@ f<bool> isTriviallyDestructibleOn(MemberQueries& queries, const QualType& qualTy
 public f<bool> isTriviallyDestructible(MemberQueries& queries, const QualType& qualType) {
     Vector<TypeId> visiting;
     return isTriviallyDestructibleOn(queries, qualType, visiting);
+}
+
+/**
+ * An array of structs that need a constructor for a copy or a destructor follows the ownership rules of its elements: it is copied, moved and destructed element
+ * by element. The bits of any other array are its value
+ *
+ * @param qualType A type
+ * @return Whether the type is such an array, of a known size
+ */
+public f<bool> ownsElements(MemberQueries& queries, const QualType& qualType) {
+    if !isArray(*queries.store, qualType) || !holdsStruct(*queries.store, qualType) {
+        return false;
+    }
+    return !isTriviallyCopyable(queries, qualType) || !isTriviallyDestructible(queries, qualType);
+}
+
+/**
+ * @param qualType A type
+ * @return Whether the ownership rules decide about a value of the type: a struct, or an array that owns its elements
+ */
+public f<bool> hasOwnershipRules(MemberQueries& queries, const QualType& qualType) {
+    return is(*queries.store, qualType, TypeKind::STRUCT) || ownsElements(queries, qualType);
 }

@@ -1174,7 +1174,8 @@ f<bool> Evaluator.assignStruct(Frame& frame, const AssignNode& node) {
     if !this.getSize(this.valueTypeOf(this.typeOf(frame, node.lhs)), span, size) || !this.allocateTemp(size, span, copy) {
         return false;
     }
-    bool ok = this.copyStruct(frame, node, copy, source) && this.callConstructor(node.dtorFn, place, Vector<ConstPointer>(), span);
+    bool ok = this.copyStruct(frame, node, copy, source) &&
+        this.destructObject(this.valueTypeOf(this.typeOf(frame, node.lhs)), node.dtorFn, place, span);
     if ok {
         const MemResult moved = this.memory.transfer(place, copy, size);
         ok = moved == MemResult::OK || this.failMemory(moved, span);
@@ -1194,16 +1195,7 @@ f<bool> Evaluator.copyStruct(Frame& frame, const AssignNode& node, const ConstPo
         const MemResult copied = this.memory.transfer(place, source, size);
         return copied == MemResult::OK || this.failMemory(copied, span);
     }
-    // The constructor takes the object that it copies or moves from by reference
-    ConstPointer slot;
-    if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, slot) {
-        return false;
-    }
-    Vector<ConstPointer> args;
-    args.pushBack(slot);
-    const bool ok = this.storePointer(slot, source, span) && this.callConstructor(node.fnInstance, place, args, span);
-    this.releaseAll(args);
-    return ok;
+    return this.transferObject(this.valueTypeOf(this.typeOf(frame, node.lhs)), node.fnInstance, place, source, span);
 }
 
 f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
@@ -1225,7 +1217,7 @@ f<bool> Evaluator.evalAssign(Frame& frame, SirId id, ConstValue& out) {
         bool ok = this.evalInto(frame, node.rhs, temp) && this.evalPlace(frame, node.lhs, place);
         // The old value is destructed before the temporary takes its place
         if ok && node.kind == AssignKind::STEAL_TEMPORARY && isFunctionInstanceId(node.dtorFn) {
-            ok = this.callConstructor(node.dtorFn, place, Vector<ConstPointer>(), node.header.span);
+            ok = this.destructObject(lhsType, node.dtorFn, place, node.header.span);
         }
         if ok {
             const MemResult copied = this.memory.transfer(place, temp, size);
@@ -1325,7 +1317,12 @@ f<bool> Evaluator.evalInto(Frame& frame, SirId id, const ConstPointer& dest) {
         case SirKind::TERNARY: {
             const TernaryNode& node = store.getTernary(id);
             ConstValue cond;
-            return this.evalExpr(frame, node.cond, cond) && this.evalInto(frame, cond.asBool() ? node.thenExpr : node.elseExpr, dest);
+            if !this.evalExpr(frame, node.cond, cond) {
+                return false;
+            }
+            const SirId side = cond.asBool() ? node.thenExpr : node.elseExpr;
+            const bool isCopied = cond.asBool() ? node.trueCopies : node.falseCopies;
+            return isCopied ? this.copyConstruct(frame, node.copyCtor, side, dest, header.span) : this.evalInto(frame, side, dest);
         }
         case SirKind::EXPR_SCOPE: {
             const ExprScopeNode& node = store.getExprScope(id);
@@ -2193,10 +2190,19 @@ f<bool> Evaluator.evalOverloadValue(Frame& frame, SirId id, ConstValue& out) {
 
 f<bool> Evaluator.evalCtorCall(Frame& frame, SirId id, const ConstPointer& dest) {
     const CtorCallNode& node = frame.body.store.getCtorCall(id);
-    // The elements of an array field, which the preamble of a constructor constructs
-    if isSirId(node.targetPlace) && this.env.types.get(node.header.valueType.id).kind == TypeKind::ARRAY {
-        ConstPointer array;
-        return this.evalPlace(frame, node.targetPlace, array) && this.constructElements(node.header.valueType, array, node.ctorFn, node.header.span);
+    // The elements of an array: the preamble of a constructor constructs them, a call with an argument copies or moves them from another array
+    if this.env.types.get(node.header.valueType.id).kind == TypeKind::ARRAY {
+        ConstPointer array = dest;
+        if isSirId(node.targetPlace) && !this.evalPlace(frame, node.targetPlace, array) {
+            return false;
+        }
+        if array.isNull() {
+            return this.unsupported(SirKind::CTOR_CALL, node.header.span);
+        }
+        if node.args.count == 0u {
+            return this.constructElements(node.header.valueType, array, node.ctorFn, node.header.span);
+        }
+        return this.copyConstruct(frame, node.ctorFn, frame.body.store.getArg(frame.body.store.getChild(node.args, 0u)).expr, array, node.header.span);
     }
     ConstPointer object = dest;
     if isSirId(node.targetPlace) {
@@ -2337,7 +2343,7 @@ f<bool> Evaluator.dropPlace(Frame& frame, const DropNode& node, const Span& span
     if !this.evalPlace(frame, node.place, object) {
         return false;
     }
-    const bool dropped = this.callConstructor(node.dtorFn, object, Vector<ConstPointer>(), span);
+    const bool dropped = this.destructObject(this.valueTypeOf(this.typeOf(frame, node.place)), node.dtorFn, object, span);
     if dropped && kind == SirKind::TEMP_REF {
         frame.tempPlaces.remove(frame.body.store.getTempRef(node.place).temp.index);
     }
@@ -2996,23 +3002,56 @@ f<bool> Evaluator.bindReference(Frame& frame, SirId expr, const QualType& refere
     return this.evalInto(frame, expr, target);
 }
 
-// The argument of a copy or move constructor: they take the object that they copy from by reference
-f<bool> Evaluator.pushSourceArg(Frame& frame, SirId source, const Span& span, Vector<ConstPointer>& args) {
-    ConstPointer object;
+// Build an object with a copy or move constructor, an array element by element. The constructor takes the object that it copies or moves from by reference
+f<bool> Evaluator.transferObject(const QualType& objectType, FunctionInstanceId ctor, const ConstPointer& object, const ConstPointer& source, const Span& span) {
+    const TypeNode node = this.env.types.get(objectType.id); // A copy: the constructors can check bodies, which grows the table
+    if node.kind == TypeKind::ARRAY {
+        const QualType itemType = QualType(node.inner, objectType.quals);
+        unsigned long itemSize = 0ul;
+        if !this.getSize(itemType, span, itemSize) {
+            return false;
+        }
+        for unsigned long i = 0ul; i < node.arraySize; i++ {
+            if !this.step(span) || !this.transferObject(itemType, ctor, object.advance(i * itemSize), source.advance(i * itemSize), span) {
+                return false;
+            }
+        }
+        return true;
+    }
     ConstPointer slot;
-    if !this.evalRefTarget(frame, source, object) || !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, slot) {
+    if !this.allocateTemp(this.env.layout.getScalarLayout(TypeKind::PTR).size, span, slot) {
         return false;
     }
+    Vector<ConstPointer> args;
     args.pushBack(slot);
-    return this.storePointer(slot, object, span);
+    const bool ok = this.storePointer(slot, source, span) && this.callConstructor(ctor, object, args, span);
+    this.releaseAll(args);
+    return ok;
+}
+
+// Run the destructor on an object, on the elements of an array in the reverse order of their construction
+f<bool> Evaluator.destructObject(const QualType& objectType, FunctionInstanceId dtor, const ConstPointer& object, const Span& span) {
+    const TypeNode node = this.env.types.get(objectType.id); // A copy: the destructors can check bodies, which grows the table
+    if node.kind != TypeKind::ARRAY {
+        return this.callConstructor(dtor, object, Vector<ConstPointer>(), span);
+    }
+    const QualType itemType = QualType(node.inner, objectType.quals);
+    unsigned long itemSize = 0ul;
+    if !this.getSize(itemType, span, itemSize) {
+        return false;
+    }
+    for unsigned long i = node.arraySize; i > 0ul; i-- {
+        if !this.step(span) || !this.destructObject(itemType, dtor, object.advance((i - 1ul) * itemSize), span) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Build an object with the copy constructor of the value that `source` names
 f<bool> Evaluator.copyConstruct(Frame& frame, FunctionInstanceId ctor, SirId source, const ConstPointer& object, const Span& span) {
-    Vector<ConstPointer> args;
-    const bool ok = this.pushSourceArg(frame, source, span, args) && this.callConstructor(ctor, object, args, span);
-    this.releaseAll(args);
-    return ok;
+    ConstPointer original;
+    return this.evalRefTarget(frame, source, original) && this.transferObject(this.valueTypeOf(this.typeOf(frame, source)), ctor, object, original, span);
 }
 
 // A variable that a constructor builds: the constructor, the copy or the move constructor runs on its memory
@@ -3022,6 +3061,11 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
         return this.unsupported(SirKind::DECL, node.header.span);
     }
     const QualType localType = frame.body.locals.get(node.local.index).valueType;
+    if node.kind == InitKind::COPY || node.kind == InitKind::MOVE {
+        ConstPointer source;
+        return this.evalRefTarget(frame, node.init, source) && this.declareLocal(frame, node.local, node.header.span) &&
+            this.transferObject(localType, node.ctorFn, frame.locals.get(node.local.index), source, node.header.span);
+    }
     if this.env.types.get(localType.id).kind == TypeKind::ARRAY {
         return this.declareLocal(frame, node.local, node.header.span) &&
             this.constructElements(localType, frame.locals.get(node.local.index), node.ctorFn, node.header.span);
@@ -3033,8 +3077,6 @@ f<bool> Evaluator.execConstructedDecl(Frame& frame, SirId id) {
         // A copy: the arguments can check bodies, which grows the table
         const Vector<QualType> paramTypes = this.env.functions.get(node.ctorFn).paramTypes;
         ok = this.evalArgs(frame, node.args, paramTypes, args);
-    } else if node.kind != InitKind::DEFAULT {
-        ok = this.pushSourceArg(frame, node.init, node.header.span, args);
     }
     ok = ok && this.declareLocal(frame, node.local, node.header.span) &&
         this.callConstructor(node.ctorFn, frame.locals.get(node.local.index), args, node.header.span);

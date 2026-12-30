@@ -19,7 +19,6 @@ import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-store";
-import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/source/span";
@@ -44,8 +43,7 @@ public type SirProblem struct {
  *
  * Everything else is a bit copy of a value that keeps its old owner: both would destruct it. It is a bug of the checker, which forgot to ask for a decision.
  *
- * Arrays do not destruct their elements yet. So a struct that needs a copy constructor only for the elements of an array has none and is copied bit by bit, and
- * a temporary in an array literal stays with its scope.
+ * An array of structs that need a constructor for a copy or a destructor follows the same rules.
  */
 public type OwnershipVerifier struct {
     const SirBody* body
@@ -109,26 +107,6 @@ f<bool> OwnershipVerifier.findTemp(SirId value, bool& isTaken) {
     return false;
 }
 
-// Whether the struct has no copy constructor, although it is not trivially copyable, because only the elements of an array would need one
-f<bool> OwnershipVerifier.lacksCopyOfElements(const QualType& structType) {
-    StructInstanceId id;
-    if !this.queries.findStructOfType(structType, id) {
-        return false;
-    }
-    const StructInstance instance = this.queries.instances.structs.get(id);
-    NonCopyableField _field;
-    if this.queries.hasCtor(instance, CtorQuery::COPY) || findNonCopyableField(*this.queries, structType, _field) {
-        return false;
-    }
-    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        const QualType fieldType = instance.fieldTypes.get(i);
-        if !isArray(*this.queries.store, fieldType) && !isTriviallyCopyable(*this.queries, fieldType) && !this.lacksCopyOfElements(fieldType) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /**
  * Check the value that a place of a struct type gets
  *
@@ -138,7 +116,7 @@ f<bool> OwnershipVerifier.lacksCopyOfElements(const QualType& structType) {
  * @param ctor The copy or move constructor that the node names, or none
  */
 p OwnershipVerifier.verifyStore(SirId node, const QualType& targetType, SirId value, FunctionInstanceId ctor) {
-    if !is(*this.queries.store, targetType, TypeKind::STRUCT) || isFunctionInstanceId(ctor) {
+    if !hasOwnershipRules(*this.queries, targetType) || isFunctionInstanceId(ctor) {
         return;
     }
     if isSirId(value) && this.makesNewValue(value) {
@@ -148,7 +126,7 @@ p OwnershipVerifier.verifyStore(SirId node, const QualType& targetType, SirId va
         }
         return;
     }
-    if !isTriviallyCopyable(*this.queries, targetType) && !this.lacksCopyOfElements(targetType) {
+    if !isTriviallyCopyable(*this.queries, targetType) {
         this.report(node, "copies a struct bit by bit, which still belongs to somebody else");
     }
 }
@@ -181,7 +159,7 @@ p OwnershipVerifier.verifyAssign(SirId id) {
     const AssignNode& node = this.body.store.getAssign(id);
     const QualType lhsType = this.getType(node.lhs);
     const QualType targetType = removeReferenceWrapper(*this.queries.store, lhsType);
-    if !is(*this.queries.store, targetType, TypeKind::STRUCT) {
+    if !hasOwnershipRules(*this.queries, targetType) {
         return;
     }
     switch node.kind {
@@ -235,10 +213,8 @@ p OwnershipVerifier.verifyArrayLit(SirId id) {
     const ArrayLitNode& node = this.body.store.getArrayLit(id);
     for unsigned int i = 0u; i < node.elements.count; i++ {
         const SirId element = this.body.store.getChild(node.elements, i);
-        if !this.makesNewValue(element) {
-            const FunctionInstanceId ctor = node.elementCtors.count > 0u ? this.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
-            this.verifyStore(id, removeReferenceWrapper(*this.queries.store, this.getType(element)), element, ctor);
-        }
+        const FunctionInstanceId ctor = node.elementCtors.count > 0u ? this.body.store.getFunctionInstanceId(node.elementCtors, i) : noFunctionInstanceId();
+        this.verifyStore(id, this.getType(element), element, ctor);
     }
 }
 

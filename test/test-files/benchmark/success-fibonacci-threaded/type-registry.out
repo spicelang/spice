@@ -7,11 +7,23 @@ ErrorTraceBuffer*
 ErrorTraceFrame
 ErrorTraceFrame&
 ErrorTraceFrame[]
+IIterable<T>
+IIterable<Thread>
+IIterator<T>
+IIterator<Thread>
+IntLong
+IntLongShort
 Lambda<S>
 Lambda<S>&
 Lambda<p()>
 Lambda<p()>&
 Lambda<p()>*
+Numeric
+Pair<V1,V2>
+Pair<V1,V2>&
+Pair<unsigned long,T&>
+Pair<unsigned long,Thread&>
+Pair<unsigned long,Thread&>*
 Pthread_attr_t
 Pthread_attr_t*
 Result<T>
@@ -23,6 +35,15 @@ Result<byte*>*
 Result<heap byte*>
 Result<heap byte*>*
 S
+Span<T>
+Span<const T>
+StrTy
+StrTy&
+StrTyChar
+StrTyChar&
+String
+String&
+String*
 T
 T&
 T*
@@ -30,7 +51,24 @@ T*&
 Thread
 Thread&
 Thread*
-Thread[]
+TypeInfo
+TypeInfo&
+TypeInfo*
+UIntOrULong
+V1
+V1&
+V2
+V2&
+Vector<T>
+Vector<T>&
+Vector<Thread>
+Vector<Thread>&
+Vector<Thread>*
+VectorIterator<T>
+VectorIterator<T>&
+VectorIterator<Thread>
+VectorIterator<Thread>&
+VectorIterator<Thread>*
 bool
 bool&
 bool*
@@ -39,9 +77,12 @@ byte*
 byte*&
 byte**
 char
+char&
 char*
 dyn
 f<Error&>()
+f<IIterator<T>>()
+f<Pair<unsigned long,T&>>()
 f<Result<T>>(const Error&)
 f<Result<T>>(const T&)
 f<Result<T>>(int,string)
@@ -51,45 +92,122 @@ f<Result<byte*>>(heap byte*,heap byte*,unsigned long)
 f<Result<heap byte*>>(heap byte*,unsigned long)
 f<Result<heap byte*>>(unsigned long)
 f<S>()
+f<String>()
+f<String>(IntLongShort,const String&)
+f<String>(IntLongShort,long)
+f<String>(const StrTy&,const StrTyChar&)
+f<String>(const String&,IntLongShort)
 f<T&>()
+f<T&>(UIntOrULong)
+f<T&>(Vector<T>&,UIntOrULong)
 f<T&>(const Error&)
 f<T&>(const T&)
 f<T&>(f<T&>(const Error&))
+f<T&>(unsigned long)
+f<T*>()
 f<T>()
+f<V1&>()
+f<V2&>()
+f<VectorIterator<T>>()
 f<bool>()
+f<bool>(char)
+f<bool>(char,char)
+f<bool>(char,char,char)
+f<bool>(const Pair<V1,V2>&,const Pair<V1,V2>&)
+f<bool>(const String&,const String&)
+f<bool>(const String&,const string&)
+f<bool>(const String&,string)
+f<bool>(const TypeInfo&,const TypeInfo&)
+f<bool>(const Vector<T>&,const Vector<T>&)
 f<bool>(const heap T*,const heap T*,unsigned long)
+f<bool>(const string&,const String&)
+f<bool>(string)
+f<bool>(string,const String&)
+f<bool>(string,string)
+f<bool>(string,string,unsigned long)
+f<byte*>(byte*,byte*,unsigned long)
+f<char&>(String&,unsigned int)
+f<char&>(String&,unsigned long)
+f<char>(const String&,unsigned int)
+f<char>(const String&,unsigned long)
+f<const T&>(const Vector<T>&,UIntOrULong)
 f<heap T*>(heap T*&)
 f<heap byte*>(heap byte*,heap byte*,unsigned long)
 f<heap byte*>(heap byte*,unsigned long)
 f<heap byte*>(unsigned long)
+f<heap char*>(heap char*,heap char*,unsigned long)
+f<heap char*>(heap char*,unsigned long)
+f<heap char*>(unsigned long)
 f<int>()
 f<int>(byte*,string)
 f<int>(const heap byte*,const heap byte*,unsigned long)
+f<int>(const heap char*,const heap char*,unsigned long)
 f<int>(int)
 f<int>(long*,Pthread_attr_t*,p())
 f<int>(long,byte**)
+f<int>(string,string)
 f<long>()
+f<long>(char,unsigned long)
+f<long>(string,unsigned int)
+f<long>(string,unsigned long)
 f<string>()
+f<unsigned long>()
+f<unsigned long>(char,char)
+f<unsigned long>(const T&)
+f<unsigned long>(string)
+f<unsigned long>(string,string)
+f<unsigned long>(unsigned long,Numeric,bool,unsigned long)
 int
 long
 long*
 p()
 p()*
+p(IntLong)
+p(IntLong,char)
+p(IntLong,const String&)
+p(IntLong,string)
+p(IntLong,unsigned long)
+p(IntLongShort)
 p(Lambda<S>&,const Lambda<S>&)
 p(S)
+p(Span<const T>)
+p(String&,IntLongShort)
+p(String&,const StrTyChar&)
+p(String&,const String&)
 p(T&)
+p(T*,unsigned long)
+p(UIntOrULong)
+p(UIntOrULong,const T&)
+p(V1,V2)
+p(Vector<T>&)
+p(Vector<T>&,const Vector<T>&)
+p(VectorIterator<T>&)
+p(VectorIterator<T>&,Numeric)
+p(char)
 p(const Error&)
 p(const Lambda<S>&)
 p(const Lambda<p()>&)
 p(const Result<T>&)
+p(const String&)
 p(const T&)
+p(const V1&)
+p(const V2&)
+p(const Vector<T>&)
 p(heap T*&)
 p(heap byte*&)
 p(heap byte*)
 p(heap byte*,unsigned long)
+p(heap char*)
 p(int,string)
 p(p())
 p(string)
+p(string)
 p(string,string,unsigned int,unsigned int)
+p(string,unsigned long)
+p(unsigned int)
+p(unsigned long)
+p(unsigned long,const T&)
+short
 string
+string&
 unresolved

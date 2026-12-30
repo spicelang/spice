@@ -91,7 +91,7 @@ f<OpOverloadVerdict> BinaryChecker.tryOverload(NodeId node, OpKind op, const Typ
 // Whether the value is a struct, without its reference
 f<bool> BinaryChecker.isStructOperand(const TypedExpr& expr) {
     TypeStore& store = *this.ctx.types;
-    return is(store, removeReferenceWrapper(store, expr.valueType), TypeKind::STRUCT);
+    return hasOwnershipRules(this.structs.queries, removeReferenceWrapper(store, expr.valueType));
 }
 
 // The SIR of one step of a chain: `||` and `&&` have nodes of their own

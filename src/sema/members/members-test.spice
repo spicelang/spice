@@ -221,10 +221,29 @@ f<bool> testFieldStructWithoutNoArgsCtorPreventsTheDefaultCtor() {
 }
 
 #[test]
-f<bool> testArrayOfStructsIsNoFieldToConstruct() {
-    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor() {}\ntype Outer struct {\n    Inner[2] inners\n}\n");
+f<bool> testArrayOfStructsIsTreatedLikeItsElements() {
+    // The constructor of the source has to run for every element
+    MemberRun constructed = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor() {}\ntype Outer struct {\n    Inner[2] inners\n}\n");
+    assert constructed.ok;
+    assert constructed.hasImplicitDefaultCtor("Outer") && !constructed.hasImplicitDtor("Outer") && !constructed.hasImplicit("Outer", CtorQuery::COPY);
+    // The zero value of the array is enough
+    MemberRun zeroed = MemberRun("type Inner struct {\n    int x\n}\ntype Outer struct {\n    Inner[2] inners\n}\n");
+    assert zeroed.ok;
+    assert !zeroed.hasImplicitDefaultCtor("Outer") && !zeroed.hasImplicitDtor("Outer");
+    // The elements of all dimensions are copied, moved and destructed one by one
+    MemberRun owning = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor(const Inner& _other) {}\np Inner.ctor(Inner&& _other) {}\np Inner.dtor() {}\ntype Outer struct {\n    Inner[2][3] inners\n}\n");
+    assert owning.ok;
+    assert owning.hasImplicit("Outer", CtorQuery::COPY) && owning.hasImplicit("Outer", CtorQuery::MOVE) && owning.hasImplicitDtor("Outer");
+    // The elements cannot be constructed, so neither can the struct
+    assert !owning.hasImplicitDefaultCtor("Outer");
+    return true;
+}
+
+#[test]
+f<bool> testArrayOfNonCopyableStructsIsMovable() {
+    MemberRun run = MemberRun("type Inner struct {\n    heap int* data\n}\ntype Outer struct {\n    Inner[2] inners\n}\n");
     assert run.ok;
-    assert !run.hasImplicitDefaultCtor("Outer");
+    assert run.hasImplicitDtor("Outer") && run.hasImplicit("Outer", CtorQuery::MOVE) && !run.hasImplicit("Outer", CtorQuery::COPY);
     return true;
 }
 

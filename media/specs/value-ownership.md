@@ -1,6 +1,6 @@
 # Design note: value ownership
 
-**Status:** phases 1 and 2 are implemented, phase 3 is in progress (see [Phases](#phases)).
+**Status:** all phases are implemented (see [Phases](#phases)).
 
 ## Problem
 
@@ -168,20 +168,33 @@ about ownership, even if no test runs the program. The nodes have no field for t
 record already, and could be wrong itself. Instead of an action `TRIVIAL`, the verifier asks whether the type is
 trivially copyable.
 
-Until arrays destruct their elements, a struct that needs a copy constructor only for the elements of an array has none
-and is copied bit by bit, and a temporary in an array literal stays with its scope. The verifier accepts both. It does
-not look at the arguments of external functions either, which do not destruct them.
+An array that owns its elements is checked like a struct. The verifier does not look at the arguments of external
+functions, which do not destruct them.
 
 ### 5. Array elements
 
 An array destructs its elements when its lifetime ends, in the reverse order of their construction, and an assignment to
-an element destructs the old value like any other overwrite. This removes the leak of today.
+an element destructs the old value like any other overwrite.
 
-Until then, a temporary in an array literal stays a temporary of its own, which is destructed at the end of its scope. If
-the array lives longer, e.g. it was declared outside of the block that assigns the literal, it refers to freed memory.
-With this step the array takes the temporary over.
+An array of structs that are not trivially copyable or not trivially destructible *owns its elements* (`ownsElements`).
+`decide` handles it like a struct: an array literal and a call that returns an array are temporaries, a copy or a move
+calls the constructor for every element, and a literal takes its temporaries over. The nodes of the SIR stay the same: a
+constructor or destructor on a node whose type is an array applies to all elements. The implicit members of a struct
+treat an array field like a field of the type of its elements. All other arrays are still copied bit by bit.
 
-It changes programs that free the members of the elements of an array themselves, which would free them a second time. A
+Only constructed elements may be destructed:
+
+- An array that is declared without a value constructs its elements with their constructor without arguments. If the
+  elements need a destructor and have no such constructor, the declaration is an error, like the one of a single struct.
+  Elements that need no destructor keep the zero value then.
+- The first assignment to an element constructs it, if nothing did before: for an element of `result`, and in a
+  constructor for an element of a field whose struct has no constructor without arguments. A later assignment to an
+  element of such a field in the same constructor cannot be told from the first one, so it leaks the old element.
+
+An array parameter is the array of the caller, so it owns nothing: the callee does not destruct it, and returning it
+copies the elements. An overloaded `operator=` of the struct is not called for the assignment of a whole array.
+
+This changes programs that free the members of the elements of an array themselves, which free them a second time now. A
 release note announces the change.
 
 ### 6. The matrix test
@@ -200,7 +213,8 @@ One program per case, each with its own output directory (two builds into the sa
 object files). The full matrix runs in the CI of every pull request. Failing combinations that are not fixed yet are
 listed in the script, so the list can only shrink.
 
-As arrays do not destruct their elements yet, a case with an array runs without the leak check, until they do.
+An array of structs and a struct with an array field are kinds of values, too. The copies and moves of a statement are
+counted per element.
 
 Not part of the matrix yet: unions, interfaces, globals (a global cannot have a struct type), `foreach` items without an
 initializer, `sNew` and a struct with a destructor only. For the last one, the design does not say whether a bit copy is
@@ -251,3 +265,7 @@ the matrix does not change, and fixes where it does.
 
 Every fix adds a reference test with `--sanitizer=address` under `test/test-files/irgenerator`. The matrix finds bugs, the
 reference tests pin them.
+
+Phase 6 is done. Before, a copy of an array shared the memory of its elements with the original, and a function that
+returned an array destructed the elements before the caller could use them. A lambda captures an array of structs by
+reference, like a struct.

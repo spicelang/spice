@@ -81,12 +81,12 @@ public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* 
 }
 
 /**
- * @param structType A struct type
+ * @param structType A struct type, or an array of structs
  * @param out Receives the instance of the struct
  * @return Whether the struct has an instance. A manifestation of a generic struct has none before the instantiation (5d)
  */
 public f<bool> StructAssign.findInstance(const QualType& structType, StructInstanceId& out) {
-    return this.sema.instances.findStruct(structType.id, out);
+    return this.sema.instances.findStruct(getArrayElement(this.sema.types, structType).id, out);
 }
 
 /**
@@ -113,12 +113,13 @@ public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
 /**
  * A struct value that no constructor copies or moves is copied bit by bit. That is an error for a struct that owns something, which would have two owners then
  *
- * @param structType The struct, which has no constructor for the copy or the move
+ * @param valueType The struct, or the array of structs, which has no constructor for the copy or the move
  * @param node The node of the error
  * @param isMove Whether the value is moved
  * @return Whether the struct can be copied bit by bit
  */
-public f<bool> StructAssign.ensureCopyable(const QualType& structType, NodeId node, bool isMove) {
+public f<bool> StructAssign.ensureCopyable(const QualType& valueType, NodeId node, bool isMove) {
+    const QualType structType = getArrayElement(this.sema.types, valueType);
     NonCopyableField field;
     if !(isMove && findNonMovableField(this.queries, structType, field)) && !findNonCopyableField(this.queries, structType, field) {
         return true;
@@ -161,10 +162,12 @@ f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Sy
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
     IGenericHooks* hooks = &functions;
     return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, this.env, this.queries, this.sema.instances.structs.get(id), name,
-        toNonConst(structType), args, true, true, hooks, isNodeId(node) ? this.ctx.getSpan(node) : Span());
+        toNonConst(getArrayElement(this.sema.types, structType)), args, true, true, hooks, isNodeId(node) ? this.ctx.getSpan(node) : Span());
 }
 
 /**
+ * The constructor of an array of structs is the one of its elements: the code generation calls it for each of them. The same goes for the move and the destruction
+ *
  * @param structType The struct to copy
  * @param node The node of the errors
  * @param allowsBitCopy Whether a struct that cannot be copied is copied bit by bit: `unsafe` code manages the lifetimes itself
@@ -172,7 +175,7 @@ f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Sy
  */
 public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& structType, NodeId node, bool allowsBitCopy = false) {
     const QualType unwrapped = removeReferenceWrapper(this.sema.types, structType);
-    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped), node);
+    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, getArrayElement(this.sema.types, unwrapped)), node);
     if !isFunctionInstanceId(ctor) && !allowsBitCopy {
         this.ensureCopyable(unwrapped, node, false);
     }
@@ -191,7 +194,7 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
     const QualType unwrapped = removeReferenceWrapper(store, structType);
     DerivationError error;
     Vector<RequestedArg> args;
-    args.pushBack(RequestedArg(toRef(store, unwrapped, true, error), true));
+    args.pushBack(RequestedArg(toRef(store, getArrayElement(store, unwrapped), true, error), true));
     const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, args, node);
     if !isFunctionInstanceId(ctor) {
         this.ensureCopyable(unwrapped, node, true);
@@ -251,7 +254,7 @@ public f<OwnershipAction> StructAssign.decideArg(NodeId node, const TypedExpr& v
 public f<SirId> StructAssign.makeOwnValue(NodeId node, const TypedExpr& value) {
     TypeStore& store = this.sema.types;
     const QualType structType = toNonConst(removeReferenceWrapper(store, value.valueType));
-    const OwnershipAction action = is(store, structType, TypeKind::STRUCT) ? this.decide(value, false) : OwnershipAction::TAKE_OVER;
+    const OwnershipAction action = hasOwnershipRules(this.queries, structType) ? this.decide(value, false) : OwnershipAction::TAKE_OVER;
     if action == OwnershipAction::TAKE_OVER {
         return value.node;
     }
@@ -318,6 +321,10 @@ public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
     if isRef(store, value.valueType) || value.local == noLocalId() {
         return false;
     }
+    // An array parameter is the array of the caller
+    if this.ctx.getLocal(value.local).isParam && isArray(store, value.valueType) {
+        return false;
+    }
     return matchesQual(store, this.ctx.getLocal(value.local).valueType, value.valueType, false, true, true);
 }
 
@@ -370,7 +377,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     // An overloaded `operator=` replaces the assignment of a target that holds a value
-    if !isDecl && !isReturn && outcome.hasTarget && this.holdsValue(outcome.target.entry, outcome.target.valueType) {
+    if !isDecl && !isReturn && outcome.hasTarget && !isArray(store, structType) && this.holdsValue(outcome.target.entry, outcome.target.valueType) {
         Vector<TypedExpr> operands;
         operands.pushBack(outcome.target);
         operands.pushBack(value);
@@ -421,7 +428,7 @@ f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsS
     const StructInstance& instance = this.queries.instances.structs.get(id);
     TypeStore& store = this.sema.types;
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        const QualType fieldType = instance.fieldTypes.get(i);
+        const QualType fieldType = getArrayElement(store, instance.fieldTypes.get(i));
         const bool isBuilt = isRef(store, fieldType) || this.queries.isManualField(instance.typeId, instance.interfaceTypes.getSize() + i) ||
             isTriviallyDestructible(this.queries, fieldType) || (is(store, fieldType, TypeKind::STRUCT) && this.queries.hasDefaultCtor(toNonConst(fieldType)));
         if !isBuilt {
@@ -451,7 +458,7 @@ f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsS
 public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const TypedExpr& lhs, const StructAssignment& outcome, bool isFieldDecl, bool isFieldInit) {
     TypeStore& store = this.sema.types;
     const QualType lhsStruct = toNonConst(removeReferenceWrapper(store, lhs.valueType));
-    if !outcome.isStruct || !is(store, lhsStruct, TypeKind::STRUCT) || this.ctx.doesAllowUnsafeOperations() || isTriviallyDestructible(this.queries, lhsStruct) {
+    if !outcome.isStruct || !hasOwnershipRules(this.queries, lhsStruct) || this.ctx.doesAllowUnsafeOperations() || isTriviallyDestructible(this.queries, lhsStruct) {
         return noFunctionInstanceId();
     }
     // The old value of a field with a manual lifetime belongs to the source: the assignment never destructs it (issue #1812)
@@ -478,9 +485,17 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     const bool isObject = this.isObjectOfMethod(lhs, lhsStruct);
     overwrites = overwrites || isObject;
     // The referent of a reference field has always been constructed, however the field is reached
-    const bool isConstructed = lhs.alwaysConstructed || (lhs.entry.isField() && isRef(store, lhs.valueType));
+    const bool isElementOfResult = lhs.isSubscriptItem && this.ctx.lookupResultVar() != noLocalId() && lhs.entry.isLocal() && lhs.entry.local == this.ctx.lookupResultVar();
+    const bool isConstructed = lhs.alwaysConstructed || (lhs.entry.isField() && isRef(store, lhs.valueType)) ||
+        (isElementOfResult && this.ctx.isResultConstructed(lhs.entry.local));
     if isFieldDecl {
         overwrites = !isFieldInit && isConstructed;
+    }
+    // The first assignment of an element constructs it in a constructor, if the elements have no constructor without arguments, and in `result`. The state of the
+    // array does not tell which elements that applies to
+    const bool isElementOfField = lhs.isSubscriptItem && this.ctx.isCtorBody && lhs.entry.isField();
+    if !isConstructed && (isElementOfResult || isElementOfField) {
+        return noFunctionInstanceId();
     }
     if !overwrites {
         return noFunctionInstanceId();

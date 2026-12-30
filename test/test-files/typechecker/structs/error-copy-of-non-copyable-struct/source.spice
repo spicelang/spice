@@ -50,7 +50,8 @@ type ElementsHolder struct {
 }
 
 p moveElements(ElementsHolder& holder) {
-    ElementsHolder moved = move(holder);
+    ElementsHolder moved = move(holder); // The elements of an array are moved one by one
+    ElementsHolder copied = holder;
 }
 
 p copyManual(Manual& manual) {

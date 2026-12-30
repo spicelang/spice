@@ -460,7 +460,7 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
         }
         parts.itemInit = this.ctx.sir.addDecl(declaration, itemType, this.ctx.getSpan(node.itemVarDecl));
         // The item of the iterator is constructed over the value of the initializer
-        if is(store, itemType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, itemType) {
+        if !isTriviallyDestructible(this.structs.queries, itemType) {
             parts.itemInitDtor = this.structs.implicitDtor(itemType, node.itemVarDecl);
         }
     }

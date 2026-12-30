@@ -176,7 +176,7 @@ p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, 
         }
         return;
     }
-    if !is(store, candidate.valueType, TypeKind::STRUCT) || (candidate.place.isLocal() && !this.ctx.lifetime.isEntryInitialized(candidate.place)) {
+    if !holdsStruct(store, candidate.valueType) || (candidate.place.isLocal() && !this.ctx.lifetime.isEntryInitialized(candidate.place)) {
         return;
     }
     const FunctionInstanceId dtor = this.structs.implicitDtor(candidate.valueType, isNodeId(candidate.declNode) ? candidate.declNode : errorNode);
@@ -191,7 +191,7 @@ p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, 
 // The decision for one temporary. The error of a destructor that is not visible is at the expression that made it
 p CleanupPlanner.planTemp(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
     const QualType tempType = this.ctx.lifetime.getTemps().get(cast<unsigned long>(candidate.temp.index)).valueType;
-    if !is(*this.ctx.types, tempType, TypeKind::STRUCT) {
+    if !holdsStruct(*this.ctx.types, tempType) {
         return;
     }
     const FunctionInstanceId dtor = this.structs.implicitDtor(tempType, isNodeId(candidate.declNode) ? candidate.declNode : errorNode);

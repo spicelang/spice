@@ -146,7 +146,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         resultType = instance.returnType;
         resultType.quals.set(QUAL_PUBLIC, false);
         teachReturnedStruct(*this.sema, store, this.module, resultType);
-        if is(store, resultType, TypeKind::STRUCT) && !isDecided(*this.sema, store, resultType) {
+        if holdsStruct(store, resultType) && !isDecided(*this.sema, store, resultType) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;
         }
@@ -187,7 +187,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     call.rhsFirst = isAssignment;
     out = makeTemporaryExpr(this.ctx.sir.addOpOverloadCall(call, resultType, this.ctx.getSpan(node)), resultType);
     // A struct that needs a destructor is a temporary with an anonymous entry
-    if isFunction && is(store, resultType, TypeKind::STRUCT) && !isTriviallyDestructible(*this.queries, resultType) {
+    if isFunction && !isTriviallyDestructible(*this.queries, resultType) {
         out.temp = this.ctx.addTemp(node, resultType, out.node);
     }
     return OpOverloadVerdict::FOUND;
