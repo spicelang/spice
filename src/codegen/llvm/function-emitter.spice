@@ -510,7 +510,7 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
 }
 
 /**
- * Return if the block of the body is not terminated: the value of `result`, or the default value of the return type. The entry function returns 0
+ * Return if the block of the body is not terminated: the value of `result`, or the default value of the return type if the body has no `result`. The entry function returns 0
  */
 p FunctionEmitter.emitEpilogue(FnEmitContext& ctx, const FunctionSpec& spec, StmtEmitter& stmts, llvm::Type returnType) {
     if ctx.blockTerminated {
@@ -524,11 +524,14 @@ p FunctionEmitter.emitEpilogue(FnEmitContext& ctx, const FunctionSpec& spec, Stm
         }
         ctx.unit.builder.createRet(res);
     } else if spec.isFunction {
-        llvm::Value res = emitDefaultValue(ctx, spec.returnType);
+        llvm::Value res;
         if hasResultAddress {
             const llvm::Value resultAddress = ctx.getLocalAddr(ctx.resultLocal);
             // The result variable of a function that returns via memory already lives in the memory of the caller
             res = resultAddress.isSameAs(getSRetArg(ctx.fct)) ? llvm::Value() : ctx.unit.builder.createLoad(resultAddress, returnType);
+        } else {
+            // Some paths get here without `result`, e.g. after a `break` out of a loop that returns otherwise
+            res = emitDefaultValue(ctx, spec.returnType);
         }
         stmts.insertReturn(res);
     } else {

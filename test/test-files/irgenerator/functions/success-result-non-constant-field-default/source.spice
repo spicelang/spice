@@ -1,0 +1,96 @@
+import "std/data/vector";
+
+type Id struct {
+    public unsigned int index
+}
+
+public p Id.ctor(unsigned int index = 0u) {
+    this.index = index;
+}
+
+f<Id> noId() {
+    return Id(7u);
+}
+
+// The default value of the field `id` is a call, so the default value of the struct is no constant
+type Node struct {
+    public Id id = noId()
+    public int n = 3
+}
+
+// Too large for a return in registers
+type Tree struct {
+    Node[4] nodes
+    int count = 2
+}
+
+f<Node> makeNode() {
+    result = Node();
+    result.n = 9;
+}
+
+f<Node> makeInBranches(bool first) {
+    if first {
+        result = Node();
+    } else {
+        result = Node();
+        result.n = 4;
+    }
+}
+
+f<Tree> makeTree() {
+    result = Tree();
+    result.count = 5;
+}
+
+// Without `result`
+f<Node> makeInSwitch(int x) {
+    switch x {
+        case 1: { return Node(); }
+        default: { panic(Error("Unexpected value")); }
+    }
+}
+
+f<Tree> makeTreeInSwitch(int x) {
+    switch x {
+        case 1: { return Tree(); }
+        default: { panic(Error("Unexpected value")); }
+    }
+}
+
+// The end of the function is reached without `result`, so the function returns the default value of its type
+f<string> makeInLoop(bool stop) {
+    while true {
+        if stop {
+            break;
+        }
+        return "text";
+    }
+}
+
+f<int> main() {
+    const Node node = makeNode();
+    printf("%d %d\n", node.id.index, node.n);
+    const Node first = makeInBranches(true);
+    const Node second = makeInBranches(false);
+    printf("%d %d %d %d\n", first.id.index, first.n, second.id.index, second.n);
+    const Tree tree = makeTree();
+    printf("%d %d %d\n", tree.nodes[3].id.index, tree.nodes[3].n, tree.count);
+    const Node switched = makeInSwitch(1);
+    printf("%d %d\n", switched.id.index, switched.n);
+    const Tree switchedTree = makeTreeInSwitch(1);
+    printf("%d %d\n", switchedTree.nodes[0].id.index, switchedTree.count);
+    printf("'%s' '%s'\n", makeInLoop(false), makeInLoop(true));
+
+    f<Node>() lambda = f<Node>() {
+        result = Node();
+        result.n = 6;
+    };
+    const Node fromLambda = lambda();
+    printf("%d %d\n", fromLambda.id.index, fromLambda.n);
+
+    Vector<Node> nodes;
+    nodes.pushBack(Node());
+    const Node popped = nodes.popBack();
+    printf("%d %d %lu\n", popped.id.index, popped.n, nodes.getSize());
+}
