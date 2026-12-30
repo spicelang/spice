@@ -805,9 +805,9 @@ public f<bool> FnCheckContext.isEntryInitialized(const PlaceEntry& entry) {
     return this.lifetime.isEntryInitialized(entry);
 }
 
-// The mode of a capture is decided by its type: a struct, interface or union is captured by reference, the other types by value, until a write comes
+// The mode of a capture is decided by its type: a struct, an array of structs, an interface or union is captured by reference, the other types by value, until a write comes
 f<unsigned int> FnCheckContext.addCapture(LambdaCapture& capture) {
-    const bool byReference = is(*this.types, capture.valueType, TypeKind::STRUCT) || is(*this.types, capture.valueType, TypeKind::INTERFACE) ||
+    const bool byReference = holdsStruct(*this.types, capture.valueType) || is(*this.types, capture.valueType, TypeKind::INTERFACE) ||
         is(*this.types, capture.valueType, TypeKind::UNION);
     capture.mode = byReference ? CaptureMode::BY_REFERENCE : CaptureMode::BY_VALUE;
     this.captures.pushBack(capture);

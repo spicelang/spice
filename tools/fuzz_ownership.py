@@ -8,8 +8,8 @@ checked:
 - every constructed value is destructed exactly once,
 - the statement under test copies and moves as often as the ownership of the source demands.
 
-Arrays do not destruct their elements yet. Cases with an array therefore run without the leak check and may construct more values than they
-destruct, until ARRAYS_DESTRUCT is set. A struct, that cannot be copied, has to be rejected where a copy is needed.
+An array of structs is a kind of value, too: its elements are copied, moved and destructed one by one. A struct, that cannot be copied, has to be rejected where
+a copy is needed.
 
 The cases, that are known to fail, are listed in known_failures(). The run fails on every other failure, and on every known failure, that does not fail anymore, so
 the list can only shrink.
@@ -34,7 +34,6 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 TIMEOUT = 120
-ARRAYS_DESTRUCT = False  # Whether arrays destruct their elements
 NOT_COPYABLE = "cannot be copied"  # Part of the error message for a copy of a struct, that cannot be copied
 
 # Ownership of a source
@@ -64,7 +63,7 @@ SOURCES = {
     "ternaryPlace": Source("(flag ? a : b)", PLACE, True),
     "ternaryMixed": Source("(flag ? a : make())", PLACE),
     "ternaryMixedCall": Source("(flag ? getRef(a) : make())", PLACE),
-    "ctorCall": Source("{T}()", OWNED),
+    "ctorCall": Source("{new}", OWNED),
     "valueCall": Source("make()", OWNED),
     "assignment": Source("(a = b)", PLACE, copies=1),
     "ternaryAssignment": Source("(flag ? (a = b) : make())", PLACE, copies=1),
@@ -81,33 +80,33 @@ SOURCES = {
 
 @dataclass(frozen=True)
 class Destination:
-    statement: str = ""  # '{e}' is the source expression and '{T}' the struct type
+    statement: str = ""  # '{e}' is the source expression, '{T}' the type and '{new}' a new value of it
     function: str = ""  # A function, that the statement calls, with the body '{body}'
     binds_reference: bool = False  # 'dyn' binds to a source of a reference type instead of copying it
     elides_local: bool = False  # A local, that is returned, is passed on without a copy
     counts: bool = True  # Whether the number of copies and moves of the statement is checked
-    in_array: bool = False  # The destination is an element of an array
     copies_always: bool = False  # Stores a copy, whatever the source is
+    takes_struct: bool = False  # A by-value parameter: an array is passed by its address
 
 
 DESTINATIONS = {
     "decl": Destination("{T} x = {e};"),
     "declDyn": Destination("dyn x = {e};", binds_reference=True),
     "declConst": Destination("const {T} x = {e};"),
-    "assign": Destination("{T} x = {T}();\n    BEGIN x = {e};"),
-    "fieldAssign": Destination("Wrapper x = Wrapper{{{T}()}};\n    BEGIN x.h = {e};"),
+    "assign": Destination("{T} x = {new};\n    BEGIN x = {e};"),
+    "fieldAssign": Destination("Wrapper x = Wrapper{{{new}}};\n    BEGIN x.h = {e};"),
     "literalField": Destination("Wrapper x = Wrapper{{{e}}};"),
     "genericField": Destination("Box<{T}> x = Box<{T}>{{{e}}};"),
     "refVarAssign": Destination("{T} y = make();\n    {T}& x = y;\n    BEGIN x = {e};"),
     "refFieldAssign": Destination("{T} y = make();\n    RefWrapper x = RefWrapper{{y}};\n    BEGIN x.item = {e};"),
-    "arrayLiteral": Destination("{T}[2] x = [{e}, make()];", in_array=True),
-    "arrayAssign": Destination("{T}[2] x;\n    BEGIN x[0] = {e};", in_array=True),
-    "byValueArg": Destination("byValue({e});"),
-    "lambdaArg": Destination("p({T}) l = p({T} item) {{}};\n    BEGIN l({e});"),
-    "newArg": Destination("Taker x = Taker{{1}};\n    BEGIN __placement_new<Taker>(&x, {e});"),
-    "operatorLeft": Destination("Taker y = Taker{{1}};\n    BEGIN int x = {e} + y;"),
-    "operatorRight": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y + {e};"),
-    "subscript": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y[{e}];"),
+    "arrayLiteral": Destination("{T}[2] x = [{e}, make()];"),
+    "arrayAssign": Destination("{T}[2] x;\n    BEGIN x[0] = {e};"),
+    "byValueArg": Destination("byValue({e});", takes_struct=True),
+    "lambdaArg": Destination("p({T}) l = p({T} item) {{}};\n    BEGIN l({e});", takes_struct=True),
+    "newArg": Destination("Taker x = Taker{{1}};\n    BEGIN __placement_new<Taker>(&x, {e});", takes_struct=True),
+    "operatorLeft": Destination("Taker y = Taker{{1}};\n    BEGIN int x = {e} + y;", takes_struct=True),
+    "operatorRight": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y + {e};", takes_struct=True),
+    "subscript": Destination("Taker y = Taker{{1}};\n    BEGIN int x = y[{e}];", takes_struct=True),
     # The loop replaces the value of the initializer with a copy of the item
     "foreachInit": Destination("Vector<{T}> items;\n    items.pushBack(make());\n    BEGIN foreach {T} x = {e} : items {{}}", counts=False, copies_always=True),
     "returnValue": Destination("{T} x = forward({args});", "f<{T}> forward({params}) {{\n{locals}    return {e};\n}}", elides_local=True),
@@ -128,6 +127,16 @@ class Kind:
     destructible: bool = True  # Whether the struct has a destructor
     value: str = "{}.s"  # Reads the content of a value
     value_format: str = "%s"
+    new_value: str = ""  # Constructs a value, 'name()' by default
+    elements: int = 1  # The number of counted structs in a value
+
+    @property
+    def is_array(self) -> bool:
+        return self.name.endswith("]")
+
+    @property
+    def new(self) -> str:
+        return self.new_value or f"{self.name}()"
 
 
 def counted_struct(move: bool) -> str:
@@ -143,6 +152,8 @@ KINDS = {
     "move": Kind(counted_struct(True), "H", True, True),
     "nested": Kind(counted_struct(False) + "\ntype N struct {\n    H h\n}\n", "N", True, value="{}.h.s"),
     "generic": Kind(counted_struct(False) + "\ntype T dyn;\ntype G<T> struct {\n    T v\n}\n", "G<H>", True, value="{}.v.s"),
+    "array": Kind(counted_struct(True), "H[2]", True, True, value="{}[1].s", new_value="[H(), H()]", elements=2),
+    "arrayHolder": Kind(counted_struct(True) + "\ntype N struct {\n    H[2] items\n}\n", "N", True, True, value="{}.items[1].s", elements=2),
     "copyOnly": Kind('type H struct {\n    int n\n}\n\npublic p H.ctor() {\n    this.n = 1;\n    printf("C\\n");\n}\n\n'
                      'public p H.ctor(const H& other) {\n    this.n = other.n;\n    printf("K\\n");\n}\n', "H", True, destructible=False,
                      value="{}.n", value_format="%d"),
@@ -166,6 +177,10 @@ class Case:
 
 
 def is_applicable(case: Case) -> bool:
+    # A vector has no arrays as items, and an array parameter owns nothing
+    if KINDS[case.kind].is_array and (case.source.startswith("vector") or case.destination in ("pushBack", "foreachInit") or
+                                      DESTINATIONS[case.destination].takes_struct):
+        return False
     # A vector copies what it stores, so the setup of these cases would already need a copy
     return KINDS[case.kind].copyable or (not case.source.startswith("vector") and case.destination not in ("pushBack", "foreachInit"))
 
@@ -173,10 +188,6 @@ def is_applicable(case: Case) -> bool:
 def make_cases() -> list[Case]:
     cases = (Case(s, d, k) for k in KINDS for s in SOURCES for d in DESTINATIONS)
     return [case for case in cases if is_applicable(case)]
-
-
-def uses_array(case: Case) -> bool:
-    return case.source == "arrayItem" or DESTINATIONS[case.destination].in_array
 
 
 def needs_copy(case: Case) -> bool:
@@ -213,18 +224,18 @@ def expected_operations(case: Case) -> tuple[int, int] | None:
     if not kind.counted or not destination.counts:
         return None
     if needs_copy(case):
-        return source.copies + 1, 0
+        return (source.copies + 1) * kind.elements, 0
     if source.ownership == EXPIRING:
-        return (0, 1) if kind.movable else (1, 0)
-    return source.copies, 0
+        return (0, kind.elements) if kind.movable else (kind.elements, 0)
+    return source.copies * kind.elements, 0
 
 
 def render(case: Case) -> str:
     source, destination, kind = SOURCES[case.source], DESTINATIONS[case.destination], KINDS[case.kind]
     type_name = kind.name
-    expression = source.expression.replace("{T}", type_name)
+    expression = source.expression.replace("{T}", type_name).replace("{new}", kind.new)
     array_source = case.source == "arrayItem"
-    vector = KINDS[case.kind].copyable
+    vector = kind.copyable and not kind.is_array
     params = [f"{type_name}& a", f"{type_name}& b", f"const {type_name}& cr", f"{type_name}* ptr", "Wrapper& w", "bool flag"]
     args = ["a", "b", "cr", "ptr", "w", "flag"]
     if vector:
@@ -233,8 +244,8 @@ def render(case: Case) -> str:
     if array_source:
         params.append(f"{type_name}[2]& arr")
         args.append("arr")
-    local = f"    {type_name} loc = {type_name}();\n" if "loc" in expression else ""
-    values = {"e": expression, "T": type_name, "params": ", ".join(params), "args": ", ".join(args), "locals": local}
+    local = f"    {type_name} loc = {kind.new};\n" if "loc" in expression else ""
+    values = {"e": expression, "T": type_name, "new": kind.new, "params": ", ".join(params), "args": ", ".join(args), "locals": local}
     function = destination.function.format(**values)
     statement = destination.statement.format(**values)
     # The statement under test is the part behind 'BEGIN', or all of it
@@ -246,41 +257,7 @@ def render(case: Case) -> str:
     values_read = ["a", "w.h"] + (["vec.get(0)"] if vector else []) + (["arr[1]"] if array_source else [])
     read_format = " ".join([kind.value_format] * len(values_read))
     read_values = ", ".join(kind.value.format(value) for value in values_read)
-    text = f"""import "std/data/vector";
-
-{kind.definition}
-type Wrapper struct {{
-    {type_name} h
-}}
-
-type U dyn;
-type Box<U> struct {{
-    U value
-}}
-
-f<{type_name}> make() {{
-    return {type_name}();
-}}
-
-f<{type_name}&> getRef({type_name}& value) {{
-    return value;
-}}
-
-f<const {type_name}&> getConstRef(const {type_name}& value) {{
-    return value;
-}}
-
-f<heap {type_name}*> getHeapPointer({type_name}* ptr) {{
-    unsafe {{
-        return cast<heap {type_name}*>(ptr);
-    }}
-}}
-
-p byValue({type_name} item) {{}}
-
-type RefWrapper struct {{
-    {type_name}& item
-}}
+    by_value = "" if kind.is_array else f"""p byValue({type_name} item) {{}}
 
 type Taker struct {{
     int n
@@ -300,6 +277,41 @@ f<int> operator+(const Taker& taker, {type_name} item) {{
 
 f<int> operator[](Taker& taker, {type_name} item) {{
     return taker.n;
+}}
+
+"""
+    text = f"""import "std/data/vector";
+
+{kind.definition}
+type Wrapper struct {{
+    {type_name} h
+}}
+
+type U dyn;
+type Box<U> struct {{
+    U value
+}}
+
+f<{type_name}> make() {{
+    return {kind.new};
+}}
+
+f<{type_name}&> getRef({type_name}& value) {{
+    return value;
+}}
+
+f<const {type_name}&> getConstRef(const {type_name}& value) {{
+    return value;
+}}
+
+f<heap {type_name}*> getHeapPointer({type_name}* ptr) {{
+    unsafe {{
+        return cast<heap {type_name}*>(ptr);
+    }}
+}}
+
+{by_value}type RefWrapper struct {{
+    {type_name}& item
 }}
 
 """
@@ -333,10 +345,9 @@ def check_output(case: Case, output: str) -> tuple[str, str]:
         return "", ""
     constructed = sum(1 for line in lines if line in ("C", "K", "M"))
     destructed = sum(1 for line in lines if line == "D")
-    leaks_elements = uses_array(case) and not ARRAYS_DESTRUCT
     if not KINDS[case.kind].destructible:
         constructed = destructed
-    if constructed < destructed or (constructed != destructed and not leaks_elements):
+    if constructed != destructed:
         return "unbalanced", f"{constructed} constructions, {destructed} destructions"
     expected = expected_operations(case)
     if expected is None:
@@ -358,7 +369,6 @@ def run_case(case: Case, compiler: Path, out_dir: Path) -> tuple[str, str]:
     executable = case_dir / f"program{EXE_SUFFIX}"
     env = dict(os.environ, SPICE_STD_DIR=str(ROOT_DIR / "std"))
     must_reject = not KINDS[case.kind].copyable and needs_copy(case)
-    run_env = dict(env, ASAN_OPTIONS="detect_leaks=0") if uses_array(case) and not ARRAYS_DESTRUCT else env
     try:
         build = subprocess.run([str(compiler), "build", "--sanitizer=address", "-o", str(executable), str(source_file)],
                                capture_output=True, text=True, env=env, timeout=TIMEOUT, errors="replace")
@@ -370,7 +380,7 @@ def run_case(case: Case, compiler: Path, out_dir: Path) -> tuple[str, str]:
             return "crash" if crashed else "rejected", output
         if must_reject:
             return "accepted", "A value, that cannot be copied, was copied"
-        run = subprocess.run([str(executable)], capture_output=True, text=True, env=run_env, timeout=TIMEOUT, errors="replace")
+        run = subprocess.run([str(executable)], capture_output=True, text=True, env=env, timeout=TIMEOUT, errors="replace")
     except subprocess.TimeoutExpired:
         return "hang", ""
     report = re.search(r"ERROR: (?:Address|Leak)Sanitizer:? ([^\n]*)", run.stderr)

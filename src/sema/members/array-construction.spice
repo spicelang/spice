@@ -5,44 +5,40 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/triviality";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// The elements of an array of structs are constructed one by one, if the struct has a default value that is no constant. Arrays run no destructors, so only a
-// struct that needs none can be constructed like that
+// The elements of an array that is declared without a value are constructed one by one, like a variable of the type of the element. The constructor is left out if
+// it would only store constants, which the default value of the array does at once
 
-public const string ELEMENT_CONSTRUCTION_ERROR = "Array elements cannot run the default values of the fields, because the struct needs a destructor or has its own constructors";
-
-// The type of the elements of an array of a known size, through all of its dimensions. Any other type is its own element
-public f<TypeId> getElementType(const TypeStore& types, TypeId typeId) {
-    TypeId current = typeId;
-    while types.get(current).kind == TypeKind::ARRAY && types.get(current).arraySize != ARRAY_SIZE_UNKNOWN {
-        current = types.get(current).inner;
-    }
-    return current;
-}
+public const string ELEMENT_CONSTRUCTION_ERROR = "Array elements cannot run the default values of the fields, because the struct has no constructor without arguments";
 
 /**
- * @param type The type of a struct or of an array. Any other type needs no construction
+ * @param valueType The type of a struct or of an array. Any other type needs no construction
  * @param prepare Whether the defaults that are not checked yet are checked now. Without it, such a default counts as no constant
+ * @param countsCtors Whether a struct with a vtable or with a default constructor of the source needs the construction, too
  * @return Whether the struct, or a struct in its fields or elements, has a default value that is no constant
  */
-public f<bool> needsConstruction(SemaContext& sema, TypeId typeId, bool prepare) {
-    const TypeId structType = getElementType(sema.types, typeId);
-    if sema.types.get(structType).kind != TypeKind::STRUCT {
+public f<bool> needsConstruction(SemaContext& sema, MemberQueries& queries, const QualType& valueType, bool prepare, bool countsCtors = false) {
+    const QualType structType = getArrayElement(sema.types, valueType);
+    if !is(sema.types, structType, TypeKind::STRUCT) {
         return false;
     }
     if prepare && sema.aggregates != nil<IAggregatePreparation*> {
-        sema.aggregates.prepareDefaults(structType);
+        sema.aggregates.prepareDefaults(structType.id);
     }
     StructInstanceId id;
-    if !sema.instances.findStruct(structType, id) {
+    if !sema.instances.findStruct(structType.id, id) {
         return false;
     }
     // A copy: the check of the defaults makes instances, which grow the tables
     const StructInstance instance = sema.instances.structs.get(id);
+    const FunctionInstanceId ctor = queries.findDefaultCtor(instance);
+    if countsCtors && (queries.emitsVTable(instance) || (isFunctionInstanceId(ctor) && !sema.instances.functions.get(ctor).implicitDefault)) {
+        return true;
+    }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         const FieldDecl field = sema.decls.getStruct(instance.decl).fields.get(i);
         if field.isManual {
@@ -52,7 +48,7 @@ public f<bool> needsConstruction(SemaContext& sema, TypeId typeId, bool prepare)
             if instance.getDefaultConst(field, i) == noConstId() {
                 return true;
             }
-        } else if needsConstruction(sema, instance.fieldTypes.get(i).id, prepare) {
+        } else if needsConstruction(sema, queries, instance.fieldTypes.get(i), prepare, countsCtors) {
             return true;
         }
     }
@@ -60,17 +56,28 @@ public f<bool> needsConstruction(SemaContext& sema, TypeId typeId, bool prepare)
 }
 
 /**
- * @param typeId The type of an array of structs
- * @param ctor Receives the implicit constructor, that constructs one element
- * @return Whether the elements can be constructed: the struct has an implicit constructor and needs no destructor
+ * @param arrayType The type of an array. Any other type needs no construction here
+ * @param prepare Whether the defaults that are not checked yet are checked now. Without it, such a default counts as no constant
+ * @return Whether the default constructor of the elements has to run for each of them, because the default value of the array does not replace it or because their
+ *         destructor will run
  */
-public f<bool> getElementCtor(SemaContext& sema, MemberQueries& queries, TypeId typeId, FunctionInstanceId& ctor) {
-    const TypeId elementType = getElementType(sema.types, typeId);
-    StructInstanceId id;
-    if !sema.instances.findStruct(elementType, id) {
+public f<bool> constructsElements(SemaContext& sema, MemberQueries& queries, const QualType& arrayType, bool prepare) {
+    if !isArray(sema.types, arrayType) || !holdsStruct(sema.types, arrayType) {
         return false;
     }
-    const QualType elementQualType = QualType(elementType, getDefaultQualifiers(TypeKind::STRUCT));
-    ctor = queries.findDefaultCtor(sema.instances.structs.get(id));
-    return isFunctionInstanceId(ctor) && sema.instances.functions.get(ctor).implicitDefault && isTriviallyDestructible(queries, elementQualType);
+    // Without a constructor to call, an array of elements that need no destructor keeps its zero value
+    const bool hasCtor = isFunctionInstanceId(findElementCtor(sema, queries, arrayType));
+    return !isTriviallyDestructible(queries, arrayType) || needsConstruction(sema, queries, arrayType, prepare, hasCtor);
+}
+
+/**
+ * @param arrayType The type of an array of structs
+ * @return The constructor without arguments of the elements, none if their struct has none
+ */
+public f<FunctionInstanceId> findElementCtor(SemaContext& sema, MemberQueries& queries, const QualType& arrayType) {
+    StructInstanceId id;
+    if !sema.instances.findStruct(getArrayElement(sema.types, arrayType).id, id) {
+        return noFunctionInstanceId();
+    }
+    return queries.findDefaultCtor(sema.instances.structs.get(id));
 }

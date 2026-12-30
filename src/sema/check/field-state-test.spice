@@ -297,9 +297,10 @@ f<bool> testChainsOfAlwaysConstructedFields() {
     // A call, a parenthesis and a variable of a struct type count as the atomic expression
     assert checkSteals("getInner(in).e = E{1};", 1ul);
     assert checkSteals("(in).e = E{1};", 1ul);
-    // A pointer and an element do not: the type gate fails or the expression is no atomic one
+    // A pointer does not: the type gate fails
     assert checkSteals("ptr.e = E{1};", 0ul);
-    assert checkSteals("arr[0].e = E{1};", 0ul);
+    // The elements of an array are constructed with it
+    assert checkSteals("arr[0].e = E{1};", 1ul);
     // The parenthesis is an atomic expression, whatever it holds: its type gate passes for the struct behind the pointer
     assert checkSteals("(*ptr).e = E{1};", 1ul);
     return true;

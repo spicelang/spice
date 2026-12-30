@@ -6,6 +6,7 @@
 //
 // Only what holds on every platform and optimization level is asserted: that each thread got a trace of its own, and
 // that some frame of it was resolved to a name. Which frame that is depends on what the optimizer inlined.
+import "std/data/vector";
 import "std/os/thread";
 
 const int THREAD_COUNT = 16;
@@ -23,17 +24,17 @@ p worker() {
 }
 
 f<int> main() {
-    Thread[THREAD_COUNT] threads;
+    Vector<Thread> threads;
     for int i = 0; i < THREAD_COUNT; i++ {
-        threads[i] = Thread(worker);
+        threads.pushBack(Thread(worker));
     }
     for int i = 0; i < THREAD_COUNT; i++ {
-        Thread& thread = threads[i];
+        Thread& thread = threads.get(i);
         Result<bool> started = thread.run();
         assert started.isOk();
     }
     for int i = 0; i < THREAD_COUNT; i++ {
-        Thread& thread = threads[i];
+        Thread& thread = threads.get(i);
         Result<bool> joined = thread.join();
         assert joined.isOk();
     }

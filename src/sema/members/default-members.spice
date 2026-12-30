@@ -176,13 +176,14 @@ public p DefaultMembers.decideOrQueue(StructInstanceId instance) {
 f<bool> DefaultMembers.isFullyManifested(StructInstanceId instance, Vector<StructInstanceId>& visited) {
     const Vector<QualType> fieldTypes = this.sema.instances.structs.get(instance).fieldTypes;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        if !is(this.sema.types, fieldTypes.get(i), TypeKind::STRUCT) {
+        const QualType fieldType = getArrayElement(this.sema.types, fieldTypes.get(i));
+        if !is(this.sema.types, fieldType, TypeKind::STRUCT) {
             continue;
         }
         // A struct of a module that is not prepared yet has no instance. The preset of a generic struct answers for its instantiations, so this is the circular
         // import: the struct waits until the module is prepared and its struct decided
         StructInstanceId fieldStruct;
-        if !this.queries.findStructOfType(fieldTypes.get(i), fieldStruct) {
+        if !this.queries.findStructOfType(fieldType, fieldStruct) {
             return false;
         }
         if !this.sema.analysis.getStructState(fieldStruct).implicitDefaultMembersDecided {
@@ -267,7 +268,8 @@ f<FileId> DefaultMembers.getFileOf(StructInstanceId instance) {
 
 // ─── the decisions ────────────────────────────────────────────────────────────
 
-// The struct of a field type that the decisions look into, of the kind struct only: an array or a pointer of structs is no field to construct
+// The struct of a field type that the decisions look into, of the kind struct only: a pointer to a struct is no field to construct. The members treat an array like
+// its elements (`getArrayElement`)
 // A manifestation that has no instance yet (the module of the struct was not prepared when the type was resolved, circular imports) is made now
 f<bool> DefaultMembers.getFieldStruct(StructInstanceId decided, const QualType& fieldType, StructInstanceId& out) {
     if !is(this.sema.types, fieldType, TypeKind::STRUCT) {
@@ -330,7 +332,7 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
     bool hasFieldsWithDefaultValue = false;
     bool hasFieldsToConstruct = false;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        const QualType fieldType = fieldTypes.get(i);
+        QualType fieldType = fieldTypes.get(i);
         // The constructor of the struct does not touch a field with a manual lifetime
         if structDecl.fields.get(i).isManual {
             continue;
@@ -339,10 +341,14 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
         if isRef(this.sema.types, fieldType) {
             return;
         }
-        hasFieldsWithDefaultValue = hasFieldsWithDefaultValue || isNodeId(structDecl.fields.get(i).defaultValue);
-        // The elements of an array field are constructed by the constructor
-        if is(this.sema.types, fieldType, TypeKind::ARRAY) && needsConstruction(*this.sema, fieldType.id, false) {
-            hasFieldsToConstruct = true;
+        const bool hasDefaultValue = isNodeId(structDecl.fields.get(i).defaultValue);
+        hasFieldsWithDefaultValue = hasFieldsWithDefaultValue || hasDefaultValue;
+        // The elements of an array field are constructed by the constructor, unless the field has a default value or the zero value of the array is enough
+        if isArray(this.sema.types, fieldType) {
+            if hasDefaultValue || !constructsElements(*this.sema, this.queries, fieldType, false) {
+                continue;
+            }
+            fieldType = getArrayElement(this.sema.types, fieldType);
         }
         StructInstanceId fieldStruct;
         if !this.getFieldStruct(instance, fieldType, fieldStruct) {
@@ -389,7 +395,7 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool copyCtorRequired = false;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        const QualType fieldType = fieldTypes.get(i);
+        const QualType fieldType = getArrayElement(this.sema.types, fieldTypes.get(i));
         StructInstanceId fieldStruct;
         if this.getFieldStruct(instance, fieldType, fieldStruct) {
             const bool fieldRequiresCopyCtor = !isTriviallyCopyable(this.queries, fieldType);
@@ -460,7 +466,7 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool moveCtorRequired = false;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        const QualType fieldType = fieldTypes.get(i);
+        const QualType fieldType = getArrayElement(this.sema.types, fieldTypes.get(i));
         StructInstanceId fieldStruct;
         if this.getFieldStruct(instance, fieldType, fieldStruct) {
             // A field that can neither be moved nor copied (a manual lifetime inside of it) leaves the move to a constructor of the source, too
@@ -470,7 +476,7 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
             }
             moveCtorRequired = moveCtorRequired || this.queries.hasCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
         }
-        if fieldType.quals.isHeap() && isPtr(this.sema.types, fieldType) {
+        if fieldTypes.get(i).quals.isHeap() && isPtr(this.sema.types, fieldTypes.get(i)) {
             moveCtorRequired = true;
         }
     }
@@ -480,7 +486,7 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
     DerivationError error;
     // The constructor moves or copies the fields with their constructors, which are made as instances by the lookup
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        const QualType fieldType = fieldTypes.get(i);
+        const QualType fieldType = getArrayElement(this.sema.types, fieldTypes.get(i));
         StructInstanceId fieldStruct;
         if this.getFieldStruct(instance, fieldType, fieldStruct) && !hasAnyGenericParts(this.sema.types, fieldType) {
             Vector<RequestedArg> args;
@@ -510,12 +516,12 @@ p DefaultMembers.decideDtor(StructInstanceId instance) {
     bool hasFieldsToDestruct = false;
     const StructDecl& structDecl = this.sema.decls.getStruct(structInstance.decl);
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        const QualType fieldType = fieldTypes.get(i);
+        const QualType fieldType = getArrayElement(this.sema.types, fieldTypes.get(i));
         // The destructor of the struct never releases a field with a manual lifetime
         if structDecl.fields.get(i).isManual {
             continue;
         }
-        hasFieldsToDeAllocate = hasFieldsToDeAllocate || needsDeAllocation(this.sema.types, fieldType);
+        hasFieldsToDeAllocate = hasFieldsToDeAllocate || needsDeAllocation(this.sema.types, fieldTypes.get(i));
         StructInstanceId fieldStruct;
         if !this.getFieldStruct(instance, fieldType, fieldStruct) {
             continue;

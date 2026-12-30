@@ -1,0 +1,34 @@
+f<int> compute() {
+    return 1;
+}
+
+type Owner struct {
+    String name
+}
+
+p Owner.ctor(string name) {
+    this.name = String(name);
+}
+
+type Computed struct {
+    int number = compute()
+    int other
+}
+
+p Computed.ctor(int other) {
+    this.other = other;
+}
+
+type Point struct {
+    int x
+}
+
+p Point.ctor(int x) {
+    this.x = x;
+}
+
+f<int> main() {
+    Owner[2] _owners; // The array destructs its elements, so they have to be constructed
+    Computed[2] _computed;
+    Point[2] _points; // The zero value is enough
+}

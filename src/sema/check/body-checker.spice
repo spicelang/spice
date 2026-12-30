@@ -669,7 +669,7 @@ f<bool> BodyChecker.isEmittableDefault(const FnCheckContext& ctx, const TypedExp
     const unsigned long temps = ctx.lifetime.getTemps().getSize();
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
     // A struct that owns something has to be a new value or one that a constructor copies: a copy of the bytes of an existing one would be destructed twice
-    if is(this.sema.types, fieldType, TypeKind::STRUCT) && value.temp == noTempId() && !isTriviallyDestructible(queries, fieldType) &&
+    if value.temp == noTempId() && !isTriviallyDestructible(queries, fieldType) &&
         isTriviallyCopyable(queries, fieldType) {
         return false;
     }

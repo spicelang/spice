@@ -209,7 +209,18 @@ f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
         items.pushBack(result);
         itemTypes.pushBack(itemType);
     }
-    return emitArrayLiteral(ctx, items, itemTypes, node.actualSize);
+    ExprResult literal = emitArrayLiteral(ctx, items, itemTypes, node.actualSize);
+    if !ctx.valueTemps.contains(id.index) {
+        return literal;
+    }
+    // The destructors of the elements write to the array, so one that is a constant global gets a stack slot
+    if !literal.constant.isNull() {
+        const llvm::Value slot = ctx.insertAlloca(literal.constant.getType());
+        storeValue(ctx.unit.builder, literal.constant, slot);
+        literal = makePlaceResult(slot);
+    }
+    ctx.bindValueTemp(id, literal.ptr);
+    return literal;
 }
 
 /**
@@ -322,9 +333,7 @@ f<llvm::Value> ExprEmitter.emitTernarySide(SirId side, bool byAddress, bool copi
         return original;
     }
     const llvm::Value copy = this.fnCtx.insertAlloca(node.header.valueType);
-    Vector<llvm::Value> ctorArgs;
-    ctorArgs.pushBack(original);
-    emitCtorOrDtorCall(*this.fnCtx, copy, node.copyCtor, ctorArgs);
+    emitTransfer(*this.fnCtx, node.header.valueType, copy, original, node.copyCtor);
     return copy;
 }
 
@@ -651,7 +660,7 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
     }
     // A struct that needs a destructor lives in the slot of the temporary that keeps track of it. Somebody who took the temporary over (the return) needs none
     ExprResult res = makeValueResult(phi);
-    if ctx.store.get(node.header.valueType.id).kind == TypeKind::STRUCT && ctx.valueTemps.contains(id.index) &&
+    if ctx.valueTemps.contains(id.index) &&
         !ctx.body.temps.get(ctx.valueTemps.get(id.index)).taken {
         const llvm::Value slot = ctx.insertAlloca(phi.getType());
         storeValue(builder, phi, slot);
@@ -847,7 +856,7 @@ f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualTy
     ExprResult res;
     llvm::Value resultPtr;
     // Attach the address to the temporary to keep track of de-allocation
-    if isFunction && is(*ctx.store, returnType, TypeKind::STRUCT) && ctx.valueTemps.contains(id.index) {
+    if isFunction && ctx.valueTemps.contains(id.index) {
         resultPtr = outcome.resultAddr;
         if resultPtr.isNull() {
             resultPtr = ctx.insertAlloca(outcome.inst.getType());
@@ -1010,16 +1019,35 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
 }
 
 /**
+ * A call of a constructor on every element of an array: the default constructor in the preamble of a constructor, or the copy or move constructor with the array
+ * that the elements are taken from as argument. The array is the target place or a temporary
+ */
+f<ExprResult> ExprEmitter.emitElementCtorCall(SirId id) {
+    FnEmitContext& ctx = *this.fnCtx;
+    const CtorCallNode& node = ctx.body.store.getCtorCall(id);
+    const QualType arrayType = node.header.valueType;
+    llvm::Value source;
+    if node.args.count > 0u {
+        source = this.resolveAddress(ctx.body.store.getArg(ctx.body.store.getChild(node.args, 0u)).expr);
+    }
+    const llvm::Value address = isSirId(node.targetPlace) ? this.resolveAddress(node.targetPlace) : ctx.insertAlloca(ctx.lower(arrayType));
+    if source.isNull() {
+        constructElements(ctx, arrayType, address, node.ctorFn);
+    } else {
+        emitTransfer(ctx, arrayType, address, source, node.ctorFn);
+    }
+    ctx.bindValueTemp(id, address);
+    return makePlaceResult(address);
+}
+
+/**
  * A call of a constructor, on the target place or on the temporary that it constructs. The result is the address of the struct
  */
 f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
     const CtorCallNode& node = ctx.body.store.getCtorCall(id);
-    // The elements of an array field, which the preamble of a constructor constructs
-    if isSirId(node.targetPlace) && ctx.store.get(node.header.valueType.id).kind == TypeKind::ARRAY {
-        constructElements(ctx, node.header.valueType, this.resolveAddress(node.targetPlace), node.ctorFn);
-        ExprResult none;
-        return none;
+    if ctx.store.get(node.header.valueType.id).kind == TypeKind::ARRAY {
+        return this.emitElementCtorCall(id);
     }
     const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
     Vector<llvm::Value> args;
@@ -1346,8 +1374,7 @@ p ExprEmitter.emitDrop(SirId id) {
     if address.isNull() {
         return;
     }
-    const Vector<llvm::Value> noArgs;
-    emitCtorOrDtorCall(ctx, address, node.dtorFn, noArgs);
+    emitDestruction(ctx, this.getType(node.place), address, node.dtorFn);
 }
 
 /**

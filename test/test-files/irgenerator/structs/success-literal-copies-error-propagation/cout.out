@@ -23,11 +23,14 @@ dtor 3
 copy 103
 copy 104
 dtor 1
+dtor 104
+dtor 103
 dtor 4
 dtor 3
 -- fails before the copy
 dtor 5
 -- fails after the literal
 copy 106
+dtor 106
 dtor 6
 0 1 0 1 0 0

@@ -249,10 +249,9 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
             return makeUnresolvedExpr(store);
         }
         elements.pushBack(item.node);
-        // A struct that belongs to someone else is copied into the element. A temporary is not taken over: arrays do not destruct their elements yet, so
-        // the temporary stays tracked and is destructed at the end of the scope
+        // The array owns its elements: it takes a temporary over, and a value that belongs to someone else is copied into the element
         StructAssignment outcome;
-        if is(store, item.valueType, TypeKind::STRUCT) && getOwnership(store, item) != ValueOwnership::OWNED {
+        if hasOwnershipRules(this.structs.queries, item.valueType) {
             this.structs.perform(itemNode, item.valueType, item, true, false, outcome);
         }
         items.pushBack(item);
@@ -275,7 +274,11 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
     if needsElementCtor {
         literal.elementCtors = this.ctx.sir.addIds(elementCtors);
     }
-    return makeTemporaryExpr(this.ctx.sir.addArrayLit(literal, arrayType, this.ctx.getSpan(id)), arrayType);
+    TypedExpr literalExpr = makeTemporaryExpr(this.ctx.sir.addArrayLit(literal, arrayType, this.ctx.getSpan(id)), arrayType);
+    if !isTriviallyDestructible(this.structs.queries, arrayType) {
+        literalExpr.temp = this.ctx.addTemp(id, arrayType, literalExpr.node);
+    }
+    return literalExpr;
 }
 
 /**
@@ -317,7 +320,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
             String("The struct takes at least one reference field. You need to instantiate it with all fields."));
     }
     // A default value that is no constant only runs in the implicit constructor
-    if !isNodeId(node.fieldLst) && needsConstruction(*this.sema, instanceTypeId, true) {
+    if !isNodeId(node.fieldLst) && needsConstruction(*this.sema, this.structs.queries, QualType(instanceTypeId, getDefaultQualifiers(TypeKind::STRUCT)), true) {
         return this.checkEmptyConstruction(id, instanceId);
     }
     // The type of the value has no public qualifier, to not have public local variables
@@ -356,27 +359,6 @@ f<TypedExpr> InitChecker.checkEmptyConstruction(NodeId id, StructInstanceId inst
         ctorExpr.temp = this.ctx.addTemp(id, structType, ctorExpr.node);
     }
     return ctorExpr;
-}
-
-/**
- * The constructor of the elements of an array that is declared without a value
- *
- * @param node The declaration
- * @param ctor Receives the constructor, and stays without one if the elements need no construction
- * @return False after an error that was reported
- */
-public f<bool> InitChecker.checkElementCtor(NodeId node, const QualType& arrayType, FunctionInstanceId& ctor) {
-    if !needsConstruction(*this.sema, arrayType.id, true) {
-        return true;
-    }
-    MemberQueries queries = MemberQueries(this.ctx.types, &this.sema.decls, &this.sema.instances, this.interner);
-    if !getElementCtor(*this.sema, queries, arrayType.id, ctor) {
-        ctor = noFunctionInstanceId();
-        this.ctx.softError(SemanticErrorType::FIELD_DEFAULT_NOT_SUPPORTED, node, String(ELEMENT_CONSTRUCTION_ERROR));
-        return false;
-    }
-    this.sema.analysis.functionState(ctor).used = true;
-    return true;
 }
 
 f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {

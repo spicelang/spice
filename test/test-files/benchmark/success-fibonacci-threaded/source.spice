@@ -1,3 +1,4 @@
+import "std/data/vector";
 import "std/os/thread";
 
 f<int> fib(int n) {
@@ -7,20 +8,20 @@ f<int> fib(int n) {
 
 f<int> main() {
     int threadCount = 8;
-    Thread[8] threads;
+    Vector<Thread> threads = Vector<Thread>(8ul);
     // Printed before the threads start, since they may already finish while the others are started
     printf("Starting all threads ...\n");
     for unsigned int i = 0; i < threadCount; i++ {
-        threads[i] = Thread(p() {
+        threads.pushBack(Thread(p() {
             int res = fib(30);
             printf("Thread returned with result: %d\n", res);
-        });
-        Thread& thread = threads[i];
+        }));
+        Thread& thread = threads.get(i);
         Result<bool> started = thread.run();
         if started.isErr() { return 1; }
     }
     for unsigned int i = 0; i < threadCount; i++ {
-        Thread& thread = threads[i];
+        Thread& thread = threads.get(i);
         Result<bool> joined = thread.join();
         if joined.isErr() { return 1; }
     }

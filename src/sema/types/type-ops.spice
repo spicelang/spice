@@ -223,6 +223,23 @@ public f<QualType> getContained(TypeStore& store, const QualType& qt) {
     return QualType(store.get(qt.id).inner, qt.quals);
 }
 
+/**
+ * @return The type of the elements of an array of a known size, through all of its dimensions. Any other type is its own element. The qualifiers stay
+ */
+public f<QualType> getArrayElement(const TypeStore& store, const QualType& qt) {
+    result = qt;
+    while store.get(result.id).kind == TypeKind::ARRAY && store.get(result.id).arraySize != ARRAY_SIZE_UNKNOWN {
+        result.id = store.get(result.id).inner;
+    }
+}
+
+/**
+ * @return Whether the type is a struct, or an array of a known size with structs as elements
+ */
+public f<bool> holdsStruct(const TypeStore& store, const QualType& qt) {
+    return store.get(getArrayElement(store, qt).id).kind == TypeKind::STRUCT;
+}
+
 public f<bool> isPtrTo(TypeStore& store, const QualType& qt, TypeKind kind) {
     return isPtr(store, qt) && is(store, getContained(store, qt), kind);
 }

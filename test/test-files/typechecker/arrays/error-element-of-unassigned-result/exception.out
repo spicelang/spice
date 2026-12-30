@@ -1,0 +1,38 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:14:5:
+Result array not constructed: The elements of 'result' need a destructor, so assign the whole array first, or fill a local array and return it
+
+14  result[0] = Item("one"); // The
+    ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:13:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+13  f<Item[2]> partly() {
+    ^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:18:5:
+Result array not constructed: The elements of 'result' need a destructor, so assign the whole array first, or fill a local array and return it
+
+18  (result)[0] = Item("one");
+    ^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:17:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+17  f<Item[2]> inParentheses() {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+[Error|Semantic] ./source.spice:25:5:
+Result array not constructed: The elements of 'result' need a destructor, so assign the whole array first, or fill a local array and return it
+
+25  result[0].text = String("three
+    ^^^^^^^^^
+
+[Error|Semantic] ./source.spice:21:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+21  f<Item[2]> inABranch(bool flag) {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

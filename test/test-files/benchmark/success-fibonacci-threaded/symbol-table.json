@@ -1,7 +1,7 @@
 {
   "functions": [
     {
-      "codeLoc": "L3C1",
+      "codeLoc": "L4C1",
       "instances": [
         {
           "signature": "f<int> fib(int)",
@@ -45,7 +45,7 @@
       "public": false
     },
     {
-      "codeLoc": "L8C1",
+      "codeLoc": "L9C1",
       "instances": [],
       "kind": "function",
       "name": "main",
@@ -69,7 +69,7 @@
             {
               "isParam": false,
               "name": "threads",
-              "type": "Thread[8]",
+              "type": "Vector<Thread>",
               "used": true
             }
           ]
@@ -192,11 +192,17 @@
   ],
   "symbols": [
     {
-      "codeLoc": "L8C1",
+      "codeLoc": "L9C1",
       "kind": "function",
       "name": "main",
       "public": false,
       "type": "f<int>()"
+    },
+    {
+      "codeLoc": "L0C0",
+      "kind": "import",
+      "name": "std/data/vector",
+      "public": false
     },
     {
       "codeLoc": "L0C0",

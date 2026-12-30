@@ -1,0 +1,102 @@
+// The compile-time evaluation copies and destructs the elements of an array like the runtime: the two have to agree
+type Tracked struct {
+    int* drops
+    int id
+}
+
+p Tracked.ctor(int* drops, int id) {
+    this.drops = drops;
+    this.id = id;
+}
+
+p Tracked.ctor(const Tracked& other) {
+    this.drops = other.drops;
+    this.id = other.id + 10;
+}
+
+p Tracked.dtor() {
+    unsafe {
+        // The digits are the order of the destructors
+        *this.drops = *this.drops * 100 + this.id;
+    }
+}
+
+type Counted struct {
+    int number = 7
+}
+
+p Counted.ctor() {
+    this.number = this.number + 1;
+}
+
+type Holder struct {
+    Tracked[2] items
+}
+
+f<Tracked[2]> make(int* drops) {
+    return [Tracked(drops, 1), Tracked(drops, 2)];
+}
+
+f<int> destructsInReverseOrder() {
+    int drops = 0;
+    {
+        Tracked[2] _items = make(&drops);
+    }
+    return drops;
+}
+
+f<int> copiesTheElements() {
+    int drops = 0;
+    {
+        Tracked[2] items = make(&drops);
+        Tracked[2] _copied = items;
+    }
+    return drops;
+}
+
+f<int> destructsTheOldElement() {
+    int drops = 0;
+    {
+        Tracked[2] items = make(&drops);
+        items[0] = Tracked(&drops, 3);
+        items[1] = items[0];
+    }
+    return drops;
+}
+
+f<int> copiesTheHolder() {
+    int drops = 0;
+    {
+        Holder holder = Holder{make(&drops)};
+        Holder _copied = holder;
+    }
+    return drops;
+}
+
+f<int> copiesInATernary(bool flag) {
+    int drops = 0;
+    {
+        Tracked[2] items = make(&drops);
+        Tracked[2] _selected = flag ? items : make(&drops);
+    }
+    return drops;
+}
+
+f<int> constructsTheElements() {
+    Counted[3] items;
+    return items[0].number + items[1].number + items[2].number;
+}
+
+static_assert(destructsInReverseOrder() == 201, "destructs in reverse order");
+static_assert(copiesTheElements() == 12110201, "copies the elements");
+static_assert(destructsTheOldElement() == 1021303, "destructs the old element");
+static_assert(copiesTheHolder() == 12110201, "copies the holder");
+static_assert(copiesInATernary(true) == 12110201, "copies in a ternary");
+static_assert(copiesInATernary(false) == 2010201, "takes over in a ternary");
+static_assert(constructsTheElements() == 24, "constructs the elements");
+
+f<int> main() {
+    printf("%d %d %d\n", destructsInReverseOrder(), copiesTheElements(), destructsTheOldElement());
+    printf("%d %d %d\n", copiesTheHolder(), copiesInATernary(true), copiesInATernary(false));
+    printf("%d\n", constructsTheElements());
+}

@@ -41,9 +41,7 @@ public p readLiteralValue(FnEmitContext& ctx, ExprResult& item, const QualType& 
         const llvm::Value originalPtr = resolveAddress(ctx, item);
         const llvm::Type llvmType = lowerReferenced(ctx, itemType); // The value can be a reference, the copy is a struct
         const llvm::Value copyPtr = ctx.insertAlloca(llvmType, String("literal.copy"));
-        Vector<llvm::Value> ctorArgs;
-        ctorArgs.pushBack(originalPtr);
-        emitCtorOrDtorCall(ctx, copyPtr, copyCtor, ctorArgs);
+        emitTransfer(ctx, itemType, copyPtr, originalPtr, copyCtor);
         ctx.bindArgCopyTemp(value, copyPtr); // An error propagation in a later value destructs the copy by this address
         item = makeValueResult(ctx.unit.builder.createLoad(copyPtr, llvmType));
     } else if bindsReference {
@@ -203,7 +201,7 @@ public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node
     if node.kind == AssignKind::STEAL_TEMPORARY || node.kind == AssignKind::BIT_COPY {
         // The rhs is evaluated and a temporary never aliases the target
         if isFunctionInstanceId(node.dtorFn) {
-            emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+            emitDestruction(ctx, structType, lhsAddress, node.dtorFn);
         }
         if rhs.value.isNull() && rhs.constant.isNull() {
             emitShallowCopy(ctx, resolveAddress(ctx, rhs), llvmType, lhsAddress);
@@ -229,12 +227,10 @@ public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node
     if node.kind == AssignKind::MEMCPY {
         emitShallowCopy(ctx, rhsAddress, llvmType, copyAddress);
     } else {
-        Vector<llvm::Value> ctorArgs;
-        ctorArgs.pushBack(rhsAddress);
-        emitCtorOrDtorCall(ctx, copyAddress, node.fnInstance, ctorArgs);
+        emitTransfer(ctx, structType, copyAddress, rhsAddress, node.fnInstance);
     }
     if destructsTarget {
-        emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+        emitDestruction(ctx, structType, lhsAddress, node.dtorFn);
         emitShallowCopy(ctx, copyAddress, llvmType, lhsAddress);
     }
     if !copyEnd.isNull() {

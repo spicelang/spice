@@ -21,6 +21,7 @@ class MatrixTest(unittest.TestCase):
             program = fo.render(case)
             self.assertNotIn("{e}", program, case.name)
             self.assertNotIn("{T}", program, case.name)
+            self.assertNotIn("{new}", program, case.name)
             self.assertEqual(program.count('printf("BEGIN'), 1, case.name)
 
     def test_known_failures_are_cases(self):
@@ -35,6 +36,9 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(fo.expected_operations(fo.Case("refParam", "declDyn", "copy")), (0, 0))
         self.assertEqual(fo.expected_operations(fo.Case("local", "declDyn", "copy")), (1, 0))
         self.assertEqual(fo.expected_operations(fo.Case("local", "returnValue", "copy")), (0, 0))
+        # Every element of an array counts
+        self.assertEqual(fo.expected_operations(fo.Case("local", "decl", "array")), (2, 0))
+        self.assertEqual(fo.expected_operations(fo.Case("move", "decl", "arrayHolder")), (0, 2))
         self.assertIsNone(fo.expected_operations(fo.Case("local", "decl", "plain")))
 
 
@@ -50,10 +54,11 @@ class CheckOutputTest(unittest.TestCase):
     def test_bit_copy(self):
         self.assertEqual(fo.check_output(self.CASE, "C\nBEGIN\nEND\nD\n")[0], "operations")
 
-    def test_array_elements_may_be_left_over(self):
-        case = fo.Case("arrayItem", "decl", "copy")
-        self.assertEqual(fo.check_output(case, "C\nBEGIN\nK\nEND\nD\n"), ("", ""))
-        self.assertEqual(fo.check_output(case, "C\nBEGIN\nK\nEND\nD\nD\nD\n")[0], "unbalanced")
+    def test_array_elements_are_destructed(self):
+        for case in (fo.Case("arrayItem", "decl", "copy"), fo.Case("local", "arrayAssign", "copy")):
+            self.assertEqual(fo.check_output(case, "C\nBEGIN\nK\nEND\nD\nD\n"), ("", ""))
+            self.assertEqual(fo.check_output(case, "C\nBEGIN\nK\nEND\nD\n")[0], "unbalanced")
+            self.assertEqual(fo.check_output(case, "C\nBEGIN\nK\nEND\nD\nD\nD\n")[0], "unbalanced")
 
 
 class EvaluateTest(unittest.TestCase):

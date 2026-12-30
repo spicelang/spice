@@ -406,9 +406,16 @@ public f<llvm::Value> emitArgCopy(FnEmitContext& ctx, llvm::Value originalPtr, l
 }
 
 /**
- * Construct every element of an array, through all of its dimensions, with the constructor without arguments of their struct
+ * Call a constructor or the destructor of the elements of an array on each of them, through all of its dimensions
+ *
+ * @param arrayType The type of the array
+ * @param address The address of the array
+ * @param source The address of the array that the elements are copied or moved from, a null value for a call without arguments
+ * @param member The constructor or the destructor
+ * @param isReverse Whether the last element comes first, which is the order of the destruction
+ * @param prefix The prefix of the names of the blocks and values
  */
-public p constructElements(FnEmitContext& ctx, const QualType& arrayType, llvm::Value address, FunctionInstanceId ctor) {
+p emitElementCalls(FnEmitContext& ctx, const QualType& arrayType, llvm::Value address, llvm::Value source, FunctionInstanceId member, bool isReverse, const string prefix) {
     llvm::IRBuilder& builder = ctx.unit.builder;
     TypeId elementType = arrayType.id;
     unsigned long count = 1ul;
@@ -417,28 +424,87 @@ public p constructElements(FnEmitContext& ctx, const QualType& arrayType, llvm::
         count *= node.arraySize;
         elementType = node.inner;
     }
+    const String name = String(prefix);
     const llvm::Type itemType = ctx.lower(QualType(elementType, arrayType.quals));
     const llvm::Type i64Ty = llvm::getInt64Ty(*ctx.unit.context);
-    const llvm::BasicBlock bHead = ctx.createBlock(String("array.ctor.head"));
-    const llvm::BasicBlock bBody = ctx.createBlock(String("array.ctor.body"));
-    const llvm::BasicBlock bExit = ctx.createBlock(String("array.ctor.exit"));
+    const llvm::Value first = llvm::getConstInt(i64Ty, 0ul);
+    const llvm::Value one = llvm::getConstInt(i64Ty, 1ul);
+    const llvm::Value end = llvm::getConstInt(i64Ty, count);
+    const llvm::BasicBlock bHead = ctx.createBlock(name + ".head");
+    const llvm::BasicBlock bBody = ctx.createBlock(name + ".body");
+    const llvm::BasicBlock bExit = ctx.createBlock(name + ".exit");
     const llvm::BasicBlock bEntry = builder.getInsertBlock();
     ctx.insertJump(bHead);
 
+    // Backwards, the index is the number of the elements that are left
     ctx.switchToBlock(bHead);
-    llvm::Value index = builder.createPhi(i64Ty, "array.ctor.idx");
-    index.addIncoming(llvm::getConstInt(i64Ty, 0ul), bEntry);
-    const llvm::Value inRange = builder.createICmp(llvm::LLVMIntPredicate::ULT, index, llvm::getConstInt(i64Ty, count), "array.ctor.cond");
+    llvm::Value index = builder.createPhi(i64Ty, (name + ".idx").getRaw());
+    index.addIncoming(isReverse ? end : first, bEntry);
+    const llvm::LLVMIntPredicate predicate = isReverse ? llvm::LLVMIntPredicate::NE : llvm::LLVMIntPredicate::ULT;
+    const llvm::Value inRange = builder.createICmp(predicate, index, isReverse ? first : end, (name + ".cond").getRaw());
     ctx.insertCondJump(inRange, bBody, bExit);
 
     ctx.switchToBlock(bBody);
+    llvm::Value nextIndex;
+    if isReverse {
+        nextIndex = builder.createSub(index, one, (name + ".next").getRaw());
+    }
     Vector<llvm::Value> indices;
-    indices.pushBack(index);
-    const Vector<llvm::Value> noArgs;
-    emitCtorOrDtorCall(ctx, builder.createInBoundsGEP(itemType, address, indices, "array.ctor.item"), ctor, noArgs);
-    const llvm::Value nextIndex = builder.createAdd(index, llvm::getConstInt(i64Ty, 1ul), "array.ctor.next");
+    indices.pushBack(isReverse ? nextIndex : index);
+    Vector<llvm::Value> args;
+    if !source.isNull() {
+        args.pushBack(builder.createInBoundsGEP(itemType, source, indices, (name + ".source").getRaw()));
+    }
+    emitCtorOrDtorCall(ctx, builder.createInBoundsGEP(itemType, address, indices, (name + ".item").getRaw()), member, args);
+    if !isReverse {
+        nextIndex = builder.createAdd(index, one, (name + ".next").getRaw());
+    }
     index.addIncoming(nextIndex, builder.getInsertBlock());
     ctx.insertJump(bHead);
 
     ctx.switchToBlock(bExit);
+}
+
+/**
+ * Construct every element of an array with the constructor without arguments of their struct
+ */
+public p constructElements(FnEmitContext& ctx, const QualType& arrayType, llvm::Value address, FunctionInstanceId ctor) {
+    emitElementCalls(ctx, arrayType, address, llvm::Value(), ctor, false, "array.ctor");
+}
+
+/**
+ * Copy or move a value with the constructor of its struct, an array element by element
+ *
+ * @param valueType The type of the value, a struct or an array of structs, or a reference to one
+ * @param address The address of the new value
+ * @param source The address of the value that is copied or moved from
+ * @param ctor The copy or move constructor of the struct
+ */
+public p emitTransfer(FnEmitContext& ctx, const QualType& valueType, llvm::Value address, llvm::Value source, FunctionInstanceId ctor) {
+    const TypeNode& node = ctx.store.get(valueType.id);
+    const QualType targetType = node.kind == TypeKind::REF ? QualType(node.inner, valueType.quals) : valueType;
+    if ctx.store.get(targetType.id).kind == TypeKind::ARRAY {
+        emitElementCalls(ctx, targetType, address, source, ctor, false, "array.copy");
+        return;
+    }
+    Vector<llvm::Value> args;
+    args.pushBack(source);
+    emitCtorOrDtorCall(ctx, address, ctor, args);
+}
+
+/**
+ * Destruct a value with the destructor of its struct, the elements of an array in the reverse order of their construction
+ *
+ * @param valueType The type of the value, a struct or an array of structs, or a reference to one
+ * @param address The address of the value
+ * @param dtor The destructor of the struct
+ */
+public p emitDestruction(FnEmitContext& ctx, const QualType& valueType, llvm::Value address, FunctionInstanceId dtor) {
+    const TypeNode& node = ctx.store.get(valueType.id);
+    const QualType targetType = node.kind == TypeKind::REF ? QualType(node.inner, valueType.quals) : valueType;
+    if ctx.store.get(targetType.id).kind == TypeKind::ARRAY {
+        emitElementCalls(ctx, targetType, address, llvm::Value(), dtor, true, "array.dtor");
+        return;
+    }
+    emitCtorOrDtorCall(ctx, address, dtor, Vector<llvm::Value>());
 }

@@ -9,6 +9,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/model/body-ids";
 import "@/sema/model/place-entry";
 import "@/sema/model/ops-enums";
+import "@/sema/model/triviality";
 import "@/sema/sir/sir-enums";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -38,8 +39,9 @@ public p AssignRules.ctor(FnCheckContext* ctx, OpChecker* ops, StructAssign* str
     this.env = env;
 }
 
+// Whether the struct rules decide about the value, or the value behind the reference: a struct, or an array whose elements are copied or destructed one by one
 f<bool> AssignRules.isStructLike(const QualType& qualType) {
-    return is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, qualType), TypeKind::STRUCT);
+    return hasOwnershipRules(this.structs.queries, removeReferenceWrapper(*this.ctx.types, qualType));
 }
 
 /**
@@ -72,7 +74,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
             return stripped;
         }
         // A struct that belongs to someone else is copied. A value of a reference type binds, so it is left alone
-        if is(store, rhsType, TypeKind::STRUCT) {
+        if hasOwnershipRules(this.structs.queries, rhsType) {
             return this.structs.perform(node, rhsType, rhs, isDecl, isReturn, outcome);
         }
         return rhsType;
@@ -89,7 +91,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     }
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
     // Assigning through a reference that is bound to a struct is no rebind: the struct rules decide, so an overloaded `operator=` runs (see below)
-    const bool isThroughBoundStructRef = !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() && is(store, getContained(store, lhsType), TypeKind::STRUCT) &&
+    const bool isThroughBoundStructRef = !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() && this.isStructLike(lhsType) &&
         this.structs.holdsValue(lhsEntry, lhsType);
     // Pointers and references take the type of the value if the types match
     if !isThroughBoundStructRef && (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
@@ -110,19 +112,19 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
         }
     }
     const TypeKind lhsKind = getKind(store, lhsType.id);
+    // A value of the same type is assigned straight away, whatever the qualifiers are (`const` and `public` of a field): `matches(rhsType, false, true, true)`
+    if hasOwnershipRules(this.structs.queries, lhsType) && matchesQual(store, lhsType, rhsType, false, true, true) {
+        return this.structs.perform(node, rhsType, rhs, isDecl, isReturn, outcome);
+    }
     if (lhsKind == TypeKind::ARRAY || lhsKind == TypeKind::UNION || lhsKind == TypeKind::INTERFACE || lhsKind == TypeKind::FUNCTION ||
         lhsKind == TypeKind::PROCEDURE) && matchesQual(store, lhsType, rhsType, false, true, true) {
         return rhsType;
-    }
-    // A struct of the same type is assigned straight away, whatever the qualifiers are (`const` and `public` of a field): `matches(rhsType, false, true, true)`
-    if lhsKind == TypeKind::STRUCT && matchesQual(store, lhsType, rhsType, false, true, true) {
-        return this.structs.perform(node, rhsType, rhs, isDecl, isReturn, outcome);
     }
     // Assigning through a reference that is bound to a struct runs the struct rules on the referenced value: neither a rebind nor a bit copy, or the referent
     // would share the members of the value that it is assigned
     if !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() {
         const QualType contained = getContained(store, lhsType);
-        if is(store, contained, TypeKind::STRUCT) && this.structs.holdsValue(lhsEntry, lhsType) &&
+        if hasOwnershipRules(this.structs.queries, contained) && this.structs.holdsValue(lhsEntry, lhsType) &&
             matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
         }
@@ -188,15 +190,15 @@ f<bool> AssignRules.moveHeapPointer(NodeId node, const QualType& lhsType, const 
 public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualType& lhsType, const TypedExpr& rhs, bool imm, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
+    if hasOwnershipRules(this.structs.queries, lhsType) && matchesQual(store, lhsType, rhsType, false, true, true) {
+        return this.structs.perform(node, rhsType, rhs, true, false, outcome);
+    }
     // Pointers and arrays of the same type, whatever their qualifiers. A heap pointer on the right hand side is moved from
     if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id {
         if !this.moveHeapPointer(node, lhsType, rhs) {
             return this.ops.getUnresolved();
         }
         return rhsType;
-    }
-    if is(store, lhsType, TypeKind::STRUCT) && matchesQual(store, lhsType, rhsType, false, true, true) {
-        return this.structs.perform(node, rhsType, rhs, true, false, outcome);
     }
     // A union is always trivially copyable
     if is(store, lhsType, TypeKind::UNION) && matchesQual(store, lhsType, rhsType, false, true, true) {
@@ -208,7 +210,7 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
         const bool matchesContained = matchesQual(store, lhsType, contained, false, false, true);
         if matchesContained || matchesQual(store, lhsType, rhsNonRef, false, false, true) {
             // The struct behind the reference belongs to someone else, also the one that a call returns a reference to
-            if is(store, rhsNonRef, TypeKind::STRUCT) {
+            if hasOwnershipRules(this.structs.queries, rhsNonRef) {
                 return this.structs.perform(node, rhsNonRef, rhs, true, false, outcome);
             }
             return matchesContained ? lhsType : rhsNonRef;
