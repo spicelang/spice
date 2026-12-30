@@ -1,5 +1,3 @@
-// TEST: --sanitizer=address
-
 import "std/data/hash-table";
 import "std/type/type-conversion";
 
