@@ -144,6 +144,16 @@ public p Queue.clear() {
  * Add an item at the end of the queue
  */
 public p Queue.push(const T& item) {
+    // Fast path: without a reallocation the item stays where it is, even if it is an element of this queue
+    if this.size < this.capacity {
+        unsafe {
+            __placement_new<T>(&this.contents[this.idxBack], item);
+        }
+        this.idxBack++;
+        if this.idxBack == this.capacity { this.idxBack = 0l; }
+        this.size++;
+        return;
+    }
     // The item may be an element of this queue, so remember its index to find it again after a reallocation
     const unsigned long itemIdx = this.getElementIndex(item);
     // Check if we need to (re-)allocate memory. Treat an unallocated queue the same as a full one.
@@ -164,7 +174,7 @@ public p Queue.push(const T& item) {
 }
 
 /**
- * Retrieve the first item and remove it. The item is returned by value, because its slot in the queue is destructed.
+ * Retrieve the first item and remove it. The item is returned by value, because it is moved out of the queue.
  *
  * @return First item
  */
@@ -175,14 +185,12 @@ public f<T> Queue.pop() {
     }
     this.size--;
     unsafe {
-        // Copy the item via a reference to its slot. Assigning the subscript expression directly would move it bitwise,
-        // so destructing the slot afterwards would free resources, that the returned item still uses
-        T& item = this.contents[this.idxFront];
-        result = item;
-        sDestruct(item);
+        // Move the item out of its slot. Assigning the subscript expression moves it bitwise, so it is neither copied nor
+        // destructed: the slot is not part of the queue anymore and the returned item takes over its resources
+        result = this.contents[this.idxFront];
     }
     this.idxFront++;
-    this.idxFront %= this.capacity;
+    if this.idxFront == this.capacity { this.idxFront = 0l; }
 }
 
 /**
@@ -341,6 +349,16 @@ p Queue.resize(unsigned long itemCount) {
         this.size = 0l;
         this.idxFront = 0l;
         this.idxBack = 0l;
+        return;
+    }
+    // Items, that start at the first slot, do not wrap around and keep their slots. So the buffer can be extended in place
+    if this.idxFront == 0l {
+        unsafe {
+            heap byte*& oldAddress = cast<heap byte*>(this.contents);
+            this.contents = cast<heap T*>(sReallocUnsafe(oldAddress, sizeof<T>() * itemCount));
+        }
+        this.capacity = itemCount;
+        this.idxBack = this.size % itemCount;
         return;
     }
     // Allocate the new memory

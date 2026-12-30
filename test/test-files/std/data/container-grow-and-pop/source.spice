@@ -1,0 +1,167 @@
+import "std/data/stack";
+import "std/data/queue";
+import "std/data/deque";
+import "std/data/priority-queue";
+import "std/type/type-conversion";
+
+// Counts the live instances and the copies, to check that a pop moves the item and that every item is destructed once
+int LIVE_COUNT = 0;
+int COPY_COUNT = 0;
+
+public type Item struct {
+    public int value
+    public String text
+}
+
+public p Item.ctor(int value) {
+    this.value = value;
+    this.text = String("text of the item ") + toString(value);
+    LIVE_COUNT++;
+}
+
+public p Item.ctor(const Item& original) {
+    this.value = original.value;
+    this.text = original.text;
+    LIVE_COUNT++;
+    COPY_COUNT++;
+}
+
+public p Item.dtor() {
+    LIVE_COUNT--;
+}
+
+public f<bool> operator<(const Item& lhs, const Item& rhs) {
+    return lhs.value < rhs.value;
+}
+
+p check(const Item& item, int value) {
+    assert item.value == value;
+    assert item.text == String("text of the item ") + toString(value);
+}
+
+p testStack() {
+    Stack<Item> stack;
+    for int i = 0; i < 50; i++ {
+        const Item item = Item(i);
+        stack.push(item);
+    }
+    assert LIVE_COUNT == 50;
+    COPY_COUNT = 0;
+    for int i = 49; i >= 10; i-- {
+        const Item item = stack.pop();
+        check(item, i);
+        assert LIVE_COUNT == i + 1;
+    }
+    assert COPY_COUNT == 0;
+    // Push an element of the stack without a reallocation
+    stack.push(stack.top());
+    check(stack.top(), 9);
+}
+
+p testPriorityQueue() {
+    PriorityQueue<Item> queue;
+    for int i = 0; i < 50; i++ {
+        const Item item = Item((i * 7) % 50);
+        queue.push(item);
+    }
+    assert LIVE_COUNT == 50;
+    COPY_COUNT = 0;
+    for int i = 49; i >= 10; i-- {
+        const Item item = queue.pop();
+        check(item, i);
+        assert LIVE_COUNT == i + 1;
+    }
+    assert COPY_COUNT == 0;
+    queue.push(queue.peek());
+    check(queue.peek(), 9);
+}
+
+// Let the queue grow over and over, with the given number of items popped before the first growth. Without one, the items start
+// at the first slot and the buffer is extended in place. Otherwise they wrap around the end of the buffer
+p testQueue(int offset) {
+    Queue<Item> queue;
+    for int i = 0; i < offset; i++ {
+        const Item item = Item(-1);
+        queue.push(item);
+        queue.pop();
+    }
+    for int i = 0; i < 100; i++ {
+        const Item item = Item(i);
+        queue.push(item);
+        check(queue.front(), 0);
+        check(queue.back(), i);
+    }
+    assert LIVE_COUNT == 100;
+    COPY_COUNT = 0;
+    for int i = 0; i < 90; i++ {
+        const Item item = queue.pop();
+        check(item, i);
+    }
+    assert COPY_COUNT == 0;
+    assert LIVE_COUNT == 10;
+    // Push elements of the queue, until it has to grow
+    for int i = 0; i < 200; i++ { queue.push(queue.front()); }
+    check(queue.back(), 90);
+    queue.pack();
+    assert queue.isFull();
+    for int i = 90; i < 100; i++ {
+        const Item item = queue.pop();
+        check(item, i);
+    }
+    check(queue.front(), 90);
+}
+
+p testDeque(int offset) {
+    Deque<Item> deque;
+    for int i = 0; i < offset; i++ {
+        const Item item = Item(-1);
+        deque.pushBack(item);
+        deque.popFront();
+    }
+    // Push to the back only, then to the front, then alternate
+    for int i = 0; i < 40; i++ {
+        const Item item = Item(100 + i);
+        deque.pushBack(item);
+        check(deque.front(), 100);
+    }
+    for int i = 1; i <= 100; i++ {
+        const Item item = Item(100 - i);
+        deque.pushFront(item);
+        check(deque.front(), 100 - i);
+        check(deque.back(), 139);
+    }
+    assert LIVE_COUNT == 140;
+    COPY_COUNT = 0;
+    for int i = 0; i < 65; i++ {
+        const Item first = deque.popFront();
+        check(first, i);
+        const Item last = deque.popBack();
+        check(last, 139 - i);
+    }
+    assert COPY_COUNT == 0;
+    assert LIVE_COUNT == 10;
+    // Push elements of the deque, until it has to grow
+    for int i = 0; i < 100; i++ {
+        deque.pushFront(deque.back());
+        deque.pushBack(deque.front());
+    }
+    check(deque.front(), 74);
+    check(deque.back(), 74);
+    deque.pack();
+    assert deque.isFull();
+    assert deque.getSize() == 210ul;
+}
+
+f<int> main() {
+    testStack();
+    assert LIVE_COUNT == 0;
+    testPriorityQueue();
+    assert LIVE_COUNT == 0;
+    for int offset = 0; offset < 12; offset++ {
+        testQueue(offset);
+        assert LIVE_COUNT == 0;
+        testDeque(offset);
+        assert LIVE_COUNT == 0;
+    }
+    printf("All assertions passed!\n");
+}
