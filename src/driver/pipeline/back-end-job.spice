@@ -75,7 +75,7 @@ public type BackEndResult struct : IDiagnosticSink {
     public bool aborted = false // The compilation ends after this module (`--abort-after-dump`)
     public bool emitted = false // The object file was written
     public FilePath objectPath // Where the object file went
-    public Vector<Diagnostic> warnings // The warnings of the object emitter, in the order of their occurrence. A module whose warnings are silenced has none
+    public Vector<Diagnostic> warnings // The warnings of the optimizer and the object emitter, in the order of their occurrence. A module whose warnings are silenced has none
     public bool requestsLibMath = false // The module needs libm
     public unsigned long irFunctions = 0ul // The size of the module for the statistics, counted only if the statistics were asked for
     public unsigned long irInstructions = 0ul
@@ -240,12 +240,9 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, unsigned
     }
     // The pipelines run at -O0 as well, for the sanitizer and the coverage passes
     IrOptimizer optimizer = IrOptimizer(&target, &settings);
-    String optimizeError;
     const long irOptimizerStart = inputs.clock.getMicros();
     inputs.progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
-    const bool optimized = optimizer.optimizeDefault(unit.module, optimizeError);
-    if !optimized {
-        reportIoError(sink, "The optimizer failed: " + optimizeError);
+    if !optimizeUnit(graph, module, unit, optimizer, PipelineStage::DEFAULT, jobResult) {
         return;
     }
     inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
@@ -270,6 +267,34 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, unsigned
         inputs.progress.finishBackEndStage(BackEndStage::OBJECT_EMITTER);
         jobResult.requestsLibMath = unit.requestsLibMath;
     }
+}
+
+/**
+ * Run the optimizer on the module of a code generation unit
+ *
+ * @param graph The module graph
+ * @param module The module
+ * @param unit The code generation unit of the module
+ * @param optimizer The optimizer of the target
+ * @param stage Stage of the optimization
+ * @param jobResult Receives the warnings and the error
+ * @return Whether the optimizer went through. If not, the error is in the jobResult
+ */
+public f<bool> optimizeUnit(const ModuleGraph& graph, ModuleId module, CodegenUnit& unit, IrOptimizer& optimizer, PipelineStage stage, BackEndResult& jobResult) {
+    Vector<String> warnings;
+    String error;
+    const bool optimized = optimizer.runOnUnit(unit.module, unit.context, graph.get(module).path, stage, warnings, error);
+    const bool silenceWarnings = graph.get(module).isPackageFile || graph.get(module).ignoreWarnings;
+    if !silenceWarnings {
+        foreach const String& warning : warnings {
+            jobResult.warnings.pushBack(makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::BACKEND_WARNING), Span(), warning));
+        }
+    }
+    if !optimized {
+        IDiagnosticSink* sink = &jobResult;
+        reportIoError(sink, "The optimizer failed: " + error);
+    }
+    return optimized;
 }
 
 /**

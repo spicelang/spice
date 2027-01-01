@@ -49,6 +49,12 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
     settings.sanitizer = cast<TargetSanitizer>(options.instrumentation.sanitizer);
     settings.codeCoverage = options.instrumentation.codeCoverage;
+    if options.instrumentation.profileGenerate {
+        settings.profileMode = TargetProfileMode::GENERATE;
+        settings.profileOutputPath = options.instrumentation.getProfileOutputPath();
+    } else if !options.instrumentation.profileUseFile.isEmpty() {
+        settings.profileMode = TargetProfileMode::USE;
+    }
     settings.useLifetimeMarkers = options.useLifetimeMarkers;
     settings.verifyEachPass = options.testMode;
     settings.errorReturnTracing = options.errorReturnTracing();

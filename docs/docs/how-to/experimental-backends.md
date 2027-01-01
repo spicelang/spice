@@ -29,6 +29,7 @@ other builds, it is opt-in at build time as well.
 | CPU features            | not supported (`--cpu-features` is rejected)          |
 | Sanitizers              | not supported (`--sanitizer` is rejected)             |
 | Code coverage           | not supported (`--coverage` is rejected)              |
+| Profile-guided opt.     | not supported (`--profile-generate`/`--profile-use`)  |
 
 ## Building Spice with TPDE support
 

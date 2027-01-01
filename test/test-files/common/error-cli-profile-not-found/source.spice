@@ -1,0 +1,3 @@
+// TEST: --profile-use=does-not-exist.profdata
+
+f<int> main() {}

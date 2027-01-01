@@ -155,6 +155,42 @@ f<bool> testResolveTargetFromParts() {
 }
 
 #[test]
+f<bool> testResolveProfile() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions generate = buildRaw();
+    generate.options.instrumentation.profileGenerate = true;
+    assert resolveRaw(generate, options, plan, failure);
+    assert !plan.applyLlvmArgs;
+    assert options.instrumentation.getProfileOutputPath() == "default_%m.profraw";
+    options.instrumentation.profileGenerateDir = FilePath("profiles");
+    const FilePath outputPath = FilePath(options.instrumentation.getProfileOutputPath());
+    assert outputPath.toGenericString() == "profiles/default_%m.profraw";
+
+    // The path of the profile goes to LLVM as an option
+    RawOptions use = buildRaw();
+    use.options.instrumentation.profileUseFile = FilePath("app.profdata");
+    assert resolveRaw(use, options, plan, failure);
+    assert plan.applyLlvmArgs;
+    use.options.instrumentation.profileGenerate = true;
+    assert !resolveRaw(use, options, plan, failure);
+    assert failure.code == CliErrorType::INCOMPATIBLE_OPTIONS;
+    assert failure.message == "A build can either generate a profile or use one, not both";
+    use.options.instrumentation.profileGenerate = false;
+    use.options.instrumentation.profileUseFile = FilePath("does-not-exist.profdata");
+    assert !resolveRaw(use, options, plan, failure);
+    assert failure.code == CliErrorType::INVALID_PROFILE;
+    assert failure.message == "The profile 'does-not-exist.profdata' does not exist";
+
+    // The profile runtime needs a hosted libc
+    generate.options.freestanding = true;
+    assert !resolveRaw(generate, options, plan, failure);
+    assert failure.message == "Generating a profile is not supported in freestanding mode";
+    return true;
+}
+
+#[test]
 f<bool> testResolveInstrumentation() {
     ResolvedOptions options;
     ResolvePlan plan;
@@ -525,6 +561,10 @@ f<bool> testResolveChecksOrder() {
     assert !resolveRaw(tpde, options, plan, failure);
     assert failure.message == "The TPDE backend does not support code coverage instrumentation";
     tpde.options.instrumentation.codeCoverage = false;
+    tpde.options.instrumentation.profileGenerate = true;
+    assert !resolveRaw(tpde, options, plan, failure);
+    assert failure.message == "The TPDE backend does not support profile-guided optimization";
+    tpde.options.instrumentation.profileGenerate = false;
     tpde.options.targetTriple = llvm::Triple("riscv64-unknown-linux-gnu");
     assert !resolveRaw(tpde, options, plan, failure);
     assert failure.message == "The TPDE backend only supports x86_64 and aarch64";

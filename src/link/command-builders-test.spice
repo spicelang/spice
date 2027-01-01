@@ -71,6 +71,7 @@ f<bool> testAppendCompileArgs() {
     invokerArgs.pushBack(String("-pie"));
     invokerArgs.pushBack(String("-static-pie"));
     invokerArgs.pushBack(String("-shared"));
+    invokerArgs.pushBack(String("-fprofile-generate"));
 
     Vector<String> compileArgs;
     compileArgs.pushBack(String("-c"));
@@ -259,6 +260,20 @@ f<bool> testPrepareLinkerFlagsInstrumentation() {
     prepareLinkerFlags(settings, request);
     assert joinArgs(request.linkerFlags) == "-Wl,-z,relro -Wl,-z,now -pie -Wl,-s -fsanitize=address --coverage";
     assert !request.linkLibMath;
+    // The profile runtime is linked into executables and shared libraries, and an archive leaves it to its user
+    LinkSettings profile = hostedLinuxSettings();
+    profile.profileGenerate = true;
+    LinkRequest profileExecutable;
+    prepareLinkerFlags(profile, profileExecutable);
+    assert hasLinkerFlag(profileExecutable, "-fprofile-generate");
+    profile.kind = LinkKind::SHARED_LIBRARY;
+    LinkRequest profileLibrary;
+    prepareLinkerFlags(profile, profileLibrary);
+    assert hasLinkerFlag(profileLibrary, "-fprofile-generate");
+    profile.kind = LinkKind::STATIC_LIBRARY;
+    LinkRequest profileArchive;
+    prepareLinkerFlags(profile, profileArchive);
+    assert !hasLinkerFlag(profileArchive, "-fprofile-generate");
     // The memory sanitizer needs libm, the type sanitizer does not
     settings.sanitizer = TargetSanitizer::MEMORY;
     LinkRequest memory;

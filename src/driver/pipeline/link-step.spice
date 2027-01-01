@@ -64,6 +64,7 @@ public f<LinkSettings> createLinkSettings(const ResolvedOptions& options) {
     settings.stripSymbols = options.stripSymbols;
     settings.sanitizer = cast<TargetSanitizer>(options.instrumentation.sanitizer);
     settings.codeCoverage = options.instrumentation.codeCoverage;
+    settings.profileGenerate = options.instrumentation.profileGenerate;
     settings.linkerScript = options.linkerScript;
     settings.linkerInvoker = options.linkerInvoker;
     settings.linker = options.linker;

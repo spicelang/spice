@@ -257,6 +257,11 @@ f<bool> LinkerRunner.link(LinkFailure& failure) {
         failure.setLinkerError(LinkerErrorType::SANITIZER_NOT_SUPPORTED_BY_LINKER_INVOKER, String("Memory and type sanitizers require clang as the linker invoker, but 'gcc' was selected"));
         return false;
     }
+    // GCC would link its own profile runtime, which ignores the counters of LLVM, so the program would silently write no profile
+    if this.settings.profileGenerate && !isClangInvoker {
+        failure.setLinkerError(LinkerErrorType::LINKER_ERROR, String("Generating a profile requires clang as the linker invoker, but 'gcc' was selected"));
+        return false;
+    }
 
     // Append object files first, so that '-l' archive flags added below are searched for symbols that are already undefined at the point they appear in the command.
     // Additional sources are compiled to object files first, which mostly happened in the background.

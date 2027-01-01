@@ -34,6 +34,7 @@ public type LinkSettings struct {
     public bool stripSymbols = false
     public TargetSanitizer sanitizer = TargetSanitizer::NONE
     public bool codeCoverage = false
+    public bool profileGenerate = false // The code is instrumented for a profile, so the profile runtime of clang is linked
     public FilePath linkerScript // Passed to the linker with '-T', if set
     public String linkerInvoker // The linker invoker the user chose, a name or a path. Empty to search for one. #1832
     public String linker // The linker the user chose, a name or a path. Empty to search for one. #1832

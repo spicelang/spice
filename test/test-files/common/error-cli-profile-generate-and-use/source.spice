@@ -1,0 +1,3 @@
+// TEST: --profile-generate --profile-use=x.profdata
+
+f<int> main() {}

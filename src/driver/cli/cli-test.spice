@@ -294,6 +294,22 @@ f<bool> testInstrumentation() {
     assert !coverageNone.run(5, coverageNoneArgs);
     assert coverageNone.failure.message == "Code coverage instrumentation requires debug line info";
 
+    // Profile-guided optimization. The bare flag does not swallow the main source file
+    CliRun profile;
+    string[4] profileArgs = ["spice", "build", "--profile-generate", "main-file.spice"];
+    assert profile.run(4, profileArgs);
+    assert profile.options.instrumentation.profileGenerate && profile.options.instrumentation.profileGenerateDir.isEmpty();
+    assert profile.options.mainSourceFile.toGenericString() == "main-file.spice";
+    CliRun profileDir;
+    string[4] profileDirArgs = ["spice", "build", "--profile-generate=profiles", "main-file.spice"];
+    assert profileDir.run(4, profileDirArgs);
+    assert profileDir.options.instrumentation.profileGenerate;
+    assert profileDir.options.instrumentation.profileGenerateDir.toGenericString() == "profiles";
+    CliRun profileUse;
+    string[4] profileUseArgs = ["spice", "build", "--profile-use=app.profdata", "main-file.spice"];
+    assert profileUse.run(4, profileUseArgs);
+    assert profileUse.options.instrumentation.profileUseFile.toGenericString() == "app.profdata";
+
     // Sanitizers
     CliRun typeSanitizer;
     string[5] typeSanitizerArgs = ["spice", "build", "--sanitizer", "type", "main-file.spice"];

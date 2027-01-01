@@ -37,8 +37,8 @@ In freestanding mode, the compiler:
   [Compiler runtime builtins](#compiler-runtime-builtins)).
 - rejects imports of modules, that need an operating system (see [Standard library tiers](#standard-library-tiers)).
 
-Sanitizers (`--sanitizer`), code coverage instrumentation (`--coverage`) and the `test` subcommand are not supported in
-freestanding mode, since their runtimes need a hosted libc. `--output-container=obj` emits an object file, if you want to
+Sanitizers (`--sanitizer`), code coverage instrumentation (`--coverage`), `--profile-generate` and the `test` subcommand
+are not supported in freestanding mode, since their runtimes need a hosted libc. `--output-container=obj` emits an object file, if you want to
 link it yourself.
 
 ## Entry point

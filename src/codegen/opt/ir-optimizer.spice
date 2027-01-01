@@ -8,6 +8,13 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 
+// The functions of the LLVM C API that the `llvm` package has no wrapper for
+ext f<byte*> LLVMGetNamedGlobal(byte* /*Module*/, string /*Name*/);
+ext p LLVMSetVisibility(byte* /*Global*/, int /*Visibility*/);
+ext p LLVMSetSourceFileName(byte* /*Module*/, string /*Name*/, unsigned long /*Length*/);
+
+const int VISIBILITY_HIDDEN = 1; // The value of `LLVMVisibility`
+
 /**
  * The stage of the optimization. Without LTO the default pipeline runs once per module. With LTO, every module runs the pre-link pipeline, and the linked module of the whole program
  * the post-link pipeline. With ThinLTO, every module runs the thin pre-link pipeline, and the ThinLTO code generator runs the post-link pipeline on each module after the import
@@ -73,18 +80,47 @@ p addSanitizerPasses(Vector<String>& pipeline, TargetSanitizer sanitizer) {
 }
 
 /**
+ * The module passes of the profile-guided optimization. They go before the pipeline, so that the instrumented build and the optimized one see the same IR: a function only gets
+ * its counts if its control flow is the one that was instrumented. The LLVM C API has no `PGOOptions`, which would let the pipeline add the passes itself
+ *
+ * @param pipeline The pipeline, extended
+ * @param stage Stage of the optimization
+ * @param mode Whether to instrument the module, or to apply a profile
+ */
+p addProfilePasses(Vector<String>& pipeline, PipelineStage stage, TargetProfileMode mode) {
+    if stage == PipelineStage::POST_LINK {
+        return; // The modules went through the passes before they were linked
+    }
+    if mode == TargetProfileMode::GENERATE {
+        pipeline.pushBack(String("pgo-instr-gen"));
+        pipeline.pushBack(String("instrprof")); // Lowers the counter intrinsics
+    } else if mode == TargetProfileMode::USE {
+        pipeline.pushBack(String("pgo-instr-use")); // Takes the path of the profile from the LLVM option `-pgo-test-profile-file`
+        pipeline.pushBack(String("require<profile-summary>")); // The function passes only use the summary if it is cached
+        // Turns hot indirect calls into direct ones. With LTO, the post-link pipeline does it, when all callees are visible
+        if stage == PipelineStage::DEFAULT {
+            pipeline.pushBack(String("pgo-icall-prom"));
+        }
+    }
+}
+
+/**
  * The passes of a pipeline, in the order they run. The default pipeline is followed by the sanitizer and the coverage pass, the pre-link pipeline stands alone and the post-link
  * pipeline is followed by the sanitizer pass. The thin pre-link pipeline is preceded by the sanitizer pass, because the pipeline after the import runs inside the ThinLTO
- * code generator, which has no sanitizer pass. The pre-link pipeline then assigns the GUIDs of the globals that the sanitizer adds
+ * code generator, which has no sanitizer pass. The pre-link pipeline then assigns the GUIDs of the globals that the sanitizer adds. The passes of the profile-guided optimization
+ * precede everything else
  *
  * @param stage Stage of the optimization
  * @param level Opt level
  * @param sanitizer The sanitizer of the compilation
  * @param coverage Whether the code coverage instrumentation is on
+ * @param profileMode Whether to instrument the module for a profile, or to apply one
  * @return The passes, e.g. `default<O2>`, `asan<use-after-scope>`
  */
-public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, TargetSanitizer sanitizer, bool coverage) {
+public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, TargetSanitizer sanitizer, bool coverage,
+    TargetProfileMode profileMode = TargetProfileMode::NONE) {
     Vector<String> pipeline;
+    addProfilePasses(pipeline, stage, profileMode);
     const String levelName = getPipelineLevelName(level);
     switch stage {
         case PipelineStage::PRE_LINK: {
@@ -155,7 +191,7 @@ public f<bool> shouldMergeFunctions(TargetOptLevel level, bool coverage) {
  */
 public f<bool> IrOptimizer.run(llvm::Module& module, PipelineStage stage, String& error) {
     llvm::PassBuilder passBuilder = llvm::PassBuilder(this.options);
-    const Vector<String> pipeline = getPipeline(stage, this.settings.optLevel, this.settings.sanitizer, this.settings.codeCoverage);
+    const Vector<String> pipeline = getPipeline(stage, this.settings.optLevel, this.settings.sanitizer, this.settings.codeCoverage, this.settings.profileMode);
     foreach const String& pass : pipeline {
         passBuilder.addPass(pass);
     }
@@ -170,8 +206,72 @@ public f<bool> IrOptimizer.run(llvm::Module& module, PipelineStage stage, String
 }
 
 /**
+ * Run a pipeline on the module of a code generation unit. This covers what the profile-guided optimization needs around the passes: the path of the raw profile in an
+ * instrumented module, and the diagnostics of a profile that is applied, e.g. that it is no valid profile or that a function changed since the profile was generated
+ *
+ * @param module The module to optimize in place
+ * @param context The context of the module
+ * @param modulePath Path of the source file of the module
+ * @param stage Stage of the optimization
+ * @param warnings Receives the warnings about the profile
+ * @param error Receives the message of LLVM, if a pass failed or the profile is unusable
+ * @return Whether the pipeline ran through
+ */
+public f<bool> IrOptimizer.runOnUnit(llvm::Module& module, llvm::LLVMContext* context, const String& modulePath, PipelineStage stage,
+    Vector<String>& warnings, String& error) {
+    // A profile tells private functions of the same name apart by the source file name of their module, which is otherwise the file name without its directory
+    if this.settings.profileMode != TargetProfileMode::NONE {
+        LLVMSetSourceFileName(module.getRef(), modulePath.getRaw(), modulePath.getLength());
+    }
+    if this.settings.profileMode == TargetProfileMode::GENERATE {
+        emitProfileOutputPath(module, *context, *this.settings);
+    }
+    if this.settings.profileMode != TargetProfileMode::USE {
+        return this.run(module, stage, error);
+    }
+    // The default diagnostic handler of LLVM would exit the process on errors
+    llvm::DiagnosticCollector diagnostics;
+    context.setDiagnosticCollector(&diagnostics);
+    const bool ran = this.run(module, stage, error);
+    context.resetDiagnosticHandler();
+    foreach const String& warning : diagnostics.warnings {
+        warnings.pushBack(warning);
+    }
+    if ran && !diagnostics.errors.isEmpty() {
+        error = diagnostics.errors.get(0ul);
+        return false;
+    }
+    return ran;
+}
+
+/**
+ * Define the variable that tells the profile runtime where to write the raw profile. Every module defines it and the linker keeps one. The environment variable
+ * `LLVM_PROFILE_FILE` takes precedence over it at run time
+ *
+ * @param module The instrumented module
+ * @param context The context of the module
+ * @param settings Settings of the compilation: the path of the raw profile and the triple
+ */
+p emitProfileOutputPath(llvm::Module& module, const llvm::LLVMContext& context, const TargetSettings& settings) {
+    const string variableName = "__llvm_profile_filename";
+    const llvm::Value value = llvm::getConstString(context, settings.profileOutputPath);
+    llvm::Value variable = module.addGlobal(value.getType(), variableName);
+    variable.setInitializer(value);
+    variable.setConstant(true);
+    // Hidden, so that an instrumented program does not redirect the profiles of the instrumented shared libraries that it loads
+    LLVMSetVisibility(LLVMGetNamedGlobal(module.getRef(), variableName), VISIBILITY_HIDDEN);
+    // Mach-O has no comdats
+    if settings.triple.isMachO() {
+        variable.setLinkage(llvm::LLVMLinkage::WeakAnyLinkage);
+    } else {
+        variable.setComdat(module.getOrInsertComdat(variableName));
+    }
+}
+
+/**
  * Run the default pipeline on a module: the optimization of a module without LTO
  */
+#[testOnly]
 public f<bool> IrOptimizer.optimizeDefault(llvm::Module& module, String& error) {
     return this.run(module, PipelineStage::DEFAULT, error);
 }

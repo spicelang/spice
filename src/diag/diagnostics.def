@@ -211,6 +211,7 @@ INVALID_RELOCATION_MODEL = Invalid relocation model
 INVALID_CODE_MODEL = Invalid code model
 INVALID_LTO_MODE = Invalid LTO mode
 INVALID_CPU_FEATURE = Invalid CPU feature
+INVALID_PROFILE = Invalid profile
 
 [Warning]
 enum = CompilerWarningType
