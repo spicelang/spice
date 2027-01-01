@@ -1,0 +1,12 @@
+import "std/os/system";
+
+type T dyn;
+
+// A signature has no body, so the generic interface hides no unused import
+type Pingable<T> interface {
+    p ping();
+}
+
+f<int> main() {
+    printf("Done");
+}
