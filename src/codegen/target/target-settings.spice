@@ -46,6 +46,15 @@ public type TargetCodeModel enum {
 }
 
 /**
+ * Profile-guided optimization: nothing, count how often the code runs, or optimize with the counts of earlier runs
+ */
+public type TargetProfileMode enum {
+    NONE = 0,
+    GENERATE = 1,
+    USE = 2
+}
+
+/**
  * Everything that codegen needs to know about the target and the shape of the IR, as plain data. The driver fills it from the resolved options, so that codegen does
  * not import the driver
  */
@@ -69,6 +78,8 @@ public type TargetSettings struct {
     public bool releaseBuild = false // The release build mode: assertions are not generated
     public TargetSanitizer sanitizer = TargetSanitizer::NONE
     public bool codeCoverage = false // The optimizer adds the gcov instrumentation pass
+    public TargetProfileMode profileMode = TargetProfileMode::NONE // The optimizer instruments the code for a profile, or applies one
+    public String profileOutputPath // With `GENERATE`: where the instrumented program writes its raw profile, e.g. `default_%m.profraw`
     public bool useLifetimeMarkers = false // `llvm.lifetime.start/end` for the stack slots. The address and the memory sanitizer need them
     public bool verifyEachPass = false // Test mode: the optimizer verifies the module after each pass
     public bool errorReturnTracing = false // Not a release build and not freestanding: a panic prints the recorded error return trace

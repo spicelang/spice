@@ -87,14 +87,20 @@ public f<bool> applyPlan(const ResolvePlan& plan, ResolvedOptions& options) {
  * Pass the --llvm-args on to LLVM, e.g. -print-after-all. Has to run before the first LLVM pass is set up
  *
  * @param llvmArgs Space-separated arguments for LLVM
+ * @param profilePath Path of the profile for the profile-guided optimization, or an empty path
  */
-public p applyLlvmArgs(const String& llvmArgs) {
+public p applyLlvmArgs(const String& llvmArgs, const FilePath& profilePath) {
     const Vector<String> args = split("llvm " + llvmArgs, ' ');
     Vector<string> rawArgs = Vector<string>(args.getSize());
     foreach const String& arg : args {
         if !arg.isEmpty() {
             rawArgs.pushBack(arg.getRaw());
         }
+    }
+    // The textual pass `pgo-instr-use` has no parameter for the profile, it takes the path from this option. It is not split at spaces like the arguments of the user
+    const String profileArg = String("-pgo-test-profile-file=") + profilePath.toString();
+    if !profilePath.isEmpty() {
+        rawArgs.pushBack(profileArg.getRaw());
     }
     llvm::parseCommandLineOptions(cast<int>(rawArgs.getSize()), rawArgs);
 }

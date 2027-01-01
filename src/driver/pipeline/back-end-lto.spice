@@ -190,9 +190,8 @@ public f<bool> runLtoBackEnd(BackEndInputs& inputs, const ModuleGraph& graph, co
             // The pre-link optimizer
             const long irOptimizerStart = inputs.clock.getMicros();
             inputs.progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
-            if !optimizer.run(unit.module, PipelineStage::PRE_LINK, error) {
-                reportIoError(sink, "The optimizer failed: " + error);
-                return false;
+            if !optimizeUnit(graph, module, *unit, optimizer, PipelineStage::PRE_LINK, jobResult) {
+                return mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
             }
             inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
             jobResult.irOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - irOptimizerStart);

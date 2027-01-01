@@ -216,6 +216,23 @@ public type InstrumentationSettings struct {
     public DebugInfoLevel debugInfoLevel = DebugInfoLevel::NONE
     public bool codeCoverage = false
     public Sanitizer sanitizer = Sanitizer::NONE
+    public bool profileGenerate = false // Profile-guided optimization, first step: the program writes a raw profile when it exits
+    public FilePath profileGenerateDir // Where the program writes the raw profile. Empty for its working directory
+    public FilePath profileUseFile // Profile-guided optimization, second step: optimize with this indexed profile, if set
+}
+
+/**
+ * The path of the raw profile of an instrumented program. The profile runtime replaces `%m` by a signature of the program and merges the profiles of several runs into the same file
+ *
+ * @return The path, relative to the working directory of the program if the directory is relative or not given
+ */
+public const f<String> InstrumentationSettings.getProfileOutputPath() {
+    const string fileName = "default_%m.profraw";
+    if this.profileGenerateDir.isEmpty() {
+        return String(fileName);
+    }
+    const FilePath path = this.profileGenerateDir / fileName;
+    return String(path.toString());
 }
 
 public const f<bool> InstrumentationSettings.emitsDebugInfo() {

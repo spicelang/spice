@@ -32,7 +32,7 @@ public type ResolvePlan struct {
     public bool createPrivateOutputDir = false // Create the output dir as a new private dir in the temp dir, and move the output path into it (run, test)
     public bool uninstall = false // Delete the file at uninstallPath, and report whether it was there
     public FilePath uninstallPath
-    public bool applyLlvmArgs = false // Pass options.llvmArgs to LLVM
+    public bool applyLlvmArgs = false // Pass options.llvmArgs and the path of the profile to LLVM
     public bool warnTpdeIgnoresOptLevel = false // Print the warning, that the TPDE backend ignores the -O flag
 }
 
@@ -222,7 +222,7 @@ public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& opt
     }
 
     // The llvm args are propagated to llvm by the driver
-    plan.applyLlvmArgs = !options.llvmArgs.isEmpty();
+    plan.applyLlvmArgs = !options.llvmArgs.isEmpty() || !options.instrumentation.profileUseFile.isEmpty();
 
     const bool targetExplicitlySelected = this.resolveTarget(options);
 
@@ -306,7 +306,7 @@ f<bool> OptionResolver.resolveTarget(ResolvedOptions& options) {
 }
 
 /**
- * Derive the options of the sanitizers and the code coverage, and reject the combinations that do not work
+ * Derive the options of the sanitizers, the code coverage and the profile-guided optimization, and reject the combinations that do not work
  */
 f<bool> OptionResolver.resolveInstrumentation(const RawOptions& raw, ResolvedOptions& options) {
     const Sanitizer sanitizer = options.instrumentation.sanitizer;
@@ -336,6 +336,20 @@ f<bool> OptionResolver.resolveInstrumentation(const RawOptions& raw, ResolvedOpt
             return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Code coverage instrumentation is not supported in combination with LTO"));
         }
     }
+    return this.checkProfile(options);
+}
+
+/**
+ * Guards for profile-guided optimization
+ */
+f<bool> OptionResolver.checkProfile(const ResolvedOptions& options) {
+    const bool usesProfile = !options.instrumentation.profileUseFile.isEmpty();
+    if options.instrumentation.profileGenerate && usesProfile {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("A build can either generate a profile or use one, not both"));
+    }
+    if usesProfile && !this.host.fileExists(options.instrumentation.profileUseFile) {
+        return this.fail(CliErrorType::INVALID_PROFILE, "The profile '" + String(options.instrumentation.profileUseFile.toString()) + "' does not exist");
+    }
     return true;
 }
 
@@ -350,12 +364,15 @@ f<bool> OptionResolver.resolveFreestanding(ResolvedOptions& options) {
         options.freestanding = true;
     }
     if options.freestanding {
-        // The runtimes of the sanitizers and the coverage instrumentation need a hosted libc
+        // The runtimes of the sanitizers, the coverage and the profile instrumentation need a hosted libc
         if options.instrumentation.sanitizer != Sanitizer::NONE {
             return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Sanitizers are not supported in freestanding mode"));
         }
         if options.instrumentation.codeCoverage {
             return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Code coverage instrumentation is not supported in freestanding mode"));
+        }
+        if options.instrumentation.profileGenerate {
+            return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Generating a profile is not supported in freestanding mode"));
         }
         // The test main prints the test results with printf
         if options.generateTestMain {
@@ -465,6 +482,10 @@ f<bool> OptionResolver.checkTpde(const ResolvedOptions& options, ResolvePlan& pl
     }
     if options.instrumentation.codeCoverage {
         return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support code coverage instrumentation"));
+    }
+    // TPDE does not optimize, and its objects lack the sections that the profile runtime collects
+    if options.instrumentation.profileGenerate || !options.instrumentation.profileUseFile.isEmpty() {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support profile-guided optimization"));
     }
     // The sanitizer passes register their runtime initializers as module ctors with a priority, which TPDE does not support
     if options.instrumentation.sanitizer != Sanitizer::NONE {

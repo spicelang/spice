@@ -1,0 +1,21 @@
+// TEST: --profile-use=./test-files/irgenerator/instrumentation/success-profile-use/source.profdata
+
+// The profile counts 10 rare values in 1000 calls. If the IR of this program changes, it has to be generated again. In the dir test/:
+//   spice build --test-mode --profile-generate -o gen ./test-files/irgenerator/instrumentation/success-profile-use/source.spice
+//   ./gen && llvm-profdata merge -o test-files/irgenerator/instrumentation/success-profile-use/source.profdata default_*.profraw
+
+public f<int> classify(int x) {
+    if x % 100 == 0 {
+        printf("rare: %d\n", x);
+        return 1;
+    }
+    return 0;
+}
+
+f<int> main() {
+    int rare = 0;
+    for int i = 1; i <= 1000; i++ {
+        rare += classify(i);
+    }
+    printf("%d rare values\n", rare);
+}

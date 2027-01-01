@@ -69,6 +69,25 @@ f<bool> testLinkTimePipelines() {
 }
 
 #[test]
+f<bool> testProfilePipelines() {
+    const TargetSanitizer none = TargetSanitizer::NONE;
+    const TargetProfileMode generate = TargetProfileMode::GENERATE;
+    const TargetProfileMode use = TargetProfileMode::USE;
+    // The profile passes go first, so that both builds see the same IR, and the instrumentation sees no counters of the other passes
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, none, false, generate)) == "pgo-instr-gen,instrprof,default<O2>";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, none, true, generate)) == "pgo-instr-gen,instrprof,default<O2>,insert-gcov-profiling";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, none, false, use)) == "pgo-instr-use,require<profile-summary>,pgo-icall-prom,default<O2>";
+    // With LTO, they run once per module before the link. The promotion of indirect calls is left to the post-link pipeline
+    assert joined(getPipeline(PipelineStage::PRE_LINK, TargetOptLevel::O2, none, false, generate)) == "pgo-instr-gen,instrprof,lto-pre-link<O2>";
+    assert joined(getPipeline(PipelineStage::PRE_LINK, TargetOptLevel::O2, none, false, use)) == "pgo-instr-use,require<profile-summary>,lto-pre-link<O2>";
+    assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::O2, none, false, generate)) == "lto<O2>";
+    assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::O2, none, false, use)) == "lto<O2>";
+    assert joined(getPipeline(PipelineStage::THIN_PRE_LINK, TargetOptLevel::O2, TargetSanitizer::ADDRESS, false, generate)) ==
+        "pgo-instr-gen,instrprof,asan<use-after-scope>,thinlto-pre-link<O2>";
+    return true;
+}
+
+#[test]
 f<bool> testThinLtoOptLevel() {
     assert getThinLtoOptLevel(TargetOptLevel::O0) == 0u;
     assert getThinLtoOptLevel(TargetOptLevel::O1) == 1u;

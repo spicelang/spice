@@ -50,6 +50,7 @@ nav = [
     "how-to/http-server-client.md",
     "how-to/debugging-with-gdb.md",
     "how-to/sanitizers.md",
+    "how-to/profile-guided-optimization.md",
     "how-to/stack-traces.md",
     "how-to/experimental-backends.md",
   ] },

@@ -61,12 +61,12 @@ f<bool> testLinkerErrorTypeCodes() {
 
 #[test]
 f<bool> testCliErrorTypeCodes() {
-    assert getCliErrorTypeCount() == 14u;
+    assert getCliErrorTypeCount() == 15u;
     for unsigned int i = 0u; i < getCliErrorTypeCount(); i++ {
         assert len(getCliErrorTypePrefix(cast<CliErrorType>(i))) > 0l;
     }
     assert String(getCliErrorTypePrefix(CliErrorType::INCOMPATIBLE_OPTIONS)) == "Incompatible options";
-    assert String(getCliErrorTypePrefix(CliErrorType::INVALID_CPU_FEATURE)) == "Invalid CPU feature";
+    assert String(getCliErrorTypePrefix(CliErrorType::INVALID_PROFILE)) == "Invalid profile";
     return true;
 }
 

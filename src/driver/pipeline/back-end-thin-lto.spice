@@ -108,8 +108,7 @@ p runThinModuleJob(const BackEndInputs& inputs, ModuleId module, BackEndResult& 
     IrOptimizer optimizer = IrOptimizer(&target, &settings);
     const long irOptimizerStart = inputs.clock.getMicros();
     inputs.progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
-    if !optimizer.run(unit.module, PipelineStage::THIN_PRE_LINK, error) {
-        reportIoError(sink, "The optimizer failed: " + error);
+    if !optimizeUnit(*inputs.graph, module, unit, optimizer, PipelineStage::THIN_PRE_LINK, jobResult) {
         return;
     }
     inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);

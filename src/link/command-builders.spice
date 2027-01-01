@@ -62,6 +62,11 @@ public p prepareLinkerFlags(const LinkSettings& settings, LinkRequest& request) 
         request.addLinkerFlag(String("-Wl,--no-entry"));
     }
 
+    // The profile runtime. Shared libraries need it as well, because each image writes the counters of its own code
+    if settings.profileGenerate && settings.kind != LinkKind::STATIC_LIBRARY {
+        request.addLinkerFlag(String("-fprofile-generate"));
+    }
+
     // The following flags only make sense if we want to emit an executable
     if settings.kind != LinkKind::EXECUTABLE {
         return;
@@ -262,6 +267,10 @@ public f<Vector<String>> buildArchiveCommand(const LinkSettings& settings, const
 public f<bool> isLinkOnlyArg(const String& arg) {
     // Linker inputs, like archives, shared libraries or object files
     if !arg.startsWith("-") {
+        return true;
+    }
+    // Selects the profile runtime. The additional sources are not instrumented: the compiler, that the invoker is, may be of another LLVM version than Spice
+    if arg == "-fprofile-generate" {
         return true;
     }
     // Libraries, library search paths, linker options and the linker selection
