@@ -305,10 +305,18 @@ f<bool> testInstrumentation() {
     assert profileDir.run(4, profileDirArgs);
     assert profileDir.options.instrumentation.profileGenerate;
     assert profileDir.options.instrumentation.profileGenerateDir.toGenericString() == "profiles";
+    CliRun profileLastWins;
+    string[5] profileLastWinsArgs = ["spice", "build", "--profile-generate=profiles", "--profile-generate", "main-file.spice"];
+    assert profileLastWins.run(5, profileLastWinsArgs);
+    assert profileLastWins.options.instrumentation.profileGenerate && profileLastWins.options.instrumentation.profileGenerateDir.isEmpty();
     CliRun profileUse;
     string[4] profileUseArgs = ["spice", "build", "--profile-use=app.profdata", "main-file.spice"];
     assert profileUse.run(4, profileUseArgs);
     assert profileUse.options.instrumentation.profileUseFile.toGenericString() == "app.profdata";
+    CliRun profileUseEmpty;
+    string[4] profileUseEmptyArgs = ["spice", "build", "--profile-use=", "main-file.spice"];
+    assert !profileUseEmpty.run(4, profileUseEmptyArgs);
+    assert profileUseEmpty.declaration.failure.code == CliErrorType::INVALID_PROFILE;
 
     // Sanitizers
     CliRun typeSanitizer;

@@ -573,9 +573,20 @@ p CliDeclaration.addInstrumentationOptions(CliSubcommand& subCmd) {
         this.raw.options.instrumentation.profileGenerateDir = FilePath(directory);
     };
     subCmd.addOption("--profile-generate", profileGenerateCallback, "Instrument code for profile-guided optimization. The program writes a raw profile (.profraw) into the given directory when it exits");
-    subCmd.addFlag("--profile-generate", this.raw.options.instrumentation.profileGenerate, "Like --profile-generate=<dir>, but the program writes the raw profile into its working directory");
+    const p(const bool&) profileGenerateFlagCallback = p(const bool& _v) {
+        this.raw.options.instrumentation.profileGenerate = true;
+        this.raw.options.instrumentation.profileGenerateDir = FilePath(); // The one that comes last on the command line wins
+    };
+    subCmd.addFlag("--profile-generate", profileGenerateFlagCallback, "Like --profile-generate=<dir>, but the program writes the raw profile into its working directory");
     // --profile-use
-    subCmd.addOption("--profile-use", this.raw.options.instrumentation.profileUseFile, "Optimize with the given profile (.profdata), which llvm-profdata merges from raw profiles");
+    const p(const string&) profileUseCallback = p(const string& path) {
+        // An empty path, e.g. of an unset shell variable, would silently build without the profile
+        if String(path).isEmpty() {
+            this.raiseError(CliErrorType::INVALID_PROFILE, String("The option --profile-use needs the path of a profile"));
+        }
+        this.raw.options.instrumentation.profileUseFile = FilePath(path);
+    };
+    subCmd.addOption("--profile-use", profileUseCallback, "Optimize with the given profile (.profdata), which llvm-profdata merges from raw profiles");
 }
 
 /**

@@ -46,12 +46,15 @@ raw profiles before you start over.
   the path of their source file as well.
 - **Refresh the profile, when the code changes.** A function whose control flow changed since the profile was generated is
   built without its profile, and the compiler prints a warning. The rest of the profile stays in use.
+  There is no warning for packages and for files that ignore warnings, so refresh the profile after updating a dependency, too.
 - **The versions of LLVM have to match.** The profile runtime comes from the Clang that Spice uses as linker invoker. If it
   is too old, the program prints `Runtime and instrumentation version mismatch` and writes no profile. Select a Clang of the
   LLVM version, that Spice is built with, by `--linker-invoker=<path>`. An `llvm-profdata` of that version is needed as well.
 - **The program has to exit normally**, by returning from `main` or calling `exit`. If it is killed by a signal, there is no
   profile.
 - **Counters are not atomic.** In programs with several threads, some counts get lost, which rarely matters for the result.
+- **If you link yourself**, link with `clang -fprofile-generate`. With `--output-container=obj` or `lib`, Spice does not link the
+  program, so the profile runtime has to come from your own link step.
 - **Additional C and C++ sources are not instrumented.** PGO only covers the Spice code.
 
 PGO is not supported by the [TPDE backend](experimental-backends.md), and `--profile-generate` is not supported in
