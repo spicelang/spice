@@ -187,6 +187,16 @@ f<bool> testMethodsOfAnUninstantiatedGenericStructAreNotReported() {
     return true;
 }
 
+// What a never checked generic body mentions may be used by it, everything else is still reported
+#[test]
+f<bool> testDeclarationsNamedByUncheckedGenericCodeAreNotReported() {
+    const string source = "type T dyn;\nconst int LIMIT = 4;\n\ntype Box<T> struct {\n    int x\n}\n\np helper(int value) {\n    printf(\"%d\", value);\n}\n\np idle() {}\n\np Box.run() {\n    helper(LIMIT);\n}\n";
+    CallRun library = CallRun(source);
+    const Vector<String> warnings = collectUnused(library, true);
+    assert isOnly(warnings, "'p idle()' is unused");
+    return true;
+}
+
 // A body that was left unfinished has uses that nobody visited, so it reports no variables
 #[test]
 f<bool> testUnfinishedBodyReportsNoVariables() {
