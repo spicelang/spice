@@ -109,21 +109,6 @@
         "severity": 2,
         "source": "spice",
         "message": "Unused field: The field 'whole' is unused"
-      },
-      {
-        "range": {
-          "start": {
-            "line": 36,
-            "character": 0
-          },
-          "end": {
-            "line": 36,
-            "character": 17
-          }
-        },
-        "severity": 2,
-        "source": "spice",
-        "message": "Unused method: The method 'p Pair<T>.clear<T>()' is unused"
       }
     ]
   }

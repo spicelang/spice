@@ -327,8 +327,94 @@ p UnusedWarnings.checkEnum(DeclId id, const DeclHeader& header) {
     }
 }
 
-// The imports of the module scope: a name resolved through the import marks it
+/**
+ * @return Whether the template types are all concrete, which is what the body of a generic is checked with
+ */
+f<bool> UnusedWarnings.areConcrete(const Vector<QualType>& templateTypes) {
+    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the generic struct or union has a manifestation with concrete types. Without one, none of its bodies are checked
+f<bool> UnusedWarnings.hasConcreteInstance(DeclId id, DeclKind kind) {
+    const unsigned long count = this.sema.instances.getInstanceCount(id);
+    for unsigned long i = 0ul; i < count; i++ {
+        const unsigned int index = this.sema.instances.getInstanceIndex(id, i);
+        if kind == DeclKind::STRUCT {
+            const StructInstance& instance = this.sema.instances.structs.get(Id<StructInstance>(index));
+            if !instance.isPreset && this.areConcrete(instance.templateTypes) {
+                return true;
+            }
+        } else {
+            const UnionInstance& instance = this.sema.instances.unions.get(Id<UnionInstance>(index));
+            if !instance.isPreset && this.areConcrete(instance.templateTypes) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether the function or method is a template, on its own or through its struct or interface
+f<bool> UnusedWarnings.isGenericFunction(const FunctionDecl& function) {
+    if !function.templateParams.isEmpty() {
+        return true;
+    }
+    if !function.isMethod() {
+        return false;
+    }
+    const DeclKind ownerKind = this.sema.decls.get(function.owner).kind;
+    return (ownerKind == DeclKind::STRUCT || ownerKind == DeclKind::INTERFACE) && !this.isNonGeneric(function.owner, ownerKind);
+}
+
+/**
+ * The body of a generic is only checked for concrete template types. The names in a body that was never checked are not resolved, so they mark nothing as used
+ *
+ * @return Whether the module has such a body, or a generic struct or union whose default values were never checked
+ */
+f<bool> UnusedWarnings.hasUncheckedGenericCode() {
+    const DeclTable& decls = this.sema.decls;
+    for unsigned long i = 0ul; i < decls.headers.getSize(); i++ {
+        const DeclHeader& header = decls.headers.get(i);
+        // An implicit member has no syntax
+        if header.module.index != this.module.index || !isNodeId(header.node) {
+            continue;
+        }
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        if header.kind == DeclKind::STRUCT || header.kind == DeclKind::UNION {
+            if !this.isNonGeneric(id, header.kind) && !this.hasConcreteInstance(id, header.kind) {
+                return true;
+            }
+            continue;
+        }
+        if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE {
+            continue;
+        }
+        if !this.isGenericFunction(this.sema.decls.getFunction(id)) {
+            continue;
+        }
+        bool isChecked = false;
+        const unsigned long count = this.sema.instances.getInstanceCount(id);
+        for unsigned long j = 0ul; !isChecked && j < count; j++ {
+            const FunctionInstance& instance = this.sema.instances.functions.get(Id<FunctionInstance>(this.sema.instances.getInstanceIndex(id, j)));
+            isChecked = instance.isSubstantiation && this.areConcrete(instance.templateTypes);
+        }
+        if !isChecked {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The imports of the module scope: a name resolved through the import marks it. A body that was never checked may use any of them, so none is reported then
 p UnusedWarnings.checkImports() {
+    if this.hasUncheckedGenericCode() {
+        return;
+    }
     const ImportTable& imports = this.sema.names.imports;
     for unsigned long i = 0ul; i < imports.size(); i++ {
         const ImportRecord& record = imports.get(Id<ImportRecord>(cast<unsigned int>(i)));
@@ -409,7 +495,8 @@ p UnusedWarnings.checkMembers(DeclId id, const DeclHeader& header) {
         this.add(GROUP_MEMBERS, ownerName + "." + this.text(fields.get(fieldIndex).name), CompilerWarningType::UNUSED_FIELD, fieldNode,
             String("The field '") + this.text(fields.get(fieldIndex).name) + "' is unused");
     }
-    if isStruct {
+    // Without a concrete manifestation, no body is checked, so the calls between the methods are unknown
+    if isStruct && (!isGeneric || this.hasConcreteInstance(id, header.kind)) {
         this.checkMethods(id, header);
     }
 }

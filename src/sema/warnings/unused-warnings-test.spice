@@ -174,6 +174,19 @@ f<bool> testTestOnlyFunctionsAreOnlyReportedInTestBuilds() {
     return true;
 }
 
+// The bodies of a generic struct are only checked for concrete types. Without them, the calls between its methods are unknown
+#[test]
+f<bool> testMethodsOfAnUninstantiatedGenericStructAreNotReported() {
+    const string source = "type T dyn;\n\ntype Box<T> struct {\n    int x\n}\n\np Box.ctor() {\n    this.helper();\n}\n\np Box.helper() {\n    this.x = 1;\n}\n\np Box.idle() {}\n";
+    CallRun library = CallRun(source);
+    assert isEmpty(collectUnused(library, true));
+    // With a concrete type, the bodies are checked, and the method that nothing calls is reported
+    CallRun program = CallRun(source + "\nf<int> main() {\n    Box<int> b = Box<int>();\n    return b.x;\n}\n");
+    const Vector<String> warnings = collectUnused(program);
+    assert isOnly(warnings, "The method 'p Box<T>.idle<T>()' is unused");
+    return true;
+}
+
 // A body that was left unfinished has uses that nobody visited, so it reports no variables
 #[test]
 f<bool> testUnfinishedBodyReportsNoVariables() {
