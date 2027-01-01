@@ -72,9 +72,15 @@ f<bool> testLinkTimePipelines() {
 }
 
 /**
- * @return The optimized IR of a module with one empty function, or the error
+ * Run a pipeline on a module with one empty function
+ *
+ * @param mode What to do with the profile
+ * @param profilePath Path of the profile
+ * @param stage Stage of the optimization
+ * @param output Receives the optimized IR, or the error if the optimizer failed
+ * @return Whether the optimizer ran through
  */
-f<String> optimizeWithProfile(TargetProfileMode mode, string profilePath, PipelineStage stage) {
+f<bool> optimizeWithProfile(TargetProfileMode mode, string profilePath, PipelineStage stage, String& output) {
     TargetSettings settings = linuxSettings(true);
     settings.optLevel = TargetOptLevel::O2;
     settings.profileMode = mode;
@@ -94,30 +100,36 @@ f<String> optimizeWithProfile(TargetProfileMode mode, string profilePath, Pipeli
     builder.createRetVoid();
     IrOptimizer optimizer = IrOptimizer(&target, &settings);
     if !optimizer.run(module, stage, error) {
-        return error;
+        output = error;
+        return false;
     }
     const llvm::Message ir = module.print();
-    return String(ir.get());
+    output = String(ir.get());
+    return true;
 }
 
 #[test]
 f<bool> testProfileGenerateInstrumentsBeforeTheLink() {
     const string path = "profiles/default_%m.profraw";
     const PipelineStage[3] stages = [PipelineStage::DEFAULT, PipelineStage::PRE_LINK, PipelineStage::THIN_PRE_LINK];
+    String ir;
     for unsigned int i = 0u; i < 3u; i++ {
-        const String ir = optimizeWithProfile(TargetProfileMode::GENERATE, path, stages[i]);
+        assert optimizeWithProfile(TargetProfileMode::GENERATE, path, stages[i], ir);
         assert ir.contains("__profc_counted");
         assert ir.contains(path);
-        assert !optimizeWithProfile(TargetProfileMode::NONE, "", stages[i]).contains("__prof");
+        assert optimizeWithProfile(TargetProfileMode::NONE, "", stages[i], ir);
+        assert ir.contains("@counted") && !ir.contains("__prof");
     }
     // The modules are instrumented already, when they are linked for LTO
-    assert !optimizeWithProfile(TargetProfileMode::GENERATE, path, PipelineStage::POST_LINK).contains("__prof");
+    assert optimizeWithProfile(TargetProfileMode::GENERATE, path, PipelineStage::POST_LINK, ir);
+    assert ir.contains("@counted") && !ir.contains("__prof");
     return true;
 }
 
 #[test]
 f<bool> testUnusableProfileIsAnError() {
-    const String error = optimizeWithProfile(TargetProfileMode::USE, "does-not-exist.profdata", PipelineStage::DEFAULT);
+    String error;
+    assert !optimizeWithProfile(TargetProfileMode::USE, "does-not-exist.profdata", PipelineStage::DEFAULT, error);
     assert error.contains("Cannot use the profile 'does-not-exist.profdata'");
     return true;
 }
