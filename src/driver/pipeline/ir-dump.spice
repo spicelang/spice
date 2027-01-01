@@ -51,9 +51,10 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.codeCoverage = options.instrumentation.codeCoverage;
     if options.instrumentation.profileGenerate {
         settings.profileMode = TargetProfileMode::GENERATE;
-        settings.profileOutputPath = options.instrumentation.getProfileOutputPath();
+        settings.profilePath = options.instrumentation.getProfileOutputPath();
     } else if !options.instrumentation.profileUseFile.isEmpty() {
         settings.profileMode = TargetProfileMode::USE;
+        settings.profilePath = String(options.instrumentation.profileUseFile.toString());
     }
     settings.useLifetimeMarkers = options.useLifetimeMarkers;
     settings.verifyEachPass = options.testMode;

@@ -42,8 +42,10 @@ raw profiles before you start over.
 
 - **Train with a realistic workload.** Code that the training run does not reach is treated as cold, and optimized for size
   rather than for speed.
-- **Use the same options for both builds**, and run the compiler from the same directory. Private functions are matched by
-  the path of their source file as well.
+- **Use the same options for both builds**, above all the same optimization level. From `-O1` on, the compiler inlines small
+  functions before it adds the counters, so a profile of an `-O0` build does not fit an optimized one, and the other way around.
+  The compiler prints a warning for each function that does not fit. Run it from the same directory as well, because private
+  functions are matched by the path of their source file, too.
 - **Refresh the profile, when the code changes.** A function whose control flow changed since the profile was generated is
   built without its profile, and the compiler prints a warning. The rest of the profile stays in use.
   There is no warning for packages and for files that ignore warnings, so refresh the profile after updating a dependency, too.

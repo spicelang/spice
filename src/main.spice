@@ -29,7 +29,7 @@ f<int> compile(OptionResolver& resolver, const RawOptions& raw, ResolvedOptions&
         return 1;
     }
     if plan.applyLlvmArgs {
-        applyLlvmArgs(options.llvmArgs, options.instrumentation.profileUseFile);
+        applyLlvmArgs(options.llvmArgs);
     }
     // The front end is there: load the main file and the files it imports, and dump the ASTs that were asked for
     bool aborted = false;
