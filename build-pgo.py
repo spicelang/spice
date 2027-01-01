@@ -23,8 +23,11 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-import bootstrap
-from bootstrap import ROOT_DIR, fail, log
+import bootstrap  # noqa: E402
+
+ROOT_DIR = bootstrap.ROOT_DIR
+fail = bootstrap.fail
+log = bootstrap.log
 
 
 def profile_runtime_flags(build_flags: list[str], work_dir: Path) -> list[str]:
@@ -38,9 +41,11 @@ def profile_runtime_flags(build_flags: list[str], work_dir: Path) -> list[str]:
         return build_flags
     if not Path(runtime).is_file():
         fail(f"The profile runtime {runtime} of LLVM_PROFILE_RUNTIME does not exist")
-    flags = [flag for flag in build_flags if not flag.startswith("--linker-invoker=")]
-    selected = [flag.split("=", 1)[1] for flag in build_flags if flag.startswith("--linker-invoker=")]
-    invoker = shutil.which(selected[-1] if selected else "clang")
+    # The option can be written as '--linker-invoker=<path>' and '--linker-invoker <path>'
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--linker-invoker", default="clang")
+    selected, flags = parser.parse_known_args(build_flags)
+    invoker = shutil.which(selected.linker_invoker)
     if invoker is None:
         fail("clang not found. It is needed to link the instrumented compiler")
     wrapper = work_dir / "clang"
