@@ -48,10 +48,6 @@ public type Diagnostic struct {
     public String rule // Lint findings only: the id of the rule, which stands where the prefix stands in other diagnostics
 }
 
-// Empty on purpose, the fields have their defaults. Without an explicit ctor, stage0 0.30.2 builds a default ctor that crashes
-// at run time for this struct (a segfault in unrelated tests), so it must exist
-public p Diagnostic.ctor() {}
-
 /**
  * Create the diagnostic of a catalog code. The severity, the snippet and the hardness follow the classes: semantic
  * errors are hard and have a snippet, all other errors have none, and warnings are warnings.

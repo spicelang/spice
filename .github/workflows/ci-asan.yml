@@ -42,10 +42,7 @@ jobs:
 
       - name: Run Test target against the compiler with ASAN
         # Builds the compiler with ASAN, then runs all test cases against it. A test case fails, as soon as the compiler
-        # prints a sanitizer report (including leaks) while compiling it. The one suppression is a leak of the manifest package,
-        # caused by a bug of the stage0 compiler (see the file)
-        env:
-          LSAN_OPTIONS: suppressions=${{ github.workspace }}/.github/scripts/lsan.supp
+        # prints a sanitizer report (including leaks) while compiling it
         run: python test/run-tests.py --build-compiler build/stage0/spice --instrument asan --is-github-actions
 
       - name: Run Test target with ASAN-instrumented test programs

@@ -39,16 +39,9 @@ type FrameKind enum {
 
 type LowerFrame struct {
     FrameKind kind = FrameKind::BLOCK
-    SirId node // The block, the loop, the switch or the expression scope
-    SirId target // For the body of a case: where a `fallthrough` goes to
+    SirId node = noSirId() // The block, the loop, the switch or the expression scope
+    SirId target = noSirId() // For the body of a case: where a `fallthrough` goes to
     unsigned int cleanupNode = UINT_MAX_VALUE // For an expression scope: the index of the expression whose temporaries it destructs
-}
-
-// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
-// defaults are no constants (issue #2318)
-p LowerFrame.ctor() {
-    this.node = noSirId();
-    this.target = noSirId();
 }
 
 /**

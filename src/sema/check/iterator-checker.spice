@@ -350,7 +350,6 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
     if !this.findStructDecl(iteratorType, owner) {
         return false;
     }
-    // Each match gets its own object: assigning a match to one that holds a match already does not destruct the old one with the stage0 compiler
     OverloadMatch fct;
     if hasIdx {
         if this.matchMethod(id, owner, iteratorType, this.getIdxName, false, fct) != IteratorMatch::FOUND {

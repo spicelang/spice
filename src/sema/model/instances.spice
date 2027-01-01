@@ -261,8 +261,7 @@ public f<FunctionInstanceId> InstanceTable.addFunction(DeclId decl, const Vector
 }
 
 /**
- * Add a copy of a complete instance to the table and to the list of its declaration. Use it instead of `addFunction` and an assignment to the new
- * instance: assigning to a reference does not destruct the old value with the stage0 compiler and leaks the old template types
+ * Add a copy of a complete instance to the table and to the list of its declaration
  *
  * @param instance The instance to copy
  * @return Id of the new instance

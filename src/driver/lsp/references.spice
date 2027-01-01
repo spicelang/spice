@@ -35,12 +35,7 @@ public type ReferenceLocation struct {
 
 public f<ReferenceTarget> makeReferenceTarget(const SymbolIndex& index, unsigned long definitionIndex) {
     const SymbolDefinition& definition = index.definitions.get(definitionIndex);
-    // Assigned one by one: an initializer list would share the buffers of the strings with the index
-    result = ReferenceTarget();
-    result.path = index.paths.get(definition.file);
-    result.name = definition.name;
-    result.kind = definition.kind;
-    result.start = definition.nameRange.start;
+    return ReferenceTarget{index.paths.get(definition.file), definition.name, definition.kind, definition.nameRange.start};
 }
 
 public f<bool> isSamePosition(const LspPosition& a, const LspPosition& b) {

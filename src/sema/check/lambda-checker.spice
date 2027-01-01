@@ -30,13 +30,7 @@ public type LambdaOutcome struct {
     public bool isFunction = false // A lambda function (or an expression with a value) rather than a procedure
     public QualType returnType // A procedure has `dyn` here
     public Vector<QualType> paramTypes
-    public SirId root // The block of the body
-}
-
-// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
-// defaults are no constants (issue #2318)
-public p LambdaOutcome.ctor() {
-    this.root = noSirId();
+    public SirId root = noSirId() // The block of the body
 }
 
 /**

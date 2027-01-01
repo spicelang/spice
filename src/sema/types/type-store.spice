@@ -43,15 +43,11 @@ public inline f<bool> isTypeId(TypeId id) {
  * A type with qualifiers. The qualifiers are not part of the type, so `const int` and `int` are the same `TypeId`
  */
 public type QualType struct {
-    public TypeId id
+    public TypeId id = noTypeId()
     public Qualifiers quals
 }
 
-// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
-// defaults are no constants (issue #2318)
-public p QualType.ctor() {
-    this.id = noTypeId();
-}
+public p QualType.ctor() {}
 
 public p QualType.ctor(TypeId id, const Qualifiers& quals) {
     this.id = id;
