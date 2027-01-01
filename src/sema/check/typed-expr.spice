@@ -27,7 +27,7 @@ public type ValueOwnership enum {
  * `temp`, and `sema/lifetime` follows their lifetimes.
  */
 public type TypedExpr struct {
-    public SirId node // The SIR node of the expression, `noSirId()` if it has none
+    public SirId node = noSirId() // The SIR node of the expression, `noSirId()` if it has none
     public QualType valueType // An unresolved type (`TypeKind::UNRESOLVED`) means a revisit or an error that was reported
     // Who owns the value. Ask `getOwnership`, which takes the reference types into account
     public ValueOwnership ownership = ValueOwnership::NONE
@@ -36,18 +36,18 @@ public type TypedExpr struct {
     public bool isSubscriptItem = false // The item of a subscript on an array or a pointer: the type checker sees a place, but the IR generator resets its entry, so it takes the value as a temporary
     // The entry that the expression stands for: the local variable of a name, the field of a member access, and the entry of the operand for a subscript and a
     // dereference. Assignments, `++` and `--` write it, so it is initialized from then on
-    public PlaceEntry entry
+    public PlaceEntry entry = noEntry()
     // The value has always been constructed when it is accessed: a variable (but not `result`) and a chain of fields of it, as long as every field is a reference or a
     // struct with a constructor without arguments. The assignment destructs the value that it overwrites only then
     public bool alwaysConstructed = false
-    public LocalId local // The local variable that the expression names, `noLocalId()` for any other expression. Assignments and `++` mark it as initialized, an assignment of a heap pointer to a heap pointer marks it as moved
+    public LocalId local = noLocalId() // The local variable that the expression names, `noLocalId()` for any other expression. Assignments and `++` mark it as initialized, an assignment of a heap pointer to a heap pointer marks it as moved
     public bool isConstant = false // The expression folds to a constant, that `constant` holds
-    public ConstId constant
+    public ConstId constant = noConstId()
     public bool isConstantWithoutValue = false // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
-    public NodeId divZeroNode // The divisor node of the first division by zero in the fold, `noNodeId()` if none. Asking for the compile-time value of such an expression is fatal
+    public NodeId divZeroNode = noNodeId() // The divisor node of the first division by zero in the fold, `noNodeId()` if none. Asking for the compile-time value of such an expression is fatal
     // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns. The temporary is tracked by
     // `LifetimeTracker`. A by-value argument takes it over instead of copying it. `noTempId()` for any other value
-    public TempId temp
+    public TempId temp = noTempId()
     // The place is a part of the object of a `const` method: `this` itself, a field of it that is no pointer or reference, and the fields of those. A write to it, or a
     // call of a non-const method on it, breaks the promise of the method (issue #1827)
     public bool constAccess = false
@@ -55,17 +55,6 @@ public type TypedExpr struct {
     public bool manualField = false
     // The place is the pointee of a pointer (`*ptr`, `ptr[i]`): its entry is the one of the pointer, but a write to the place does not write the pointer variable itself (issue #2110)
     public bool isPointee = false
-}
-
-// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
-// defaults are no constants (issue #2318)
-public p TypedExpr.ctor() {
-    this.node = noSirId();
-    this.entry = noEntry();
-    this.local = noLocalId();
-    this.constant = noConstId();
-    this.divZeroNode = noNodeId();
-    this.temp = noTempId();
 }
 
 /**

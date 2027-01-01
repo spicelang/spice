@@ -148,8 +148,7 @@ public p UnusedWarnings.collect(IDiagnosticSink* sink) {
 }
 
 // The indices of the candidates in the order of the report: an insertion sort, as the number of warnings of a module is small, and the order of equal keys is
-// the one of the collection. It moves indices and not candidates: assigning a candidate to an item of the vector copy-constructs over the old one and leaks it
-// with the stage0 compiler
+// the one of the collection. It moves indices and not candidates, so it copies no candidate
 f<Vector<unsigned long>> UnusedWarnings.sortedOrder() {
     Vector<unsigned long> order;
     for unsigned long i = 0ul; i < this.found.getSize(); i++ {

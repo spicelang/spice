@@ -16,19 +16,13 @@ import "@/sema/names/import-table";
  * What a name of the registry stands for
  */
 public type NameEntry struct {
-    public DeclId decl // Declaration that the name resolves to. The overloads of a function share the entry of the first one
+    public DeclId decl = noDeclId() // Declaration that the name resolves to. The overloads of a function share the entry of the first one
     public DeclKind kind = DeclKind::GLOBAL_VAR
-    public ModuleId owner // The module that declares it. It is the `targetScope.sourceFile`
-    public ImportId importId // The import that the entry came through, `noImportId()` for an own name and for a runtime module
+    public ModuleId owner = noModuleId() // The module that declares it. It is the `targetScope.sourceFile`
+    public ImportId importId = noImportId() // The import that the entry came through, `noImportId()` for an own name and for a runtime module
 }
 
-// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
-// defaults are no constants (issue #2318)
-public p NameEntry.ctor() {
-    this.decl = noDeclId();
-    this.owner = noModuleId();
-    this.importId = noImportId();
-}
+public p NameEntry.ctor() {}
 
 public p NameEntry.ctor(DeclId decl, DeclKind kind, ModuleId owner, ImportId importId = noImportId()) {
     this.decl = decl;

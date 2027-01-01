@@ -21,17 +21,10 @@ public type EntryKind enum {
  */
 public type PlaceEntry struct {
     public EntryKind kind = EntryKind::NONE
-    public LocalId local // For a local
-    public TypeId owner // For a field: the struct or union that declares it
+    public LocalId local = noLocalId() // For a local
+    public TypeId owner = noTypeId() // For a field: the struct or union that declares it
     public unsigned long orderIndex = 0ul // For a field: the position among the members of the owner, the implicit fields of the interfaces included
     public unsigned int captureIndex = 0u // For a capture: the position among the captures of the lambda body, whose lifetime state the body of the lambda does not track
-}
-
-// The ids are set here and not by field defaults, because the stage0 compiler crashes on a function that falls off its end with a `result` of a struct whose field
-// defaults are no constants (issue #2318)
-public p PlaceEntry.ctor() {
-    this.local = noLocalId();
-    this.owner = noTypeId();
 }
 
 public const f<bool> PlaceEntry.isNone() {
