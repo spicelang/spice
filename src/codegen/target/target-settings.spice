@@ -79,7 +79,7 @@ public type TargetSettings struct {
     public TargetSanitizer sanitizer = TargetSanitizer::NONE
     public bool codeCoverage = false // The optimizer adds the gcov instrumentation pass
     public TargetProfileMode profileMode = TargetProfileMode::NONE // The optimizer instruments the code for a profile, or applies one
-    public String profileOutputPath // With `GENERATE`: where the instrumented program writes its raw profile, e.g. `default_%m.profraw`
+    public String profilePath // With `GENERATE`: where the instrumented program writes its raw profile, e.g. `default_%m.profraw`. With `USE`: the indexed profile to apply
     public bool useLifetimeMarkers = false // `llvm.lifetime.start/end` for the stack slots. The address and the memory sanitizer need them
     public bool verifyEachPass = false // Test mode: the optimizer verifies the module after each pass
     public bool errorReturnTracing = false // Not a release build and not freestanding: a panic prints the recorded error return trace

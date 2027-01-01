@@ -168,11 +168,10 @@ f<bool> testResolveProfile() {
     const FilePath outputPath = FilePath(options.instrumentation.getProfileOutputPath());
     assert outputPath.toGenericString() == "profiles/default_%m.profraw";
 
-    // The path of the profile goes to LLVM as an option
     RawOptions use = buildRaw();
     use.options.instrumentation.profileUseFile = FilePath("app.profdata");
     assert resolveRaw(use, options, plan, failure);
-    assert plan.applyLlvmArgs;
+    assert options.instrumentation.profileUseFile.toGenericString() == "app.profdata";
     use.options.instrumentation.profileGenerate = true;
     assert !resolveRaw(use, options, plan, failure);
     assert failure.code == CliErrorType::INCOMPATIBLE_OPTIONS;

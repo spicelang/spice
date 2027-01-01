@@ -5,12 +5,15 @@ import "std/data/vector";
 
 // Own imports
 import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/codegen-test-util";
 import "@/codegen/opt/ir-optimizer";
+import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
+import "@/spice_packages/llvm/llvm" as llvm;
 
 // Tests of the pass pipelines: the textual pipelines, and a run of them on a module of hand-built SIR
 
@@ -68,22 +71,54 @@ f<bool> testLinkTimePipelines() {
     return true;
 }
 
+/**
+ * @return The optimized IR of a module with one empty function, or the error
+ */
+f<String> optimizeWithProfile(TargetProfileMode mode, string profilePath, PipelineStage stage) {
+    TargetSettings settings = linuxSettings(true);
+    settings.optLevel = TargetOptLevel::O2;
+    settings.profileMode = mode;
+    settings.profilePath = String(profilePath);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    llvm::LLVMContext context;
+    llvm::Module module = llvm::Module("test.spice", context);
+    module.setTargetTriple(settings.triple);
+    llvm::IRBuilder builder = llvm::IRBuilder(context);
+    Vector<llvm::Type> noParams;
+    llvm::Function function = llvm::Function(module, "counted", llvm::getFunctionType(builder.getVoidTy(), noParams));
+    llvm::BasicBlock entry = llvm::BasicBlock(context, "");
+    function.pushBack(entry);
+    builder.setInsertPoint(entry);
+    builder.createRetVoid();
+    IrOptimizer optimizer = IrOptimizer(&target, &settings);
+    if !optimizer.run(module, stage, error) {
+        return error;
+    }
+    const llvm::Message ir = module.print();
+    return String(ir.get());
+}
+
 #[test]
-f<bool> testProfilePipelines() {
-    const TargetSanitizer none = TargetSanitizer::NONE;
-    const TargetProfileMode generate = TargetProfileMode::GENERATE;
-    const TargetProfileMode use = TargetProfileMode::USE;
-    // The profile passes go first, so that both builds see the same IR, and the instrumentation sees no counters of the other passes
-    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, none, false, generate)) == "pgo-instr-gen,instrprof,default<O2>";
-    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, none, true, generate)) == "pgo-instr-gen,instrprof,default<O2>,insert-gcov-profiling";
-    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, none, false, use)) == "pgo-instr-use,require<profile-summary>,pgo-icall-prom,default<O2>";
-    // With LTO, they run once per module before the link. The promotion of indirect calls is left to the post-link pipeline
-    assert joined(getPipeline(PipelineStage::PRE_LINK, TargetOptLevel::O2, none, false, generate)) == "pgo-instr-gen,instrprof,lto-pre-link<O2>";
-    assert joined(getPipeline(PipelineStage::PRE_LINK, TargetOptLevel::O2, none, false, use)) == "pgo-instr-use,require<profile-summary>,lto-pre-link<O2>";
-    assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::O2, none, false, generate)) == "lto<O2>";
-    assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::O2, none, false, use)) == "lto<O2>";
-    assert joined(getPipeline(PipelineStage::THIN_PRE_LINK, TargetOptLevel::O2, TargetSanitizer::ADDRESS, false, generate)) ==
-        "pgo-instr-gen,instrprof,asan<use-after-scope>,thinlto-pre-link<O2>";
+f<bool> testProfileGenerateInstrumentsBeforeTheLink() {
+    const string path = "profiles/default_%m.profraw";
+    const PipelineStage[3] stages = [PipelineStage::DEFAULT, PipelineStage::PRE_LINK, PipelineStage::THIN_PRE_LINK];
+    for unsigned int i = 0u; i < 3u; i++ {
+        const String ir = optimizeWithProfile(TargetProfileMode::GENERATE, path, stages[i]);
+        assert ir.contains("__profc_counted");
+        assert ir.contains(path);
+        assert !optimizeWithProfile(TargetProfileMode::NONE, "", stages[i]).contains("__prof");
+    }
+    // The modules are instrumented already, when they are linked for LTO
+    assert !optimizeWithProfile(TargetProfileMode::GENERATE, path, PipelineStage::POST_LINK).contains("__prof");
+    return true;
+}
+
+#[test]
+f<bool> testUnusableProfileIsAnError() {
+    const String error = optimizeWithProfile(TargetProfileMode::USE, "does-not-exist.profdata", PipelineStage::DEFAULT);
+    assert error.contains("Cannot use the profile 'does-not-exist.profdata'");
     return true;
 }
 
