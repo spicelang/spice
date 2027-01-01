@@ -23,6 +23,11 @@ inputs:
   extra-cmake-args:
     description: Additional CMake arguments, separated by spaces
     default: ""
+  profile-tools:
+    description: >
+      Also build llvm-profdata and the profile runtime, which build-pgo.py needs, and export LLVM_PROFDATA and
+      LLVM_PROFILE_RUNTIME. Linux only, and not part of the cached build, so use it with the cache turned off
+    default: "false"
 
 runs:
   using: composite
@@ -77,6 +82,28 @@ runs:
           -DLLVM_INCLUDE_BENCHMARKS=OFF \
           ../llvm
         cmake --build .
+
+    - name: Build LLVM profile tools
+      if: inputs.profile-tools == 'true'
+      shell: bash
+      working-directory: llvm
+      run: |
+        # The raw profile format changes between LLVM versions, so the clang of the runner cannot provide them
+        cmake --build build --target llvm-profdata
+        cmake -GNinja -S compiler-rt -B build-profile \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_C_COMPILER=gcc \
+          -DCMAKE_CXX_COMPILER=g++ \
+          -DCMAKE_C_COMPILER_TARGET="$(gcc -dumpmachine)" \
+          -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+          -DLLVM_CMAKE_DIR="$PWD/build/lib/cmake/llvm" \
+          -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+          -DCOMPILER_RT_INCLUDE_TESTS=OFF \
+          -DCOMPILER_RT_BUILD_{BUILTINS,SANITIZERS,XRAY,LIBFUZZER,MEMPROF,ORC,CTX_PROFILE,GWP_ASAN}=OFF
+        cmake --build build-profile
+        runtime="$(ls "$PWD"/build-profile/lib/linux/libclang_rt.profile-*.a)"
+        echo "LLVM_PROFDATA=$PWD/build/bin/llvm-profdata" >> "$GITHUB_ENV"
+        echo "LLVM_PROFILE_RUNTIME=$runtime" >> "$GITHUB_ENV"
 
     - name: Export LLVM environment
       shell: bash

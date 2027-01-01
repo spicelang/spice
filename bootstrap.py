@@ -100,6 +100,21 @@ def find_llvm_include_dirs() -> str | None:
     return None
 
 
+def export_llvm_environment() -> None:
+    """Set LLVM_LIB_DIR and LLVM_INCLUDE_DIRS, which the llvm package needs, unless they are set"""
+    if "LLVM_LIB_DIR" not in os.environ:
+        llvm_lib_dir = find_llvm_lib_dir()
+        if llvm_lib_dir is None:
+            fail("LLVM library directory not found. Set LLVM_LIB_DIR or LLVM_DIR, or put llvm-config on the PATH")
+        os.environ["LLVM_LIB_DIR"] = llvm_lib_dir
+    if "LLVM_INCLUDE_DIRS" not in os.environ:
+        llvm_include_dirs = find_llvm_include_dirs()
+        if llvm_include_dirs is None:
+            fail("LLVM include directories not found. Set LLVM_INCLUDE_DIRS (e.g. '-I<dir1> -I<dir2>') or LLVM_DIR, or put "
+                 "llvm-config on the PATH")
+        os.environ["LLVM_INCLUDE_DIRS"] = llvm_include_dirs
+
+
 def find_spice_shaker() -> Path | None:
     """
     Spice Shaker, that installs the packages of the compiler sources: the one of SPICE_SHAKER, or else the one of the stage0
@@ -353,18 +368,8 @@ def main() -> None:
     if (source_dir / "spice.lock").is_file():
         install_packages(source_dir=source_dir)
     os.environ.setdefault("SPICE_STD_DIR", str(ROOT_DIR / "std"))
-    llvm_needed = sources_need_llvm(source_dir)
-    if llvm_needed and "LLVM_LIB_DIR" not in os.environ:
-        llvm_lib_dir = find_llvm_lib_dir()
-        if llvm_lib_dir is None:
-            fail("LLVM library directory not found. Set LLVM_LIB_DIR or LLVM_DIR, or put llvm-config on the PATH")
-        os.environ["LLVM_LIB_DIR"] = llvm_lib_dir
-    if llvm_needed and "LLVM_INCLUDE_DIRS" not in os.environ:
-        llvm_include_dirs = find_llvm_include_dirs()
-        if llvm_include_dirs is None:
-            fail("LLVM include directories not found. Set LLVM_INCLUDE_DIRS (e.g. '-I<dir1> -I<dir2>') or LLVM_DIR, or put "
-                 "llvm-config on the PATH")
-        os.environ["LLVM_INCLUDE_DIRS"] = llvm_include_dirs
+    if sources_need_llvm(source_dir):
+        export_llvm_environment()
 
     work_dir = args.work_dir.resolve()
     build_flags = args.build_flags.split()

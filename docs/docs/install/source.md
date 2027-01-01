@@ -58,6 +58,15 @@ python bootstrap.py --output build/spice
 `bootstrap.py` builds the compiler from `src/` with the stage0 compiler, lets it compile itself until two consecutive builds
 are identical, and copies the result to the given path.
 
+### Build with profile-guided optimization
+The released Linux compilers are optimized with a profile of the compiler itself. To build one like that, run:
+```sh
+python build-pgo.py --output build/spice
+```
+This builds the compiler three times and needs `clang` and `llvm-profdata` of the LLVM version that the compiler is linked with.
+Options for the compiler go after `--` (default: `-O3 -lto`). See
+[Profile-guided optimization](../how-to/profile-guided-optimization.md) for how to do this for your own programs.
+
 ### Run the tests
 ```sh
 python test/run-tests.py

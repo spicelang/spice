@@ -77,6 +77,8 @@ The helper scripts are Python-based and cross-platform.
   if it is installed (not on Windows). Without it, every build recompiles them, which takes several seconds.
 - Optimized build with LTO:
     - `python build.py --build-type Release`
+- Optimized build with a profile of the compiler itself (PGO), like the Linux release packages:
+    - `python build-pgo.py --output build/spice`
 - Bootstrap the compiler until it reaches a fixed point (the compiler builds itself reproducibly):
     - `python bootstrap.py`
 

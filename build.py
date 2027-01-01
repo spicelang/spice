@@ -63,18 +63,8 @@ if (source_dir / "spice.lock").is_file():
 os.environ.setdefault("LLVM_DIR", str(ROOT_DIR / "llvm" / "build-release" / "lib" / "cmake" / "llvm"))
 os.environ["SPICE_STD_DIR"] = str(ROOT_DIR / "std")
 bootstrap.export_std_tpde_flags()
-llvm_needed = bootstrap.sources_need_llvm(source_dir)
-if llvm_needed and "LLVM_LIB_DIR" not in os.environ:
-    llvm_lib_dir = bootstrap.find_llvm_lib_dir()
-    if llvm_lib_dir is None:
-        bootstrap.fail("LLVM library directory not found. Set LLVM_LIB_DIR or LLVM_DIR, or put llvm-config on the PATH")
-    os.environ["LLVM_LIB_DIR"] = llvm_lib_dir
-if llvm_needed and "LLVM_INCLUDE_DIRS" not in os.environ:
-    llvm_include_dirs = bootstrap.find_llvm_include_dirs()
-    if llvm_include_dirs is None:
-        bootstrap.fail("LLVM include directories not found. Set LLVM_INCLUDE_DIRS (e.g. '-I<dir1> -I<dir2>') or LLVM_DIR, or put "
-                       "llvm-config on the PATH")
-    os.environ["LLVM_INCLUDE_DIRS"] = llvm_include_dirs
+if bootstrap.sources_need_llvm(source_dir):
+    bootstrap.export_llvm_environment()
 
 output = args.output.resolve()
 output.parent.mkdir(parents=True, exist_ok=True)
