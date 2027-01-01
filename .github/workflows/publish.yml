@@ -41,7 +41,8 @@ jobs:
       - name: Setup Linux toolchain
         uses: ./.github/actions/setup-toolchain-linux
         with:
-          # clang compiles TPDE's encoding templates (deps/tpde/tpde-llvm), the GCC toolchain builds everything else.
+          # clang compiles TPDE's encoding templates (deps/tpde/tpde-llvm) and links the compiler (the profiling
+          # build of build-pgo.py needs clang), the GCC toolchain builds everything else.
           # zlib, zstd and ncurses provide the static archives for linking the compiler (see the llvm package)
           packages: ninja-build uuid-dev zlib1g-dev libzstd-dev libncurses-dev checksec jq clang
           # Neither the faster linker nor the ccache is used for release builds
@@ -55,6 +56,8 @@ jobs:
           cache: "false"
           targets: AArch64;AMDGPU;ARM;Mips;NVPTX;PowerPC;RISCV;WebAssembly;X86
           use-ccache: "false"
+          # For build-pgo.py
+          profile-tools: "true"
           extra-cmake-args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_FLAGS_RELEASE=-O3 -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_PIC=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 
       - name: Download Libs
@@ -99,15 +102,14 @@ jobs:
           # In a static link, an archive only resolves references from objects before it, and the TPDE archives come
           # after the -lstdc++ of the LLVM bindings, so libstdc++ and libm go into the TPDE group as well.
           export TPDE_FLAGS="-I$PWD/tpde/include -Wl,--start-group $(printf '%s ' "$PWD"/tpde/lib/{libtpde_llvm,libtpde,libfadec,libdisarm64,libspdlog}.a)-lstdc++ -lm -Wl,--end-group"
-          # Linked statically, so it runs without the libstdc++ of the GCC installed on this runner
-          ./stage0/spice build -O3 -lto --static \
+          # Optimized with a profile of the compiler itself (PGO). Linked statically, so it runs without the libstdc++ of the
+          # GCC installed on this runner
+          python ../build-pgo.py --output spice -- -O3 -lto --static \
             --build-var SPICE_VERSION="$RELEASE_TAG" \
             --build-var SPICE_GIT_HASH="${{ github.sha }}" \
             --build-var SPICE_BUILT_BY="ghactions" \
             --build-var SPICE_TARGET_OS="linux" \
-            --build-var SPICE_TARGET_ARCH="${{ matrix.target-arch }}" \
-            --output spice \
-            ../src/main.spice
+            --build-var SPICE_TARGET_ARCH="${{ matrix.target-arch }}"
           chmod +x spice
           ./spice --version
 

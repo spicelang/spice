@@ -68,6 +68,16 @@ python bootstrap.py --output build/spice # copy the fixed point compiler
 
 It succeeds as soon as two consecutive self-compiled stages are bit-identical. CI runs it on every push.
 
+## Build with PGO
+
+```sh
+python build-pgo.py --output build/spice # stage0 -> stage1 -> instrumented build -> training -> optimized build
+```
+
+The release workflow does this on Linux (not on Windows and macOS). The training runs are listed in `train` of `build-pgo.py`.
+It needs `llvm-profdata` and a profile runtime of the LLVM version that the compiler is linked with (`LLVM_PROFDATA`,
+`LLVM_PROFILE_RUNTIME`).
+
 ## Tips
 
 - `python test/run-tests.py` builds the compiler under test on its own (into `build/test-tmp/compiler`); pass
