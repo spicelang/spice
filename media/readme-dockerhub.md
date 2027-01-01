@@ -49,4 +49,4 @@ $ docker run --rm -it -v $(pwd):/spice/out --entrypoint spice-shaker chillibits/
 ## Contribute otherwise to the project
 If you want to contribute to this project, please ensure you comply with the [contribution guidelines](https://github.com/spicelang/spice/blob/main/CONTRIBUTING.md).
 
-© ChilliBits 2021-2026
+© ChilliBits 2021-2027

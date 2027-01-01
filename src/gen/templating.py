@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate import header  # noqa: E402
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
-COPYRIGHT = "// Copyright (c) 2021-2026 ChilliBits. All rights reserved."
+COPYRIGHT = "// Copyright (c) 2021-2027 ChilliBits. All rights reserved."
 
 _env = jinja2.Environment(
     loader=jinja2.FileSystemLoader(str(TEMPLATE_DIR)),

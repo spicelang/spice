@@ -1,4 +1,4 @@
-// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+// Copyright (c) 2021-2027 ChilliBits. All rights reserved.
 
 // The kinds of types of the type store. The order is the one: the ordinal feeds the hash of a type,
 // so a new kind may only be appended at the end.

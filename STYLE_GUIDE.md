@@ -26,7 +26,7 @@ if the divergence is widespread, consider updating this guide.
 1. **Match the surrounding code.** Consistency within a file beats personal preference.
 2. **Keep changes minimal and scoped.** No drive-by refactors or reformatting of untouched lines.
 3. **Every compiler source file starts with the copyright header**
-   (`// Copyright (c) 2021-2026 ChilliBits. All rights reserved.`).
+   (`// Copyright (c) 2021-2027 ChilliBits. All rights reserved.`).
 4. **Names describe intent**, are verb-first for functions, and follow the casing table below.
 
 ## Spice language style
