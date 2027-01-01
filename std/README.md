@@ -199,4 +199,4 @@ Type-related work such as type conversions and inspection.
 | `lambda`                 | Owning wrapper around a lambda and its captures. |
 | `short` / `int` / `long` | Integer type helpers.                            |
 
-© ChilliBits 2021-2026
+© ChilliBits 2021-2027

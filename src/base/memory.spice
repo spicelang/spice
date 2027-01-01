@@ -1,4 +1,4 @@
-// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+// Copyright (c) 2021-2027 ChilliBits. All rights reserved.
 
 /**
  * Source of raw memory blocks. allocate() transfers the ownership of a block to the caller, deallocate() takes it back and

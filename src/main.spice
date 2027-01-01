@@ -1,4 +1,4 @@
-// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+// Copyright (c) 2021-2027 ChilliBits. All rights reserved.
 
 // Own imports. The builtin tests in the other source files are found by `spice test` and the test build mode
 import "@/diag/codes";

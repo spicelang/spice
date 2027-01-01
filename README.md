@@ -151,4 +151,4 @@ the [security policy](./SECURITY.md), not as public issues. Test coverage is pub
 
 If you like Spice, please consider giving it a star ⭐
 
-© ChilliBits 2021-2026
+© ChilliBits 2021-2027
