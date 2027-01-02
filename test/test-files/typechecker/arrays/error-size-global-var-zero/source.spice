@@ -1,0 +1,6 @@
+// The size of an array must be > 0, also if it comes from a global constant
+const int SIZE = 0;
+
+f<int> main() {
+    int[SIZE] array;
+}

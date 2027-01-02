@@ -124,8 +124,12 @@ public p emitFreestandingPanic(FnEmitContext& ctx, llvm::Value message, const Sp
  * @param span The span of the panic call
  */
 public f<llvm::Value> emitPanicTemplate(FnEmitContext& ctx, const Span& span) {
-    // The snippet is not escaped, so a `%` in the source text is taken for a conversion of the format string
-    const String templateStr = String("Program panicked at ") + formatPrettyLocation(*ctx.sources, span) + ": %s\n" + getSnippet(*ctx.sources, span) + "\n";
+    // The location and the snippet are part of the format string, so a `%` in them must not be taken for a conversion
+    String location = formatPrettyLocation(*ctx.sources, span);
+    location.replaceAll("%", "%%");
+    String snippet = getSnippet(*ctx.sources, span);
+    snippet.replaceAll("%", "%%");
+    const String templateStr = String("Program panicked at ") + location + ": %s\n" + snippet + "\n";
     return ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), templateStr);
 }
 

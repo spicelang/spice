@@ -310,11 +310,12 @@ f<bool> testArraySizeOfAnInferredConstant() {
 
 #[test]
 f<bool> testConstnessOfTheArraySizeComesFromTheType() {
-    // The const is in the alias, not on the declaration. A negative size with a space reads the number
+    // The const is in the alias, not on the declaration
     ResolveRun aliased = ResolveRun("type Count alias const int;\nCount SIZE = 3;\nint[SIZE]* G;\n");
     assert aliased.ok;
-    ResolveRun spaced = ResolveRun("const int SIZE = - 3;\nint[SIZE]* G;\n");
-    assert spaced.ok;
+    // A negative constant is no size, with and without a space behind the sign
+    assert ResolveRun("const int SIZE = -3;\nint[SIZE]* G;\n").hasError("./source.spice:2:1:", "The size of an array must be > 0 and explicitly stated");
+    assert ResolveRun("const int SIZE = - 3;\nint[SIZE]* G;\n").hasError("./source.spice:2:1:", "The size of an array must be > 0 and explicitly stated");
     // An external function is no type, and its type is reported
     assert ResolveRun("ext f<int> Read();\npublic Read* G;\n").hasError("./source.spice:2:8:", "Expected type, but got");
     return true;

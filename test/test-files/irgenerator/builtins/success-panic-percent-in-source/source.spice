@@ -1,0 +1,5 @@
+// The source line is a part of the panic message, a `%` in it is no conversion of the format string
+f<int> main() {
+    const int value = 7;
+    panic(Error(value % 5 == 2 ? "100% wrong: %s %d" : "%n"));
+}
