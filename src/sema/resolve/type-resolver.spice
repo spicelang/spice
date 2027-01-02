@@ -391,8 +391,8 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
         }
         return this.checkArraySize(this.sema.resolved.getGlobalInit(entry.decl).value, span, size);
     }
-    size = this.readIntConstant(this.sema.decls.getGlobal(entry.decl).value);
-    return true;
+    const unsigned int literalSize = this.readIntConstant(this.sema.decls.getGlobal(entry.decl).value);
+    return this.checkArraySize(makeConstInt(cast<int>(literalSize)), span, size);
 }
 
 /**

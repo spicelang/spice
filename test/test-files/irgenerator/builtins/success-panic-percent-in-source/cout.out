@@ -1,0 +1,3 @@
+Program panicked at ./source.spice:4:5: 100% wrong: %s %d
+4  panic(Error(value % 5 == 2 ? "100% wrong: %s %d" : "%n"));
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
